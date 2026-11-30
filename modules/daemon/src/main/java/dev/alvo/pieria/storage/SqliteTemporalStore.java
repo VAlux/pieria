@@ -4,6 +4,7 @@ import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryTimes;
+import dev.alvo.pieria.domain.temporal.ConflictDecision;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.domain.temporal.ValidityResolver;
 import dev.alvo.pieria.tools.Hash;
@@ -11,8 +12,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static dev.alvo.pieria.domain.temporal.TemporalSnapshot.timestamp;
 
@@ -90,6 +93,58 @@ final class SqliteTemporalStore {
     jdbc.sql("UPDATE assertion_revisions SET source_payload = ?, conflict_evidence = ? WHERE id = ?")
       .params(source.payload(), target == null ? null : new ObjectMapper().writeValueAsString(source.conflict()), identity + ":0").update();
     resolve(profile, group, tx);
+    return true;
+  }
+
+  /**
+   * Applies an accepted conflict between two memories that are both already stored. Every fact group
+   * holding {@code memory}'s current assertions merges into the target revision's group, and a
+   * correction also invalidates the target, as {@link #append} does for an incoming memory. Nothing
+   * is written unless the target is still current and not forgotten, the two memories are distinct
+   * and not yet in one group, and a correction leaves every moved revision a non-empty interval.
+   */
+  boolean relate(String profile, String memory, ConflictDecision decision) {
+    String targetMemory = jdbc.sql("SELECT r.memory_id FROM assertion_revisions r JOIN memory_assertions a ON a.id = r.assertion_id "
+        + "JOIN memories m ON m.id = r.memory_id WHERE r.id = ? AND r.to_sequence IS NULL AND r.invalidated = 0 AND a.profile_id = ? AND m.forgotten = 0")
+      .params(decision.revisionId(), profile).query(String.class).optional().orElse(null);
+    if (targetMemory == null || targetMemory.equals(memory)) return false;
+    RevisionResponse target = history(profile, targetMemory).stream()
+      .filter(r -> r.revisionId().equals(decision.revisionId())).findFirst().orElseThrow();
+    List<RevisionResponse> own = history(profile, memory).stream()
+      .filter(r -> r.memoryId().equals(memory) && r.recordedTo() == null && !r.invalidated()).toList();
+    if (own.isEmpty() || own.stream().anyMatch(r -> r.factGroup().equals(target.factGroup()))) return false;
+    boolean correction = "correction".equals(decision.relationship());
+    if (correction && own.stream().anyMatch(r -> r.validTo() != null && !target.validFrom().isBefore(r.validTo())))
+      return false;
+    Transaction tx = transaction();
+    String evidence = new ObjectMapper().writeValueAsString(decision);
+    for (RevisionResponse o : own) {
+      jdbc.sql("UPDATE assertion_revisions SET recorded_to = ?, to_sequence = ? WHERE id = ? AND to_sequence IS NULL")
+        .params(timestamp(tx.at()), tx.sequence(), o.revisionId()).update();
+      String id = o.revisionId() + "@sleep:" + tx.sequence();
+      insertRevision(id, o.assertionId(), memory, correction ? target.validFrom() : o.validFrom(), o.validTo(),
+        o.statedAt(), tx, target.revisionId(), false);
+      jdbc.sql("UPDATE assertion_revisions SET source_payload = ?, conflict_evidence = ? WHERE id = ?")
+        .params(o.sourcePayload(), evidence, id).update();
+    }
+    if (correction) {
+      jdbc.sql("UPDATE assertion_revisions SET recorded_to = ?, to_sequence = ? WHERE id = ? AND to_sequence IS NULL")
+        .params(timestamp(tx.at()), tx.sequence(), target.revisionId()).update();
+      insertRevision(target.revisionId() + "@corrected:" + tx.sequence(), target.assertionId(), target.memoryId(),
+        target.validFrom(), target.validTo(), target.statedAt(), tx, target.revisionId(), true);
+    }
+    // The whole group moves, not just this memory's assertions: the decision makes both groups one
+    // subject and property, and leaving the rest behind would re-resolve them without this memory,
+    // restoring what it superseded or what superseded it.
+    Set<String> groups = new LinkedHashSet<>();
+    for (RevisionResponse o : own) groups.add(o.factGroup());
+    for (String group : groups) {
+      jdbc.sql("UPDATE memory_assertions SET fact_group = ? WHERE profile_id = ? AND fact_group = ?")
+        .params(target.factGroup(), profile, group).update();
+    }
+    // Resolving the emptied groups closes their open segments; the merged group is resolved last.
+    groups.add(target.factGroup());
+    for (String group : groups) resolve(profile, group, tx);
     return true;
   }
 

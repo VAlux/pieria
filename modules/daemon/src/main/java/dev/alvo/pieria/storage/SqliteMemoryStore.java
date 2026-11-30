@@ -33,6 +33,7 @@ import dev.alvo.pieria.domain.profile.ProfileStats;
 import dev.alvo.pieria.domain.profile.ProfileUsage;
 import dev.alvo.pieria.domain.sleep.SleepRun;
 import dev.alvo.pieria.domain.sleep.SleepStamp;
+import dev.alvo.pieria.domain.temporal.ConflictDecision;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.ingestion.model.OutboxEntry;
 import dev.alvo.pieria.model.usage.InferenceTier;
@@ -402,6 +403,14 @@ public class SqliteMemoryStore implements MemoryStore {
       .params(current.sourcePayload(), new ObjectMapper().writeValueAsString(request), revision).update();
     temporal.resolve(profileId, group, tx);
     return temporal.history(profileId, corrected.id()).stream().filter(r -> r.revisionId().equals(revision)).findFirst().orElseThrow();
+  }
+
+  @Override
+  @Transactional
+  public boolean applyConflict(String profileId, String memoryId, ConflictDecision decision) {
+    // Take the writer lock before revalidating the target, as revise does.
+    jdbc.sql("UPDATE temporal_transactions SET sequence = sequence WHERE sequence = (SELECT MAX(sequence) FROM temporal_transactions)").update();
+    return new SqliteTemporalStore(jdbc).relate(profileId, memoryId, decision);
   }
 
   @Override

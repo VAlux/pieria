@@ -28,6 +28,7 @@ import dev.alvo.pieria.domain.profile.ProfileStats;
 import dev.alvo.pieria.domain.profile.ProfileUsage;
 import dev.alvo.pieria.domain.sleep.SleepRun;
 import dev.alvo.pieria.domain.sleep.SleepStamp;
+import dev.alvo.pieria.domain.temporal.ConflictDecision;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.ingestion.model.OutboxEntry;
 import dev.alvo.pieria.model.usage.InferenceTier;
@@ -140,6 +141,17 @@ public interface MemoryStore {
 
   default RevisionResponse revise(String profileId, String memoryId, RevisionRequest request) {
     throw new UnsupportedOperationException("revisions not supported");
+  }
+
+  /**
+   * Relate {@code memoryId}'s current assertions to the revision {@code decision} targets, when both
+   * memories are already stored: their fact groups merge into the target's, and a {@code correction}
+   * also invalidates the target. Returns {@code false}, changing nothing, when the target revision is
+   * no longer current, either memory is forgotten, the target is the memory itself, the two already
+   * share a fact group, or a correction would leave the memory an empty validity interval.
+   */
+  default boolean applyConflict(String profileId, String memoryId, ConflictDecision decision) {
+    throw new UnsupportedOperationException("applyConflict(...) not implemented");
   }
 
   default Optional<FactHistory> factHistory(String profileId, String memoryId,
