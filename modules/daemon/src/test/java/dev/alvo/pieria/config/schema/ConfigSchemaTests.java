@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.config.SleepProperties;
 import dev.alvo.pieria.config.TraceProperties;
 import dev.alvo.pieria.config.model.DaemonOverrides;
 
@@ -23,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ConfigSchemaTests {
 
   private static final String TRACE_PREFIX = "pieria.ingestion.trace.";
+  private static final String SLEEP_PREFIX = "pieria.sleep.";
   private static final String RETRIEVAL_PREFIX = "pieria.retrieval.";
 
   private final ConfigSchemaService schema = new ConfigSchemaService();
@@ -57,6 +59,35 @@ class ConfigSchemaTests {
       .collect(Collectors.toCollection(LinkedHashSet::new));
 
     assertThat(fromSchema).containsExactlyInAnyOrderElementsOf(fromCode);
+  }
+
+  // Same drift guard for the sleep tree: a SleepProperties component without a schema entry would be
+  // unreachable from the console, and a schema key without a component would bind to nothing.
+  @Test
+  void sleepKeysMatchSleepPropertiesExactly() {
+    Set<String> fromCode = kebabComponentNames(SleepProperties.class).stream()
+      .map(name -> SLEEP_PREFIX + name)
+      .collect(Collectors.toCollection(LinkedHashSet::new));
+
+    Set<String> fromSchema = schema.forScope("global").stream()
+      .map(ConfigField::key)
+      .filter(key -> key.startsWith(SLEEP_PREFIX))
+      .collect(Collectors.toCollection(LinkedHashSet::new));
+
+    assertThat(fromSchema).containsExactlyInAnyOrderElementsOf(fromCode);
+  }
+
+  @Test
+  void sleepKeyKindsMatchTheirDeclaredJavaTypes() {
+    Map<String, String> expected = new LinkedHashMap<>();
+    for (RecordComponent component : SleepProperties.class.getRecordComponents()) {
+      expected.put(SLEEP_PREFIX + toKebab(component.getName()), kindFor(component.getType()));
+    }
+
+    assertThat(schema.forScope("global"))
+      .filteredOn(field -> field.key().startsWith(SLEEP_PREFIX))
+      .allSatisfy(field ->
+        assertThat(field.kind()).as(field.key()).isEqualTo(expected.get(field.key())));
   }
 
   // The kinds drive both GlobalConfigService's validation and the control the console renders, so a

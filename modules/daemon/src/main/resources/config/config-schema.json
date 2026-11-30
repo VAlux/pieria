@@ -321,14 +321,6 @@
     "hint": "Hosted providers take 16-32; a single-GPU local Ollama gains nothing past 4."
   },
   {
-    "key": "pieria.reminiscence.parallelism",
-    "scope": "global",
-    "section": "throughput",
-    "tier": "restart",
-    "kind": "int",
-    "label": "Graph enrichment parallelism"
-  },
-  {
     "key": "pieria.ingestion.vectorization-interval-ms",
     "scope": "global",
     "section": "throughput",
@@ -903,5 +895,141 @@
     "tier": "restart",
     "kind": "int",
     "label": "Wiki structural operation limit"
+  },
+  {
+    "key": "sleep.auto",
+    "scope": "profile",
+    "section": "sleep",
+    "tier": "live",
+    "kind": "bool",
+    "label": "Automatic sleep"
+  },
+  {
+    "key": "sleep.budget",
+    "scope": "profile",
+    "section": "sleep",
+    "tier": "live",
+    "kind": "int",
+    "label": "Sleep budget (memories per automatic run)"
+  },
+  {
+    "key": "sleep.min-interval-hours",
+    "scope": "profile",
+    "section": "sleep",
+    "tier": "live",
+    "kind": "int",
+    "label": "Minimum hours between sleeps"
+  },
+  {
+    "key": "sleep.min-new-memories",
+    "scope": "profile",
+    "section": "sleep",
+    "tier": "live",
+    "kind": "int",
+    "label": "Minimum new memories before sleeping"
+  },
+  {
+    "key": "sleep.clusters",
+    "scope": "profile",
+    "section": "sleep",
+    "tier": "live",
+    "kind": "bool",
+    "label": "Cluster after sleeping"
+  },
+  {
+    "key": "pieria.sleep.auto",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "bool",
+    "label": "Automatic sleep"
+  },
+  {
+    "key": "pieria.sleep.budget",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Sleep budget (memories per automatic run)"
+  },
+  {
+    "key": "pieria.sleep.min-interval-hours",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Minimum hours between sleeps"
+  },
+  {
+    "key": "pieria.sleep.min-new-memories",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Minimum new memories before sleeping"
+  },
+  {
+    "key": "pieria.sleep.clusters",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "bool",
+    "label": "Cluster after sleeping"
+  },
+  {
+    "key": "pieria.sleep.idle-minutes",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Idle minutes before sleeping"
+  },
+  {
+    "key": "pieria.sleep.poll-ms",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Sleep scheduler poll (ms)"
+  },
+  {
+    "key": "pieria.sleep.graph-batch-size",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Graph batch size"
+  },
+  {
+    "key": "pieria.sleep.graph-batch-char-budget",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Graph batch character budget"
+  },
+  {
+    "key": "pieria.sleep.scan-page-size",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Scan page size"
+  },
+  {
+    "key": "pieria.sleep.parallelism",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Graph extraction parallelism"
+  },
+  {
+    "key": "pieria.sleep.cluster-follow-minutes",
+    "scope": "global",
+    "section": "sleep",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Minutes to follow a cluster run"
   }
 ]

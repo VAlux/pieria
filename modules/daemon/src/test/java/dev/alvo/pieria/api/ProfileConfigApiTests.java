@@ -178,6 +178,26 @@ class ProfileConfigApiTests {
   }
 
   @Test
+  void sleepOverridesRoundTripThroughTheProfileConfigTable() {
+    controller.put("p", json("{\"sleep\":{\"auto\":false}}"));
+
+    JsonNode effective = controller.get("p");
+
+    assertThat(effective.at("/sleep/auto").asBoolean(true)).isFalse();
+    assertThat(effective.at("/sleep/budget").asInt()).isEqualTo(500);
+    assertThat(store.getProfileConfig(store.findProfile("p").orElseThrow().id())).get().asString()
+      .contains("\"auto\":false");
+  }
+
+  @Test
+  void anUnknownSleepKeyIsRejectedByTheWhitelist() {
+    assertThatThrownBy(() -> controller.put("p", json("{\"sleep\":{\"nope\":1}}")))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("nope");
+    assertThat(store.findProfile("p")).isEmpty();
+  }
+
+  @Test
   void aMistypedRerankKeyIsRejectedByTheWhitelist() {
     assertThatThrownBy(() -> controller.put("p", ConfigCodec.toNode(Map.of(
       "retrieval", Map.of("rerank-windows", 12)))))

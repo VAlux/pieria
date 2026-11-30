@@ -41,7 +41,8 @@ public class ProfileConfigController {
   private static final Map<String, Set<String>> WHITELIST = Map.of(
     "ingestion", kebabComponentNames(Ingestion.class),
     "retrieval", kebabComponentNames(Retrieval.class),
-    "wiki", kebabComponentNames(DaemonOverrides.Wiki.class));
+    "wiki", kebabComponentNames(DaemonOverrides.Wiki.class),
+    "sleep", kebabComponentNames(DaemonOverrides.Sleep.class));
 
   private final ProfileConfigService configService;
 

@@ -18,8 +18,17 @@ import dev.alvo.pieria.api.request.RecallMode;
  * Spring relaxed-binding names in {@code pieria.properties}.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki) {
-  public DaemonOverrides(Ingestion ingestion, Retrieval retrieval) { this(ingestion, retrieval, null); }
+public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki, Sleep sleep) {
+  public DaemonOverrides(Ingestion ingestion, Retrieval retrieval) { this(ingestion, retrieval, null, null); }
+
+  public DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki) {
+    this(ingestion, retrieval, wiki, null);
+  }
+
+  /** The per-profile subset of sleep tuning; the rest of {@code pieria.sleep.*} is process-global. */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Sleep(Boolean auto, Integer budget, Integer minIntervalHours, Integer minNewMemories,
+                      Boolean clusters) {}
 
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Wiki(Boolean enabled, Integer maxSources, Integer inputTokens, Integer outputTokens,
@@ -98,7 +107,9 @@ public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wik
       retrieval.rerankWindow(), retrieval.rerankSnippetChars(), retrieval.rerankTimeoutMs(), retrieval.harvestedWeight()))
       && (wiki == null || allNull(wiki.enabled(),wiki.maxSources(),wiki.inputTokens(),wiki.outputTokens(),
         wiki.semanticAdmit(),wiki.semanticRetain(),wiki.lexicalAdmit(),wiki.lexicalRetain(),wiki.subjectLexical(),
-        wiki.splitSources(),wiki.splitTokens(),wiki.mergeOverlap(),wiki.mergeCosine(),wiki.mergeLexical()));
+        wiki.splitSources(),wiki.splitTokens(),wiki.mergeOverlap(),wiki.mergeCosine(),wiki.mergeLexical()))
+      && (sleep == null || allNull(sleep.auto(), sleep.budget(), sleep.minIntervalHours(),
+        sleep.minNewMemories(), sleep.clusters()));
   }
 
   private static boolean allNull(Object... values) {

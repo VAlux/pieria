@@ -68,6 +68,17 @@ class DaemonOverridesIsEmptyTests {
     }
   }
 
+  @Test
+  void everySleepComponentAloneIsNotEmpty() throws ReflectiveOperationException {
+    for (RecordComponent component : DaemonOverrides.Sleep.class.getRecordComponents()) {
+      DaemonOverrides.Sleep sleep = construct(DaemonOverrides.Sleep.class, component.getName());
+      assertThat(new DaemonOverrides(null, null, null, sleep).isEmpty())
+        .as("isEmpty() must be false when only Sleep.%s is set — add it to the allNull(...) call",
+          component.getName())
+        .isFalse();
+    }
+  }
+
   private static Retrieval retrievalWithOnly(String componentName) {
     try {
       return construct(Retrieval.class, componentName);

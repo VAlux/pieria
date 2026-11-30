@@ -121,6 +121,20 @@ class EffectiveConfigResolverTests {
   }
 
   @Test
+  void storedSleepOverridesOverlayOntoTheGlobalSleepProperties() {
+    ConfigOnlyStore store = new ConfigOnlyStore();
+    store.configs.put("p1", "{\"sleep\":{\"budget\":120}}");
+    EffectiveConfigResolver resolver = new EffectiveConfigResolver(globalProps(), store);
+
+    SleepProperties sleep = resolver.resolve("p1").sleep();
+
+    assertThat(sleep.budget()).isEqualTo(120);
+    assertThat(sleep.auto()).isTrue();
+    assertThat(sleep.parallelism()).isEqualTo(SleepProperties.DEFAULT.parallelism());
+    assertThat(resolver.resolve("other").sleep()).isEqualTo(SleepProperties.DEFAULT);
+  }
+
+  @Test
   void storedOverridesOverlayOntoGlobalAndProcessGlobalFieldsSurvive() {
     ConfigOnlyStore store = new ConfigOnlyStore();
     store.configs.put("p1",

@@ -34,7 +34,7 @@ class GlobalConfigApiTests {
   void setUp() {
     MockEnvironment environment = new MockEnvironment();
     environment.setProperty("pieria.daemon.port", "8077");
-    environment.setProperty("pieria.reminiscence.parallelism", "8");
+    environment.setProperty("pieria.sleep.parallelism", "8");
     environment.setProperty("pieria.model.embedding-dimension", "1024");
     environment.setProperty("pieria.retrieval.rerank-enabled", "true");
     environment.setProperty("pieria.retrieval.rerank-window", "30");
@@ -103,12 +103,12 @@ class GlobalConfigApiTests {
 
   @Test
   void putWritesAndReportsWhatNeedsARestart() {
-    // pieria.reminiscence.parallelism and pieria.daemon.port are both restart-tier: since the
+    // pieria.sleep.parallelism and pieria.daemon.port are both restart-tier: since the
     // daemon binds pieria.properties once at startup, no global key can take effect live, so both
     // written keys are expected to come back as restart-required (see Step 3b / ConfigSchemaTests
     // .noGlobalFieldClaimsToApplyWithoutARestart).
     Map<String, String> values = new HashMap<>();
-    values.put("pieria.reminiscence.parallelism", "16");
+    values.put("pieria.sleep.parallelism", "16");
     values.put("pieria.daemon.port", "9090");
 
     JsonNode result = controller.put(new GlobalConfigController.GlobalConfigUpdate(values, false));
@@ -117,7 +117,7 @@ class GlobalConfigApiTests {
     List<String> restartRequired = new ArrayList<>();
     result.get("restart-required").forEach(key -> restartRequired.add(key.asString()));
     assertThat(restartRequired).containsExactlyInAnyOrder(
-      "pieria.reminiscence.parallelism", "pieria.daemon.port");
+      "pieria.sleep.parallelism", "pieria.daemon.port");
   }
 
   // The execution-trace properties are the console's only handle on that feature: TraceProperties

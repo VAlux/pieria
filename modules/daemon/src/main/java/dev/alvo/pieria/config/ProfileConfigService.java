@@ -75,7 +75,7 @@ public class ProfileConfigService {
         retrieval.rerankWindow(),
         retrieval.rerankSnippetChars(),
         retrieval.rerankTimeoutMs(),
-        retrieval.harvestedWeight()), resolved.wiki().overrides());
+        retrieval.harvestedWeight()), resolved.wiki().overrides(), resolved.sleep().overrides());
   }
 
   /**
@@ -84,6 +84,7 @@ public class ProfileConfigService {
    */
   public DaemonOverrides put(String profileName, DaemonOverrides overrides) {
     configResolver.global().wiki().overlay(overrides.wiki()); // Validate before persisting.
+    configResolver.global().sleep().overlay(overrides.sleep());
     Profile profile = store.getOrCreateProfile(profileName);
     if (overrides.isEmpty()) {
       store.clearProfileConfig(profile.id());

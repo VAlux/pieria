@@ -32,7 +32,7 @@ class GlobalConfigServiceTests {
     environment.setProperty("pieria.daemon.port", "8077");
     environment.setProperty("pieria.provider.name", "ollama");
     environment.setProperty("pieria.model.embedding-dimension", "1024");
-    environment.setProperty("pieria.reminiscence.parallelism", "8");
+    environment.setProperty("pieria.sleep.parallelism", "8");
     service = new GlobalConfigService(new ConfigSchemaService(), environment, pathResolver(configDir));
   }
 
@@ -64,11 +64,11 @@ class GlobalConfigServiceTests {
     // re-read), so a plain write is exercised here for the set/fileValue bookkeeping; restart
     // reporting itself is covered by writingARestartKeyReportsItAndStaysPendingUntilTheDaemonRestarts.
     GlobalConfigService.ApplyResult result =
-      service.apply(Map.of("pieria.reminiscence.parallelism", "16"), false);
+      service.apply(Map.of("pieria.sleep.parallelism", "16"), false);
 
-    assertThat(result.written()).containsExactly("pieria.reminiscence.parallelism");
-    assertThat(entry("pieria.reminiscence.parallelism").provenance()).isEqualTo("set");
-    assertThat(entry("pieria.reminiscence.parallelism").fileValue()).isEqualTo("16");
+    assertThat(result.written()).containsExactly("pieria.sleep.parallelism");
+    assertThat(entry("pieria.sleep.parallelism").provenance()).isEqualTo("set");
+    assertThat(entry("pieria.sleep.parallelism").fileValue()).isEqualTo("16");
   }
 
   @Test
@@ -85,13 +85,13 @@ class GlobalConfigServiceTests {
   @Test
   void restartRequiredListsExactlyTheWrittenKeysSinceNoGlobalKeyIsLive() {
     Map<String, String> updates = new HashMap<>();
-    updates.put("pieria.reminiscence.parallelism", "16");
+    updates.put("pieria.sleep.parallelism", "16");
     updates.put("pieria.daemon.port", "9090");
 
     GlobalConfigService.ApplyResult result = service.apply(updates, false);
 
     assertThat(result.restartRequired()).containsExactlyInAnyOrder(
-      "pieria.reminiscence.parallelism", "pieria.daemon.port");
+      "pieria.sleep.parallelism", "pieria.daemon.port");
   }
 
   @Test
@@ -140,23 +140,23 @@ class GlobalConfigServiceTests {
 
   @Test
   void aNullValueClearsTheKeyBackToTheShippedDefault() throws IOException {
-    service.apply(Map.of("pieria.reminiscence.parallelism", "16"), false);
-    assertThat(entry("pieria.reminiscence.parallelism").provenance()).isEqualTo("set");
+    service.apply(Map.of("pieria.sleep.parallelism", "16"), false);
+    assertThat(entry("pieria.sleep.parallelism").provenance()).isEqualTo("set");
 
     Map<String, String> clearing = new HashMap<>();
-    clearing.put("pieria.reminiscence.parallelism", null);
+    clearing.put("pieria.sleep.parallelism", null);
     GlobalConfigService.ApplyResult result = service.apply(clearing, false);
 
-    assertThat(result.cleared()).containsExactly("pieria.reminiscence.parallelism");
-    assertThat(entry("pieria.reminiscence.parallelism").provenance()).isEqualTo("default");
+    assertThat(result.cleared()).containsExactly("pieria.sleep.parallelism");
+    assertThat(entry("pieria.sleep.parallelism").provenance()).isEqualTo("default");
     assertThat(Files.readAllLines(propertiesFile))
-      .noneMatch(line -> line.startsWith("pieria.reminiscence.parallelism="));
+      .noneMatch(line -> line.startsWith("pieria.sleep.parallelism="));
   }
 
   @Test
   void nothingIsWrittenWhenAnyKeyInTheBatchIsInvalid() {
     Map<String, String> updates = new HashMap<>();
-    updates.put("pieria.reminiscence.parallelism", "16");
+    updates.put("pieria.sleep.parallelism", "16");
     updates.put("pieria.daemon.port", "not-a-port");
 
     assertThatThrownBy(() -> service.apply(updates, false))

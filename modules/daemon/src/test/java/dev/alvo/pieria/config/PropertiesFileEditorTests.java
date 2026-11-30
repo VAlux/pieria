@@ -71,7 +71,7 @@ class PropertiesFileEditorTests {
 
     PropertiesFileEditor editor = PropertiesFileEditor.read(file);
     editor.set("pieria.provider.name", "lmstudio");
-    editor.set("pieria.reminiscence.parallelism", "16");
+    editor.set("pieria.sleep.parallelism", "16");
     editor.write(file);
 
     List<String> lines = Files.readAllLines(file);
@@ -80,7 +80,7 @@ class PropertiesFileEditorTests {
       "pieria.daemon.port=8077",
       PropertiesFileEditor.MANAGED_HEADER,
       "pieria.provider.name=lmstudio",
-      "pieria.reminiscence.parallelism=16");
+      "pieria.sleep.parallelism=16");
     assertThat(lines.stream().filter(PropertiesFileEditor.MANAGED_HEADER::equals)).hasSize(1);
   }
 
