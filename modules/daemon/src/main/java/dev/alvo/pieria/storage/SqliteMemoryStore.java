@@ -31,6 +31,8 @@ import dev.alvo.pieria.domain.profile.ProfileCount;
 import dev.alvo.pieria.domain.profile.ProfileScope;
 import dev.alvo.pieria.domain.profile.ProfileStats;
 import dev.alvo.pieria.domain.profile.ProfileUsage;
+import dev.alvo.pieria.domain.sleep.SleepRun;
+import dev.alvo.pieria.domain.sleep.SleepStamp;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.ingestion.model.OutboxEntry;
 import dev.alvo.pieria.model.usage.InferenceTier;
@@ -523,7 +525,7 @@ public class SqliteMemoryStore implements MemoryStore {
       rs.getString("parent_id"));
   }
 
-  private static Memory mapMemory(ResultSet rs) throws SQLException {
+  static Memory mapMemory(ResultSet rs) throws SQLException {
     return new Memory(
       rs.getString("id"),
       rs.getString("session_id"),
@@ -659,6 +661,7 @@ public class SqliteMemoryStore implements MemoryStore {
   public void deleteProfile(String profileId) {
     new dev.alvo.pieria.cluster.SqliteClusterStore(jdbc,this).deleteProfile(profileId);
     new SqliteWikiStore(jdbc, this).deleteProfile(profileId);
+    new SqliteSleepStore(jdbc).deleteProfile(profileId);
     new dev.alvo.pieria.harvest.SqliteHarvestStore(jdbc).deleteProfile(profileId);
     // Drop the sqlite-vec index rows first (they are not synchronized by triggers) while the
     // owning memory rows still exist to resolve the sub-select. No-op when vector search is off.
@@ -1890,6 +1893,56 @@ public class SqliteMemoryStore implements MemoryStore {
       String targetId = ContentId.forEntity(profileId, t.targetType(), t.targetName());
       upsertEdge(profileId, new Edge(null, profileId, sourceId, targetId, t.relation(), memoryId, null));
     }
+  }
+
+  @Override
+  public List<Memory> findUnslept(String profileId, int limit) {
+    return new SqliteSleepStore(jdbc).findUnslept(profileId, limit);
+  }
+
+  @Override
+  public long countUnslept(String profileId, boolean modelWorkOnly) {
+    return new SqliteSleepStore(jdbc).countUnslept(profileId, modelWorkOnly);
+  }
+
+  @Override
+  @Transactional
+  public int stampSlept(String profileId, Collection<String> memoryIds, Instant sleptAt, String runId) {
+    return new SqliteSleepStore(jdbc).stampSlept(profileId, memoryIds, sleptAt, runId);
+  }
+
+  @Override
+  public Map<String, SleepStamp> sleepStamps(String profileId, Collection<String> memoryIds) {
+    return new SqliteSleepStore(jdbc).sleepStamps(profileId, memoryIds);
+  }
+
+  @Override
+  @Transactional
+  public void insertSleepRun(SleepRun run) {
+    new SqliteSleepStore(jdbc).insertSleepRun(run);
+  }
+
+  @Override
+  @Transactional
+  public void finishSleepRun(String runId, String state, Instant finishedAt, int memoriesSlept,
+                             boolean wokeEarly, String result, String error) {
+    new SqliteSleepStore(jdbc).finishSleepRun(runId, state, finishedAt, memoriesSlept, wokeEarly, result, error);
+  }
+
+  @Override
+  public List<SleepRun> sleepRuns(String profileId, int limit) {
+    return new SqliteSleepStore(jdbc).sleepRuns(profileId, limit);
+  }
+
+  @Override
+  public Optional<Instant> lastCompletedSleep(String profileId) {
+    return new SqliteSleepStore(jdbc).lastCompletedSleep(profileId);
+  }
+
+  @Override
+  @Transactional
+  public int interruptRunningSleepRuns(Instant at) {
+    return new SqliteSleepStore(jdbc).interruptRunningSleepRuns(at);
   }
 
   @Override

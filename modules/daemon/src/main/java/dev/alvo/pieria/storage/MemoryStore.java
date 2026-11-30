@@ -26,6 +26,8 @@ import dev.alvo.pieria.domain.profile.ProfileCount;
 import dev.alvo.pieria.domain.profile.ProfileScope;
 import dev.alvo.pieria.domain.profile.ProfileStats;
 import dev.alvo.pieria.domain.profile.ProfileUsage;
+import dev.alvo.pieria.domain.sleep.SleepRun;
+import dev.alvo.pieria.domain.sleep.SleepStamp;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.ingestion.model.OutboxEntry;
 import dev.alvo.pieria.model.usage.InferenceTier;
@@ -837,6 +839,62 @@ public interface MemoryStore {
    */
   default boolean isGraphAdopted(String profileId, String memoryId) {
     throw new UnsupportedOperationException("isGraphAdopted(...) not implemented");
+  }
+
+  /**
+   * Memories of exactly {@code profileId} (never its sub-profiles) that have not slept: not forgotten,
+   * {@code slept_at IS NULL}, newest first. Empty when {@code limit <= 0}.
+   */
+  default List<Memory> findUnslept(String profileId, int limit) {
+    throw new UnsupportedOperationException("findUnslept(...) not implemented");
+  }
+
+  /**
+   * How many memories of exactly {@code profileId} have not slept. {@code modelWorkOnly} leaves out
+   * {@code task} memories and code-derived ones ({@code topic_key LIKE 'code:%'}), which sleep never
+   * spends a model call on.
+   */
+  default long countUnslept(String profileId, boolean modelWorkOnly) {
+    throw new UnsupportedOperationException("countUnslept(...) not implemented");
+  }
+
+  /**
+   * Stamp {@code memoryIds} as slept at {@code sleptAt} by run {@code runId}. Only rows that are not
+   * forgotten and have never slept are touched; returns how many were stamped.
+   */
+  default int stampSlept(String profileId, Collection<String> memoryIds, Instant sleptAt, String runId) {
+    throw new UnsupportedOperationException("stampSlept(...) not implemented");
+  }
+
+  /** The sleep stamps of those of {@code memoryIds} that have slept; memories that have not are absent. */
+  default Map<String, SleepStamp> sleepStamps(String profileId, Collection<String> memoryIds) {
+    throw new UnsupportedOperationException("sleepStamps(...) not implemented");
+  }
+
+  /** Record the start of a sleep run. */
+  default void insertSleepRun(SleepRun run) {
+    throw new UnsupportedOperationException("insertSleepRun(...) not implemented");
+  }
+
+  /** Close a sleep run with its final state and outcome. */
+  default void finishSleepRun(String runId, String state, Instant finishedAt, int memoriesSlept,
+                              boolean wokeEarly, String result, String error) {
+    throw new UnsupportedOperationException("finishSleepRun(...) not implemented");
+  }
+
+  /** The most recent sleep runs of a profile, newest {@code started_at} first. */
+  default List<SleepRun> sleepRuns(String profileId, int limit) {
+    throw new UnsupportedOperationException("sleepRuns(...) not implemented");
+  }
+
+  /** Start of the latest run that succeeded without being woken early, if any. */
+  default Optional<Instant> lastCompletedSleep(String profileId) {
+    throw new UnsupportedOperationException("lastCompletedSleep(...) not implemented");
+  }
+
+  /** Mark every run still {@code running} as {@code interrupted} (the daemon restarted); returns how many. */
+  default int interruptRunningSleepRuns(Instant at) {
+    throw new UnsupportedOperationException("interruptRunningSleepRuns(...) not implemented");
   }
 
   /**
