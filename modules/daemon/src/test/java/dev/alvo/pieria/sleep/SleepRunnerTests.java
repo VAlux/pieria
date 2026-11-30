@@ -1,6 +1,7 @@
 package dev.alvo.pieria.sleep;
 
 import com.zaxxer.hikari.HikariDataSource;
+import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.api.response.SleepResult;
 import dev.alvo.pieria.cluster.ClusterRepository;
 import dev.alvo.pieria.config.EffectiveConfigResolver;
@@ -9,7 +10,7 @@ import dev.alvo.pieria.config.SleepProperties;
 import dev.alvo.pieria.config.WikiProperties;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
-import dev.alvo.pieria.domain.sleep.SleepStamp;
+import dev.alvo.pieria.domain.temporal.ConflictDecision;
 import dev.alvo.pieria.graph.GraphAdoptionService;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
 import dev.alvo.pieria.config.VerifyMode;
@@ -45,10 +46,23 @@ class SleepRunnerTests {
   private static final Instant T = Instant.parse("2026-11-30T03:12:00Z");
   private static final Instant BASE = Instant.parse("2026-01-01T00:00:00Z");
 
+  /** Throws a provider outage from the contradiction check of memories whose content has the marker. */
+  private static final class OutageGateway extends FakeModelGateway {
+    String outageMarker;
+
+    @Override
+    public List<ConflictDecision> classifyConflicts(String incoming, List<RevisionResponse> candidates) {
+      if (outageMarker != null && incoming.contains(outageMarker)) {
+        throw new ModelUnavailableException("provider down during contradictions");
+      }
+      return super.classifyConflicts(incoming, candidates);
+    }
+  }
+
   private Path dbFile;
   private HikariDataSource dataSource;
   private SqliteMemoryStore store;
-  private FakeModelGateway model;
+  private OutageGateway model;
   private String p;
 
   @BeforeEach
@@ -62,7 +76,7 @@ class SleepRunnerTests {
     dataSource.setConnectionInitSql("PRAGMA journal_mode=WAL");
     Flyway.configure().dataSource(dataSource).load().migrate();
     store = new SqliteMemoryStore(JdbcClient.create(dataSource));
-    model = new FakeModelGateway();
+    model = new OutageGateway();
     p = store.getOrCreateProfile("sleeper").id();
   }
 
@@ -198,6 +212,19 @@ class SleepRunnerTests {
 
     assertThrows(ModelUnavailableException.class,
       () -> smallChunks().run(p, "run-1", MANUAL, T, null, () -> false, lanes));
+
+    assertEquals(3L, store.countUnslept(p, false));
+    assertThat(store.sleepStamps(p, ids).keySet()).containsExactlyInAnyOrder(ids.get(4), ids.get(3));
+  }
+
+  @Test
+  void providerOutageDuringContradictionsStampsNothingForThatChunk() {
+    List<String> ids = seed(p, 5);
+    // Chunk 1 holds alpha4 and alpha3; chunk 2 holds alpha2 and alpha1, and has older memories to compare with.
+    model.outageMarker = "alpha2";
+
+    assertThrows(ModelUnavailableException.class,
+      () -> smallChunks().run(p, "run-1", MANUAL, T, null, () -> false, Lanes.noop()));
 
     assertEquals(3L, store.countUnslept(p, false));
     assertThat(store.sleepStamps(p, ids).keySet()).containsExactlyInAnyOrder(ids.get(4), ids.get(3));

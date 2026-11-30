@@ -9,6 +9,7 @@ import dev.alvo.pieria.domain.temporal.ConflictDecision;
 import dev.alvo.pieria.ingestion.ConflictJudge;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.ModelUnavailableException;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.task.TaskCancelledException;
 import org.slf4j.Logger;
@@ -55,8 +56,9 @@ public class ContradictionStage {
 
   /**
    * Check every eligible memory of {@code chunk}. A model failure for one memory counts it as checked
-   * with no change; it is not retried. Ticks {@code lane} per memory, which is where a cancelled
-   * sleep stops.
+   * with no change; it is not retried. A {@link ModelUnavailableException} is different: it ends the
+   * stage, unwrapped, before any decision of the chunk is applied. Ticks {@code lane} per memory,
+   * which is where a cancelled sleep stops.
    */
   public SleepResult.Contradictions check(String profileId, List<Memory> chunk, IngestProgressListener lane) {
     List<Memory> eligible = chunk.stream().filter(ConflictJudge::eligible).toList();
@@ -73,22 +75,27 @@ public class ContradictionStage {
         pending.add(new Pending(memory, candidates, candidates.isEmpty() ? null
           : exec.submit(() -> classify(gate, memory, candidates))));
       }
+      // Every model answer is in before anything is written, so an outage leaves the chunk untouched.
+      List<ConflictDecision> decisions = new ArrayList<>(pending.size());
+      for (Pending item : pending) {
+        decisions.add(item.decision());
+        lane.onPhase(PHASE, decisions.size(), eligible.size());
+      }
       int replaced = 0;
       int corrected = 0;
-      int done = 0;
-      for (Pending item : pending) {
-        ConflictDecision decision = item.decision();
-        if (decision != null && store.applyConflict(profileId, item.memory.id(), decision)) {
+      for (int i = 0; i < pending.size(); i++) {
+        ConflictDecision decision = decisions.get(i);
+        if (decision != null && store.applyConflict(profileId, pending.get(i).memory.id(), decision)) {
           if ("replacement".equals(decision.relationship())) {
             replaced++;
           } else {
             corrected++;
           }
         }
-        lane.onPhase(PHASE, ++done, eligible.size());
       }
       return new SleepResult.Contradictions(eligible.size(), replaced, corrected);
     } finally {
+      // Also cancels calls still queued or running when one memory's outage ends the stage.
       exec.shutdownNow();
     }
   }
@@ -123,7 +130,10 @@ public class ContradictionStage {
   }
 
   private record Pending(Memory memory, List<RevisionResponse> candidates, Future<List<ConflictDecision>> call) {
-    /** The one grounded decision for this memory, or null when there is none or the model failed. */
+    /**
+     * The one grounded decision for this memory, or null when there is none or the model failed.
+     * A provider outage is not a failed comparison: it propagates, so the chunk is not stamped.
+     */
     ConflictDecision decision() {
       if (call == null) {
         return null;
@@ -134,6 +144,9 @@ public class ContradictionStage {
         Thread.currentThread().interrupt();
         throw new TaskCancelledException();
       } catch (ExecutionException e) {
+        if (e.getCause() instanceof ModelUnavailableException outage) {
+          throw outage;
+        }
         log.warn("contradiction check failed for memory {}: {}", memory.id(), e.getCause().toString());
         return null;
       }

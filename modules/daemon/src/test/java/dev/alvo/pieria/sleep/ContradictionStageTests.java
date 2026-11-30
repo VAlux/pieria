@@ -11,6 +11,7 @@ import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.temporal.ConflictDecision;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
 import dev.alvo.pieria.model.FakeModelGateway;
+import dev.alvo.pieria.model.ModelUnavailableException;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ContradictionStageTests {
   private static final Instant T1 = Instant.parse("2026-01-01T00:00:00Z");
@@ -34,13 +36,14 @@ class ContradictionStageTests {
   /** Answers every comparison with a replacement of whichever candidate mentions Emacs. */
   private static final class JudgeGateway extends FakeModelGateway {
     final List<List<RevisionResponse>> compared = new ArrayList<>();
-    boolean failing;
+    RuntimeException failure;
+    String failureWhenIncomingContains;
 
     @Override
     public List<ConflictDecision> classifyConflicts(String incoming, List<RevisionResponse> candidates) {
       compared.add(candidates);
-      if (failing) {
-        throw new IllegalStateException("model down");
+      if (failure != null && (failureWhenIncomingContains == null || incoming.contains(failureWhenIncomingContains))) {
+        throw failure;
       }
       return candidates.stream().filter(c -> c.content().contains("Emacs"))
         .map(c -> new ConflictDecision(c.revisionId(), "replacement", "Alice", "editor", "editor Vim",
@@ -209,12 +212,38 @@ class ContradictionStageTests {
   void aModelFailureCountsAsCheckedWithNoChange() {
     Memory emacs = fact("Alice uses editor Emacs", T1);
     Memory vim = fact("Alice uses editor Vim", T2);
-    model.failing = true;
+    model.failure = new IllegalArgumentException("malformed");
 
     SleepResult.Contradictions result = check(vim);
 
     assertThat(result).isEqualTo(new SleepResult.Contradictions(1, 0, 0));
     assertThat(visible(emacs)).isTrue();
+  }
+
+  @Test
+  void providerOutageDuringClassificationPropagates() {
+    Memory emacs = fact("Alice uses editor Emacs", T1);
+    Memory vim = fact("Alice uses editor Vim", T2);
+    model.failure = new ModelUnavailableException("provider down");
+
+    assertThrows(ModelUnavailableException.class, () -> check(vim));
+
+    assertThat(model.compared).hasSize(1);
+    assertThat(visible(emacs)).as("nothing was applied").isTrue();
+    assertThat(store.revisions(p, vim.id())).allMatch(r -> r.recordedTo() == null || r.corrects() == null);
+  }
+
+  @Test
+  void anOutageForLaterMemoryDiscardsEarlierAnswersOfTheChunk() {
+    Memory emacs = fact("Alice uses editor Emacs", T1);
+    Memory vim = fact("Alice uses editor Vim", T2);
+    Memory nano = fact("Alice uses editor Nano", T2.plusSeconds(1));
+    model.failureWhenIncomingContains = "Nano";
+    model.failure = new ModelUnavailableException("provider down");
+
+    assertThrows(ModelUnavailableException.class, () -> check(vim, nano));
+
+    assertThat(visible(emacs)).as("the chunk's earlier replacement was not applied").isTrue();
   }
 
   private static String harvested(String sourceId, Instant statedAt) {
