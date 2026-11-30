@@ -4,7 +4,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import dev.alvo.pieria.config.HarvestProperties;
 import dev.alvo.pieria.harvester.protocol.ErrorClass;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
-import dev.alvo.pieria.reminiscence.ReminiscenceService;
+import dev.alvo.pieria.graph.GraphAdoptionService;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import dev.alvo.pieria.task.TaskProgress;
 import dev.alvo.pieria.task.TaskRegistry;
@@ -44,7 +44,7 @@ class HarvestSchedulerTests {
   private HikariDataSource dataSource;
   private SqliteHarvestStore store;
   private HarvestRunService runs;
-  private ReminiscenceService reminiscence;
+  private GraphAdoptionService reminiscence;
   private TaskRegistry tasks;
   private String profileId;
 
@@ -61,7 +61,7 @@ class HarvestSchedulerTests {
     store = new SqliteHarvestStore(jdbc);
     profileId = new SqliteMemoryStore(jdbc).getOrCreateProfile("p").id();
     runs = mock(HarvestRunService.class);
-    reminiscence = mock(ReminiscenceService.class);
+    reminiscence = mock(GraphAdoptionService.class);
     tasks = new TaskRegistry();
   }
 

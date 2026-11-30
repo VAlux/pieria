@@ -6,7 +6,7 @@ import dev.alvo.pieria.api.response.OnboardError;
 import dev.alvo.pieria.api.response.OnboardPlanResult;
 import dev.alvo.pieria.api.response.OnboardResult;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
-import dev.alvo.pieria.reminiscence.ReminiscenceService;
+import dev.alvo.pieria.graph.GraphAdoptionService;
 import dev.alvo.pieria.task.TaskCancelledException;
 import dev.alvo.pieria.task.TaskLane;
 import dev.alvo.pieria.task.TaskProgress;
@@ -37,14 +37,14 @@ public class OnboardingPlanService {
   private static final Logger log = LoggerFactory.getLogger(OnboardingPlanService.class);
 
   private final OnboardingService onboarding;
-  private final ReminiscenceService reminiscence;
+  private final GraphAdoptionService graphAdoption;
   private final TaskRegistry tasks;
   private final ObjectMapper objectMapper;
 
-  public OnboardingPlanService(OnboardingService onboarding, ReminiscenceService reminiscence,
+  public OnboardingPlanService(OnboardingService onboarding, GraphAdoptionService graphAdoption,
                                TaskRegistry tasks, ObjectMapper objectMapper) {
     this.onboarding = onboarding;
-    this.reminiscence = reminiscence;
+    this.graphAdoption = graphAdoption;
     this.tasks = tasks;
     this.objectMapper = objectMapper;
   }
@@ -117,13 +117,13 @@ public class OnboardingPlanService {
     progress.checkCancelled();
 
     long graphCandidates = request.graphEnrichmentEnabled()
-      ? reminiscence.countOnboardingOrphans(profile) : 0L;
+      ? graphAdoption.countOnboardingOrphans(profile) : 0L;
     String graphTaskId = null;
     if (request.graphEnrichmentEnabled() && graphCandidates > 0) {
       UUID submitted = tasks.submit("onboard-graph", profile, childProgress -> {
         TaskLane graph = childProgress.lane("graph");
         graph.start();
-        var result = reminiscence.adoptOnboardingOrphans(profile, graph);
+        var result = graphAdoption.adoptOnboardingOrphans(profile, graph);
         graph.complete();
         return objectMapper.valueToTree(result);
       });

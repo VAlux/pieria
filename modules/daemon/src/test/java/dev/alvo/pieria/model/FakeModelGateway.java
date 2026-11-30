@@ -100,7 +100,7 @@ public class FakeModelGateway implements ModelGateway {
   }
 
   /** Reflects {@link #setUnavailable(boolean)} so a test can simulate a down provider for pre-flight
-   *  reachability checks (e.g. {@code ReminiscenceService}). */
+   *  reachability checks (e.g. {@code GraphAdoptionService}). */
   @Override
   public boolean isModelProviderReachable() {
     return !unavailable;

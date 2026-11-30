@@ -1,9 +1,9 @@
-package dev.alvo.pieria.reminiscence;
+package dev.alvo.pieria.graph;
 
 import com.zaxxer.hikari.HikariDataSource;
-import dev.alvo.pieria.api.response.ReminiscenceResult;
-import dev.alvo.pieria.config.ReminiscenceProperties;
+import dev.alvo.pieria.config.SleepProperties;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.graph.GraphFragment;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
@@ -30,18 +30,22 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Network-free test for {@link ReminiscenceService} over a real {@link SqliteMemoryStore} (temp DB)
+ * Network-free test for {@link GraphAdoptionService} over a real {@link SqliteMemoryStore} (temp DB)
  * and a {@link FakeModelGateway}: orphan adoption weaves edgeless memories into the graph, stamps
  * them so a re-run is a no-op, resumes after cancellation, and fails closed (stamps nothing) when the
  * model provider is unreachable.
  */
-class ReminiscenceServiceTests {
+class GraphAdoptionServiceTests {
 
   private Path dbFile;
   private HikariDataSource dataSource;
   private SqliteMemoryStore store;
   private FakeModelGateway model;
-  private ReminiscenceService service;
+  private GraphAdoptionService service;
+
+  private static SleepProperties props(int graphBatchSize) {
+    return new SleepProperties(true, 500, 20, 25, true, 15, 300000, graphBatchSize, 6000, 500, 4, 30);
+  }
 
   @BeforeEach
   void setUp() throws Exception {
@@ -56,7 +60,7 @@ class ReminiscenceServiceTests {
 
     store = new SqliteMemoryStore(JdbcClient.create(dataSource));
     model = new FakeModelGateway();
-    service = new ReminiscenceService(store, model, new ReminiscenceProperties(8, 6000, 500, 4));
+    service = new GraphAdoptionService(store, model, props(8));
   }
 
   @AfterEach
@@ -85,7 +89,7 @@ class ReminiscenceServiceTests {
   void adoptsOrphansAndASecondRunIsANoop() {
     Profile p = seed("rem-adopt", "alpha beta one", "delta epsilon two", "eta theta three", "NOGRAPH trivial");
 
-    ReminiscenceResult result = service.adoptOrphans("rem-adopt", IngestProgressListener.noop());
+    GraphAdoptionResult result = service.adoptOrphans("rem-adopt", IngestProgressListener.noop());
 
     assertEquals(4, result.memoriesScanned());
     assertEquals(3, result.memoriesAdopted());   // the NOGRAPH one yields nothing
@@ -95,7 +99,7 @@ class ReminiscenceServiceTests {
     assertEquals(0L, store.countGraphOrphans(p.id()), "every scanned memory is stamped");
 
     // Re-run: nothing left to adopt.
-    ReminiscenceResult again = service.adoptOrphans("rem-adopt", IngestProgressListener.noop());
+    GraphAdoptionResult again = service.adoptOrphans("rem-adopt", IngestProgressListener.noop());
     assertEquals(0, again.memoriesScanned());
     assertEquals(0, again.memoriesAdopted());
   }
@@ -108,11 +112,11 @@ class ReminiscenceServiceTests {
     }
     Profile p = seed("rem-parallel", contents);
     // Small batches against a wider gate, so a page really does fan out across several workers.
-    ReminiscenceService parallel =
-      new ReminiscenceService(store, model, new ReminiscenceProperties(2, 6000, 500, 4));
+    GraphAdoptionService parallel =
+      new GraphAdoptionService(store, model, props(2));
 
     List<Integer> ticks = new ArrayList<>();
-    ReminiscenceResult result = parallel.adoptOrphans("rem-parallel",
+    GraphAdoptionResult result = parallel.adoptOrphans("rem-parallel",
       (phase, done, _) -> {
         assertEquals("reminisce", phase);
         ticks.add(done);
@@ -134,8 +138,8 @@ class ReminiscenceServiceTests {
   void cancellationPropagatesAndKeepsAlreadyAdoptedRowsStamped() {
     Profile p = seed("rem-cancel", "alpha beta one", "delta epsilon two", "eta theta three");
     // One memory per model call so the first commits before the cancel tick fires.
-    ReminiscenceService oneAtATime =
-      new ReminiscenceService(store, model, new ReminiscenceProperties(1, 6000, 500, 4));
+    GraphAdoptionService oneAtATime =
+      new GraphAdoptionService(store, model, props(1));
 
     // The progress listener is the cancellation checkpoint: throw once at least one memory is done.
     IngestProgressListener cancelAfterFirst = (phase, done, total) -> {
@@ -172,13 +176,97 @@ class ReminiscenceServiceTests {
     store.store(p.id(), Memory.of(MemoryType.FACT, "manual gamma delta",
       "human-session", null, null));
 
-    ReminiscenceResult automatic = service.adoptOnboardingOrphans(
+    GraphAdoptionResult automatic = service.adoptOnboardingOrphans(
       "rem-scoped", IngestProgressListener.noop());
 
     assertEquals(1, automatic.memoriesScanned());
     assertEquals(1L, store.countGraphOrphans(p.id()), "manual-session orphan must remain");
-    ReminiscenceResult manual = service.adoptOrphans("rem-scoped", IngestProgressListener.noop());
+    GraphAdoptionResult manual = service.adoptOrphans("rem-scoped", IngestProgressListener.noop());
     assertEquals(1, manual.memoriesScanned());
     assertEquals(0L, store.countGraphOrphans(p.id()));
+  }
+
+  @Test
+  void adoptOnlyTouchesTheGivenOrphans() {
+    Profile p = seed("ga-subset", "alpha beta one", "delta epsilon two", "eta theta three");
+    List<Memory> all = store.listMemories(p.id(), null, null);
+
+    GraphAdoptionResult r = service.adopt(p.id(), all.subList(0, 2), IngestProgressListener.noop());
+
+    assertEquals(2, r.memoriesScanned());
+    assertEquals(1L, store.countGraphOrphans(p.id()));
+  }
+
+  @Test
+  void adoptSkipsTasksAndAlreadyAdoptedMemories() {
+    Profile p = store.getOrCreateProfile("ga-skip");
+    Memory task = store.store(p.id(), Memory.of(MemoryType.TASK, "alpha beta task", "s0", null, null)).stored();
+    Memory adopted = store.store(p.id(), Memory.of(MemoryType.FACT, "delta epsilon adopted", "s1", null, null)).stored();
+    store.markGraphAdopted(p.id(), adopted.id());
+
+    GraphAdoptionResult r = service.adopt(p.id(), List.of(task, adopted), IngestProgressListener.noop());
+
+    assertEquals(0, r.memoriesScanned());
+    assertEquals(GraphAdoptionResult.EMPTY, r);
+  }
+
+  @Test
+  void adoptReportsProgressUnderTheGraphPhase() {
+    Profile p = seed("ga-phase", "alpha beta one", "delta epsilon two", "eta theta three");
+    List<String> phases = new ArrayList<>();
+    List<Integer> ticks = new ArrayList<>();
+
+    service.adopt(p.id(), store.listMemories(p.id(), null, null), (phase, done, total) -> {
+      phases.add(phase);
+      ticks.add(done);
+      assertEquals(3, total);
+    });
+
+    assertTrue(phases.stream().allMatch("graph"::equals));
+    assertEquals(3, ticks.getLast());
+  }
+
+  @Test
+  void providerLostDuringExtractionAttachesNothing() {
+    FakeModelGateway losing = new FakeModelGateway() {
+      @Override
+      public List<GraphFragment> extractGraphAll(List<String> contents) {
+        List<GraphFragment> fragments = super.extractGraphAll(contents);
+        setUnavailable(true);
+        return fragments;
+      }
+    };
+    GraphAdoptionService losingService = new GraphAdoptionService(store, losing, props(1));
+    Profile p = seed("ga-lost", "alpha beta one", "delta epsilon two", "eta theta three");
+    List<Memory> all = store.listMemories(p.id(), null, null);
+
+    assertThrows(ModelUnavailableException.class,
+      () -> losingService.adopt(p.id(), all, IngestProgressListener.noop()));
+
+    assertEquals(3L, store.countGraphOrphans(p.id()), "nothing stamped graph_adopted_at");
+  }
+
+  @Test
+  void adoptFailsClosedBeforeExtractionWhenProviderIsDown() {
+    Profile p = seed("ga-down", "alpha beta one");
+    model.setUnavailable(true);
+
+    assertThrows(ModelUnavailableException.class,
+      () -> service.adopt(p.id(), store.listMemories(p.id(), null, null), IngestProgressListener.noop()));
+
+    assertEquals(1L, store.countGraphOrphans(p.id()));
+  }
+
+  @Test
+  void graphOrphanIdsReturnsOnlyTheMatchingSubset() {
+    Profile p = store.getOrCreateProfile("ga-ids");
+    Memory orphan = store.store(p.id(), Memory.of(MemoryType.FACT, "alpha beta orphan", "s0", null, null)).stored();
+    Memory adopted = store.store(p.id(), Memory.of(MemoryType.FACT, "delta epsilon adopted", "s1", null, null)).stored();
+    Memory task = store.store(p.id(), Memory.of(MemoryType.TASK, "eta theta task", "s2", null, null)).stored();
+    store.markGraphAdopted(p.id(), adopted.id());
+
+    assertEquals(java.util.Set.of(orphan.id()),
+      store.graphOrphanIds(p.id(), List.of(orphan.id(), adopted.id(), task.id(), "missing")));
+    assertEquals(java.util.Set.of(), store.graphOrphanIds(p.id(), List.of()));
   }
 }

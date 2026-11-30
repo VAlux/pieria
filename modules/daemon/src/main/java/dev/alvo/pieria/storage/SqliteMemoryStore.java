@@ -224,6 +224,8 @@ public class SqliteMemoryStore implements MemoryStore {
    * duplicate was inside the top 10 every time it existed.
    */
   private static final int NEAR_DUPLICATE_CANDIDATES = 10;
+  /** Bound-parameter cap for one {@code IN (...)} lookup, well under SQLite's variable limit. */
+  private static final int ID_LOOKUP_CHUNK = 500;
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final String MEMORY_COLUMNS =
     "id, session_id, type, content, topic_key, supersedes, superseded, payload, embed_text, created_at";
@@ -1909,6 +1911,30 @@ public class SqliteMemoryStore implements MemoryStore {
       .query(Long.class)
       .single();
     return count == null ? 0L : count;
+  }
+
+  @Override
+  public Set<String> graphOrphanIds(String profileId, Collection<String> memoryIds) {
+    if (memoryIds == null || memoryIds.isEmpty()) {
+      return Set.of();
+    }
+    Set<String> orphans = new HashSet<>();
+    List<String> ids = List.copyOf(new LinkedHashSet<>(memoryIds));
+    for (int from = 0; from < ids.size(); from += ID_LOOKUP_CHUNK) {
+      List<String> chunk = ids.subList(from, Math.min(ids.size(), from + ID_LOOKUP_CHUNK));
+      List<Object> params = new ArrayList<>();
+      params.add(profileId);
+      params.add(MemoryType.TASK.wire());
+      params.addAll(chunk);
+      orphans.addAll(jdbc.sql(("SELECT m.id FROM memories m WHERE m.profile_id = ? AND " + active("m")
+          + " AND m.type != ? AND m.graph_adopted_at IS NULL AND m.id IN (%s)"
+          + " AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.memory_id = m.id)")
+          .formatted(String.join(",", Collections.nCopies(chunk.size(), "?"))))
+        .params(params)
+        .query(String.class)
+        .list());
+    }
+    return orphans;
   }
 
   @Override

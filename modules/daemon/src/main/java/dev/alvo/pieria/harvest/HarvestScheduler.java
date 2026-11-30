@@ -2,7 +2,7 @@ package dev.alvo.pieria.harvest;
 
 import dev.alvo.pieria.config.HarvestProperties;
 import dev.alvo.pieria.domain.error.ConflictException;
-import dev.alvo.pieria.reminiscence.ReminiscenceService;
+import dev.alvo.pieria.graph.GraphAdoptionService;
 import dev.alvo.pieria.task.TaskCancelledException;
 import dev.alvo.pieria.task.TaskLane;
 import dev.alvo.pieria.task.TaskProgress;
@@ -40,7 +40,7 @@ public class HarvestScheduler {
   private final HarvestRunService runs;
   private final TaskRegistry tasks;
   private final HarvestProperties properties;
-  private final ReminiscenceService reminiscence;
+  private final GraphAdoptionService graphAdoption;
   private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
   private final Map<String, UUID> runningTasks = new ConcurrentHashMap<>();
   private final Map<String, Thread> runThreads = new ConcurrentHashMap<>();
@@ -48,12 +48,12 @@ public class HarvestScheduler {
   private volatile boolean shuttingDown;
 
   public HarvestScheduler(HarvestStore store, HarvestRunService runs, TaskRegistry tasks, HarvestProperties properties,
-                          ReminiscenceService reminiscence) {
+                          GraphAdoptionService graphAdoption) {
     this.store = store;
     this.runs = runs;
     this.tasks = tasks;
     this.properties = properties;
-    this.reminiscence = reminiscence;
+    this.graphAdoption = graphAdoption;
   }
 
   @Scheduled(fixedDelayString = "${pieria.harvest.poll-ms:30000}", initialDelayString = "${pieria.harvest.poll-ms:30000}")
@@ -192,7 +192,7 @@ public class HarvestScheduler {
     tasks.submit("harvest-graph", profile, progress -> {
       TaskLane graph = progress.lane("graph");
       graph.start();
-      var result = reminiscence.adoptSessionOrphans(profile, sessions, graph);
+      var result = graphAdoption.adoptSessionOrphans(profile, sessions, graph);
       graph.complete();
       return MAPPER.createObjectNode().put("memoriesScanned", result.memoriesScanned()).put("memoriesAdopted", result.memoriesAdopted());
     });

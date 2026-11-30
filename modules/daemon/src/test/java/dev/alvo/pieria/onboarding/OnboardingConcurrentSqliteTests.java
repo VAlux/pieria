@@ -20,7 +20,7 @@ import dev.alvo.pieria.ingestion.IngestProgressListener;
 import dev.alvo.pieria.ingestion.IngestionService;
 import dev.alvo.pieria.ingestion.TranscriptNormalizer;
 import dev.alvo.pieria.model.FakeModelGateway;
-import dev.alvo.pieria.reminiscence.ReminiscenceService;
+import dev.alvo.pieria.graph.GraphAdoptionService;
 import dev.alvo.pieria.storage.SqliteCodeIndexStore;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import dev.alvo.pieria.task.TaskRegistry;
@@ -113,7 +113,7 @@ class OnboardingConcurrentSqliteTests {
       };
 
       OnboardingPlanService service = new OnboardingPlanService(
-        new OnboardingService(List.of(content, code)), mock(ReminiscenceService.class),
+        new OnboardingService(List.of(content, code)), mock(GraphAdoptionService.class),
         mock(TaskRegistry.class), new ObjectMapper());
       TaskRegistry host = new TaskRegistry();
       AtomicReference<OnboardPlanResult> result = new AtomicReference<>();

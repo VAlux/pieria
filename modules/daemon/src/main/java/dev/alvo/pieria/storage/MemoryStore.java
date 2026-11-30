@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -771,7 +772,7 @@ public interface MemoryStore {
    * adoption ({@code graph_adopted_at IS NULL}), oldest first, capped at {@code limit}. These are the
    * "orphans" the reminiscence task retroactively weaves into the graph (typically {@code remember}-
    * authored memories, which are stored with an empty fragment). See
-   * {@link dev.alvo.pieria.reminiscence.ReminiscenceService}.
+   * {@link dev.alvo.pieria.graph.GraphAdoptionService}.
    */
   default List<Memory> findGraphOrphans(String profileId, int limit) {
     throw new UnsupportedOperationException("findGraphOrphans(...) not implemented");
@@ -783,6 +784,15 @@ public interface MemoryStore {
    */
   default long countGraphOrphans(String profileId) {
     throw new UnsupportedOperationException("countGraphOrphans(...) not implemented");
+  }
+
+  /**
+   * The subset of {@code memoryIds} that are graph orphans under the same predicate
+   * {@link #findGraphOrphans} uses: active, not {@code TASK}, {@code graph_adopted_at IS NULL} and no
+   * edges. Unknown ids and ids of other profiles are simply absent from the result.
+   */
+  default Set<String> graphOrphanIds(String profileId, Collection<String> memoryIds) {
+    throw new UnsupportedOperationException("graphOrphanIds(...) not implemented");
   }
 
   /**

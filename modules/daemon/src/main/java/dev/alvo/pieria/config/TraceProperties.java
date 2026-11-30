@@ -11,7 +11,7 @@ import java.util.List;
  *
  * <p>A standalone properties record rather than a component of {@code PieriaProperties.Ingestion},
  * which is constructed positionally in sixteen test files. This follows the same pattern as
- * {@link AuditProperties} and {@link ReminiscenceProperties} and keeps the property prefix the
+ * {@link AuditProperties} and {@link SleepProperties} and keeps the property prefix the
  * design specifies.
  *
  * @param enabled                  master switch; when false the daemon accepts and discards traces,

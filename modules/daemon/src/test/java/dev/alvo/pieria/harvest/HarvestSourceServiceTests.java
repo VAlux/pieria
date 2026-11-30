@@ -5,7 +5,7 @@ import dev.alvo.pieria.config.HarvestProperties;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
-import dev.alvo.pieria.reminiscence.ReminiscenceService;
+import dev.alvo.pieria.graph.GraphAdoptionService;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import dev.alvo.pieria.task.TaskRegistry;
 import org.flywaydb.core.Flyway;
@@ -335,7 +335,7 @@ class HarvestSourceServiceTests {
 
   private HarvestScheduler realScheduler(TaskRegistry tasks) {
     return new HarvestScheduler(store, runs, tasks,
-      new HarvestProperties(true, 30_000, 1, 1, Duration.ofHours(6), 0.2, 2, Duration.ofHours(24), "", ""), mock(ReminiscenceService.class));
+      new HarvestProperties(true, 30_000, 1, 1, Duration.ofHours(6), 0.2, 2, Duration.ofHours(24), "", ""), mock(GraphAdoptionService.class));
   }
 
   @Test

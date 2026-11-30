@@ -6,8 +6,8 @@ import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.model.FakeModelGateway;
-import dev.alvo.pieria.reminiscence.ReminiscenceService;
-import dev.alvo.pieria.config.ReminiscenceProperties;
+import dev.alvo.pieria.graph.GraphAdoptionService;
+import dev.alvo.pieria.config.SleepProperties;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import dev.alvo.pieria.task.TaskRegistry;
 import dev.alvo.pieria.task.TaskSnapshot;
@@ -51,8 +51,8 @@ class ReminiscenceControllerTests {
 
     store = new SqliteMemoryStore(JdbcClient.create(dataSource));
     tasks = new TaskRegistry();
-    ReminiscenceService service =
-      new ReminiscenceService(store, new FakeModelGateway(), new ReminiscenceProperties(8, 6000, 500, 4));
+    GraphAdoptionService service =
+      new GraphAdoptionService(store, new FakeModelGateway(), new SleepProperties(true, 500, 20, 25, true, 15, 300000, 8, 6000, 500, 4, 30));
     controller = new ReminiscenceController(service, tasks, JsonMapper.builder().build());
   }
 

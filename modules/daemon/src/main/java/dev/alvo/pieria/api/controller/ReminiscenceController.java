@@ -1,8 +1,10 @@
 package dev.alvo.pieria.api.controller;
 
 import dev.alvo.pieria.api.response.OrphanCountResponse;
+import dev.alvo.pieria.api.response.ReminiscenceResult;
 import dev.alvo.pieria.api.response.TaskSubmitResponse;
-import dev.alvo.pieria.reminiscence.ReminiscenceService;
+import dev.alvo.pieria.graph.GraphAdoptionResult;
+import dev.alvo.pieria.graph.GraphAdoptionService;
 import dev.alvo.pieria.task.TaskRegistry;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,13 +28,13 @@ import java.util.UUID;
 @RequestMapping("/v1/profiles/{name}")
 public class ReminiscenceController {
 
-  private final ReminiscenceService reminiscence;
+  private final GraphAdoptionService graphAdoption;
   private final TaskRegistry tasks;
   private final ObjectMapper objectMapper;
 
-  public ReminiscenceController(ReminiscenceService reminiscence, TaskRegistry tasks,
+  public ReminiscenceController(GraphAdoptionService graphAdoption, TaskRegistry tasks,
                                 ObjectMapper objectMapper) {
-    this.reminiscence = reminiscence;
+    this.graphAdoption = graphAdoption;
     this.tasks = tasks;
     this.objectMapper = objectMapper;
   }
@@ -50,9 +52,10 @@ public class ReminiscenceController {
     UUID taskId = tasks.submit(kind, name, progress -> {
       var graph = progress.lane("graph");
       graph.start();
-      var result = reminiscence.adoptOrphans(name, graph);
+      GraphAdoptionResult result = graphAdoption.adoptOrphans(name, graph);
       graph.complete();
-      return objectMapper.valueToTree(result);
+      return objectMapper.valueToTree(new ReminiscenceResult(result.memoriesScanned(),
+        result.memoriesAdopted(), result.entitiesAdded(), result.edgesAdded()));
     });
     return new TaskSubmitResponse(taskId.toString());
   }
@@ -62,6 +65,6 @@ public class ReminiscenceController {
    */
   @GetMapping("/reminisce/orphans")
   public OrphanCountResponse orphans(@PathVariable String name) {
-    return new OrphanCountResponse(reminiscence.orphanCount(name));
+    return new OrphanCountResponse(graphAdoption.orphanCount(name));
   }
 }

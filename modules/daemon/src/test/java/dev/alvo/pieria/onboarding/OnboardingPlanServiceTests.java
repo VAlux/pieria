@@ -6,7 +6,7 @@ import dev.alvo.pieria.api.response.OnboardError;
 import dev.alvo.pieria.api.response.OnboardPlanResult;
 import dev.alvo.pieria.api.response.OnboardResult;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
-import dev.alvo.pieria.reminiscence.ReminiscenceService;
+import dev.alvo.pieria.graph.GraphAdoptionService;
 import dev.alvo.pieria.task.TaskLaneState;
 import dev.alvo.pieria.task.TaskRegistry;
 import dev.alvo.pieria.task.TaskSnapshot;
@@ -64,7 +64,7 @@ class OnboardingPlanServiceTests {
     };
 
     TaskRegistry graphTasks = mock(TaskRegistry.class);
-    ReminiscenceService reminiscence = mock(ReminiscenceService.class);
+    GraphAdoptionService reminiscence = mock(GraphAdoptionService.class);
     OnboardingPlanService service = service(List.of(content, code), reminiscence, graphTasks);
     TaskRegistry host = new TaskRegistry();
     AtomicReference<OnboardPlanResult> result = new AtomicReference<>();
@@ -107,7 +107,7 @@ class OnboardingPlanServiceTests {
       }
     };
     OnboardingPlanService service = service(List.of(markdown, text, code),
-      mock(ReminiscenceService.class), mock(TaskRegistry.class));
+      mock(GraphAdoptionService.class), mock(TaskRegistry.class));
     TaskRegistry host = new TaskRegistry();
     AtomicReference<OnboardPlanResult> result = new AtomicReference<>();
 
@@ -135,7 +135,7 @@ class OnboardingPlanServiceTests {
       }
     };
     OnboardingPlanService service = service(List.of(markdown, code),
-      mock(ReminiscenceService.class), mock(TaskRegistry.class));
+      mock(GraphAdoptionService.class), mock(TaskRegistry.class));
 
     TaskRegistry contentHost = new TaskRegistry();
     UUID contentId = submit(contentHost, service, new OnboardPlanRequest(List.of(
@@ -159,7 +159,7 @@ class OnboardingPlanServiceTests {
       SourceSpec.Markdown.class, bothStarted, contentInterrupted);
     OnboardingSource<SourceSpec.SourceCode> code = blockingSource(
       SourceSpec.SourceCode.class, bothStarted, codeInterrupted);
-    ReminiscenceService reminiscence = mock(ReminiscenceService.class);
+    GraphAdoptionService reminiscence = mock(GraphAdoptionService.class);
     TaskRegistry graphTasks = mock(TaskRegistry.class);
     OnboardingPlanService service = service(List.of(content, code), reminiscence, graphTasks);
     TaskRegistry host = new TaskRegistry();
@@ -192,7 +192,7 @@ class OnboardingPlanServiceTests {
         throw new OutOfMemoryError("fatal");
       }
     };
-    ReminiscenceService reminiscence = mock(ReminiscenceService.class);
+    GraphAdoptionService reminiscence = mock(GraphAdoptionService.class);
     TaskRegistry graphTasks = mock(TaskRegistry.class);
     OnboardingPlanService service = service(List.of(content, fatal), reminiscence, graphTasks);
     TaskRegistry host = new TaskRegistry();
@@ -213,7 +213,7 @@ class OnboardingPlanServiceTests {
         };
       }
     };
-    ReminiscenceService after = mock(ReminiscenceService.class);
+    GraphAdoptionService after = mock(GraphAdoptionService.class);
     AtomicBoolean countedAfterSummary = new AtomicBoolean();
     when(after.countOnboardingOrphans("p")).thenAnswer(ignored -> {
       countedAfterSummary.set(summaryFinished.get());
@@ -228,7 +228,7 @@ class OnboardingPlanServiceTests {
   }
 
   private static OnboardingPlanService service(List<OnboardingSource<?>> sources,
-                                                ReminiscenceService reminiscence, TaskRegistry graphTasks) {
+                                                GraphAdoptionService reminiscence, TaskRegistry graphTasks) {
     return new OnboardingPlanService(new OnboardingService(sources), reminiscence,
       graphTasks, new ObjectMapper());
   }
