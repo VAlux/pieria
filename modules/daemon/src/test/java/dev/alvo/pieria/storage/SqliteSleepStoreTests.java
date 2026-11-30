@@ -148,6 +148,23 @@ class SqliteSleepStoreTests {
   }
 
   @Test
+  void limitAppliedRoundTripsNullAndValue() {
+    Profile p = store.getOrCreateProfile("sleep-limit");
+    Instant t1 = Instant.parse("2026-01-01T00:00:00Z");
+    store.insertSleepRun(new SleepRun("unlimited", p.id(), SleepTrigger.MANUAL, "task-1", t1, null, "running",
+      null, 0, false, List.of(), null, null));
+    store.insertSleepRun(new SleepRun("limited", p.id(), SleepTrigger.AUTO, null, t1.plusSeconds(1), null,
+      "running", 25, 0, false, List.of(), null, null));
+
+    List<SleepRun> runs = store.sleepRuns(p.id(), 10);
+
+    assertThat(runs).extracting(SleepRun::id).containsExactly("limited", "unlimited");
+    assertThat(runs.get(0).limitApplied()).isEqualTo(25);
+    assertThat(runs.get(1).limitApplied()).isNull();
+    assertThat(runs.get(1).taskId()).isEqualTo("task-1");
+  }
+
+  @Test
   void interruptMarksOnlyRunningRows() {
     Profile p = store.getOrCreateProfile("sleep-interrupt");
     Instant t1 = Instant.parse("2026-01-01T00:00:00Z");

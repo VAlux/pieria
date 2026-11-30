@@ -117,10 +117,11 @@ final class SqliteSleepStore {
       .query((rs, _) -> {
         String finished = rs.getString("finished_at");
         int limitApplied = rs.getInt("limit_applied");
+        Integer applied = rs.wasNull() ? null : limitApplied;
         return new SleepRun(rs.getString("id"), rs.getString("profile_id"),
           SleepTrigger.fromWire(rs.getString("trigger_name")), rs.getString("task_id"),
           Instant.parse(rs.getString("started_at")), finished == null ? null : Instant.parse(finished),
-          rs.getString("state"), rs.wasNull() ? null : limitApplied, rs.getInt("memories_slept"),
+          rs.getString("state"), applied, rs.getInt("memories_slept"),
           rs.getInt("woke_early") != 0, stages(rs.getString("stages")), rs.getString("result"),
           rs.getString("error"));
       })
