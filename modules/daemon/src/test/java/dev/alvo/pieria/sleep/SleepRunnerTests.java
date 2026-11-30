@@ -49,11 +49,17 @@ class SleepRunnerTests {
   /** Throws a provider outage from the contradiction check of memories whose content has the marker. */
   private static final class OutageGateway extends FakeModelGateway {
     String outageMarker;
+    /** The outage a real gateway hides: the provider drops and the call answers "no conflicts". */
+    String swallowedOutageMarker;
 
     @Override
     public List<ConflictDecision> classifyConflicts(String incoming, List<RevisionResponse> candidates) {
       if (outageMarker != null && incoming.contains(outageMarker)) {
         throw new ModelUnavailableException("provider down during contradictions");
+      }
+      if (swallowedOutageMarker != null && incoming.contains(swallowedOutageMarker)) {
+        setUnavailable(true);
+        return List.of();
       }
       return super.classifyConflicts(incoming, candidates);
     }
@@ -204,8 +210,9 @@ class SleepRunnerTests {
     List<String> ids = seed(p, 5);
     AtomicInteger atChunkBoundary = new AtomicInteger();
     Lanes lanes = new Lanes((phase, done, total) -> {
-      // The first tick at 2 closes chunk 1; the second opens chunk 2.
-      if (done == 2 && atChunkBoundary.incrementAndGet() == 2) {
+      // Ticks at 2: the last attach of chunk 1, its end-of-graph tick, then chunk 2's opening tick.
+      // Flipping on the third leaves chunk 1 complete and stamped.
+      if (done == 2 && atChunkBoundary.incrementAndGet() == 3) {
         model.setUnavailable(true);
       }
     }, IngestProgressListener.noop(), IngestProgressListener.noop());
@@ -222,6 +229,18 @@ class SleepRunnerTests {
     List<String> ids = seed(p, 5);
     // Chunk 1 holds alpha4 and alpha3; chunk 2 holds alpha2 and alpha1, and has older memories to compare with.
     model.outageMarker = "alpha2";
+
+    assertThrows(ModelUnavailableException.class,
+      () -> smallChunks().run(p, "run-1", MANUAL, T, null, () -> false, Lanes.noop()));
+
+    assertEquals(3L, store.countUnslept(p, false));
+    assertThat(store.sleepStamps(p, ids).keySet()).containsExactlyInAnyOrder(ids.get(4), ids.get(3));
+  }
+
+  @Test
+  void aProviderOutageTheGatewaySwallowsStampsNothingForThatChunk() {
+    List<String> ids = seed(p, 5);
+    model.swallowedOutageMarker = "alpha2";
 
     assertThrows(ModelUnavailableException.class,
       () -> smallChunks().run(p, "run-1", MANUAL, T, null, () -> false, Lanes.noop()));

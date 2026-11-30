@@ -38,10 +38,26 @@ class ContradictionStageTests {
     final List<List<RevisionResponse>> compared = new ArrayList<>();
     RuntimeException failure;
     String failureWhenIncomingContains;
+    boolean reachable = true;
+    /** Behaves like the production gateway in an outage: no exception, just no conflicts. */
+    boolean swallowing;
+    /** Whether the provider drops while answering, rather than before. */
+    boolean dropsWhileAnswering;
+
+    @Override
+    public boolean isModelProviderReachable() {
+      return reachable;
+    }
 
     @Override
     public List<ConflictDecision> classifyConflicts(String incoming, List<RevisionResponse> candidates) {
       compared.add(candidates);
+      if (dropsWhileAnswering) {
+        reachable = false;
+      }
+      if (swallowing) {
+        return List.of();
+      }
       if (failure != null && (failureWhenIncomingContains == null || incoming.contains(failureWhenIncomingContains))) {
         throw failure;
       }
@@ -244,6 +260,43 @@ class ContradictionStageTests {
     assertThrows(ModelUnavailableException.class, () -> check(vim, nano));
 
     assertThat(visible(emacs)).as("the chunk's earlier replacement was not applied").isTrue();
+  }
+
+  @Test
+  void aSwallowedOutageBeforeTheCallsPropagatesAndAppliesNothing() {
+    Memory emacs = fact("Alice uses editor Emacs", T1);
+    Memory vim = fact("Alice uses editor Vim", T2);
+    model.reachable = false;
+    model.swallowing = true;
+
+    assertThrows(ModelUnavailableException.class, () -> check(vim));
+
+    assertThat(model.compared).as("no call is spent on an unreachable provider").isEmpty();
+    assertThat(visible(emacs)).isTrue();
+  }
+
+  @Test
+  void aSwallowedOutageDuringTheCallsPropagatesAndAppliesNothing() {
+    Memory emacs = fact("Alice uses editor Emacs", T1);
+    Memory vim = fact("Alice uses editor Vim", T2);
+    model.swallowing = true;
+    model.dropsWhileAnswering = true;
+
+    assertThrows(ModelUnavailableException.class, () -> check(vim));
+
+    assertThat(model.compared).hasSize(1);
+    assertThat(visible(emacs)).isTrue();
+  }
+
+  @Test
+  void anUnreachableProviderIsIrrelevantWhenNoCallIsNeeded() {
+    Memory emacs = fact("Alice uses editor Emacs", T1);
+    fact("Alice uses editor Vim", T2);
+    model.reachable = false;
+
+    SleepResult.Contradictions result = check(emacs);
+
+    assertThat(result).isEqualTo(new SleepResult.Contradictions(1, 0, 0));
   }
 
   private static String harvested(String sourceId, Instant statedAt) {

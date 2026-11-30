@@ -19,7 +19,9 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -57,7 +59,9 @@ public class ContradictionStage {
   /**
    * Check every eligible memory of {@code chunk}. A model failure for one memory counts it as checked
    * with no change; it is not retried. A {@link ModelUnavailableException} is different: it ends the
-   * stage, unwrapped, before any decision of the chunk is applied. Ticks {@code lane} per memory,
+   * stage, unwrapped, before any decision of the chunk is applied. Because the production gateway
+   * answers an outage with "no conflicts", the provider's reachability is checked before the chunk's
+   * model calls and again after their answers are in, whenever any call was made. Ticks {@code lane} per memory,
    * which is where a cancelled sleep stops.
    */
   public SleepResult.Contradictions check(String profileId, List<Memory> chunk, IngestProgressListener lane) {
@@ -66,20 +70,29 @@ public class ContradictionStage {
     if (eligible.isEmpty()) {
       return SleepResult.Contradictions.NONE;
     }
+    Map<Memory, List<RevisionResponse>> compared = new LinkedHashMap<>();
+    for (Memory memory : eligible) {
+      compared.put(memory, olderCandidates(profileId, memory));
+    }
+    boolean modelNeeded = compared.values().stream().anyMatch(candidates -> !candidates.isEmpty());
+    if (modelNeeded) {
+      requireProviderReachable("model provider unreachable; skipping contradiction checks");
+    }
     Semaphore gate = new Semaphore(global.parallelism());
     List<Pending> pending = new ArrayList<>(eligible.size());
     ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor();
     try {
-      for (Memory memory : eligible) {
-        List<RevisionResponse> candidates = olderCandidates(profileId, memory);
-        pending.add(new Pending(memory, candidates, candidates.isEmpty() ? null
-          : exec.submit(() -> classify(gate, memory, candidates))));
-      }
+      compared.forEach((memory, candidates) -> pending.add(new Pending(memory, candidates,
+        candidates.isEmpty() ? null : exec.submit(() -> classify(gate, memory, candidates)))));
       // Every model answer is in before anything is written, so an outage leaves the chunk untouched.
       List<ConflictDecision> decisions = new ArrayList<>(pending.size());
       for (Pending item : pending) {
         decisions.add(item.decision());
         lane.onPhase(PHASE, decisions.size(), eligible.size());
+      }
+      if (modelNeeded) {
+        // The gateway turns an outage into "no conflicts", so only the provider itself can tell the two apart.
+        requireProviderReachable("model provider lost during contradiction checks; nothing applied");
       }
       int replaced = 0;
       int corrected = 0;
@@ -97,6 +110,12 @@ public class ContradictionStage {
     } finally {
       // Also cancels calls still queued or running when one memory's outage ends the stage.
       exec.shutdownNow();
+    }
+  }
+
+  private void requireProviderReachable(String message) {
+    if (!model.isModelProviderReachable()) {
+      throw new ModelUnavailableException(message);
     }
   }
 
