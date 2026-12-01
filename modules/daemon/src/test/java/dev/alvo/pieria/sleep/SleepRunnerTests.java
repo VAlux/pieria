@@ -314,6 +314,44 @@ class SleepRunnerTests {
     assertTrue(r.clusters().stillRunning());
   }
 
+  /** A run whose first slice ended with work left: the worker parks it as {@code waiting}. */
+  private ClusterRepository.Run waitingRun() {
+    ClusterRepository.Run run = store.writeClusters(repo -> repo.startRun(p, "manual"));
+    store.writeClusters(repo -> repo.claimRun("worker-1")).orElseThrow();
+    store.writeClusters(repo -> {
+      repo.finishSlice(run.id(), false);
+      return null;
+    });
+    assertEquals("waiting", store.readClusters(repo -> repo.run(p, run.id())).orElseThrow().state());
+    return run;
+  }
+
+  @Test
+  void clustersStageResumesAWaitingRunSoTheWorkerClaimsItAgain() {
+    seed(p, 2);
+    ClusterRepository.Run waiting = waitingRun();
+
+    SleepResult r = sleepAll(runner());
+
+    assertEquals(new SleepResult.Clusters(waiting.id(), "queued", true), r.clusters());
+    assertEquals("queued", store.readClusters(repo -> repo.run(p, waiting.id())).orElseThrow().state());
+    assertEquals(waiting.id(),
+      store.writeClusters(repo -> repo.claimRun("worker-2")).map(ClusterRepository.Run::id).orElse(null));
+  }
+
+  @Test
+  void clustersStageLeavesAPausedRunPaused() {
+    seed(p, 2);
+    ClusterRepository.Run run = store.writeClusters(repo -> repo.startRun(p, "manual"));
+    store.writeClusters(repo -> repo.transitionRun(p, run.id(), "pause"));
+
+    SleepResult r = sleepAll(runner());
+
+    assertEquals(new SleepResult.Clusters(run.id(), "paused", true), r.clusters());
+    assertEquals("paused", store.readClusters(repo -> repo.run(p, run.id())).orElseThrow().state());
+    assertTrue(store.writeClusters(repo -> repo.claimRun("worker-2")).isEmpty());
+  }
+
   @Test
   void clustersStageFollowsTheRunToItsEnd() throws Exception {
     seed(p, 2);
