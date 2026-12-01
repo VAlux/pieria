@@ -415,7 +415,7 @@ public class ProfileController {
     RecallResult result = retrievalService.recall(name, request.query(), limit, debug, request.mode(), false, request.asOf(), request.knownAsOf(),
       SourceFilter.of(request.includeSources(), request.excludeSources()));
 
-    Map<String, SleepStamp> stamps = recallSleepStamps(name, result.candidates());
+    Map<String, SleepStamp> stamps = profileService.recallSleepStamps(name, result.candidates());
     List<MemoryResponse> memories = result.candidates().stream()
       .map(candidate -> {
         MemoryResponse memory = this.memoryResponseConverter.convert(candidate.memory())
@@ -526,22 +526,6 @@ public class ProfileController {
     return withSleep(name, List.of(memoryResponseConverter.convert(memory)
       .withValidity(profileService.validity(memory.id(), null))
       .withAssertions(profileService.revisions(name, memory.id())))).getFirst();
-  }
-
-  /**
-   * Sleep stamps of the recalled memories. A recall that read a profile subtree labels each candidate
-   * with its owner, and stamps live per profile, so the lookup is one call per owner; a one-profile
-   * recall (no owner labels) is a single call for the requested profile.
-   */
-  private Map<String, SleepStamp> recallSleepStamps(String name, List<RecallCandidate> candidates) {
-    Map<String, List<String>> idsByOwner = new java.util.LinkedHashMap<>();
-    for (RecallCandidate candidate : candidates) {
-      idsByOwner.computeIfAbsent(candidate.ownerProfile() == null ? name : candidate.ownerProfile(), _ -> new ArrayList<>())
-        .add(candidate.memory().id());
-    }
-    Map<String, SleepStamp> stamps = new java.util.HashMap<>();
-    idsByOwner.forEach((owner, ids) -> stamps.putAll(profileService.sleepStamps(owner, ids)));
-    return stamps;
   }
 
   /** The memories stamped with when they last slept, from one lookup for the whole list. */

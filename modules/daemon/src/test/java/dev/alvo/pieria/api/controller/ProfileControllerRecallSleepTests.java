@@ -28,16 +28,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Recalled memories carry the sleep stamp of the profile that owns them: one lookup for a
- * one-profile recall, one per owning profile when the recall read a subtree.
+ * Recall responses carry the sleep stamps {@link ProfileService#recallSleepStamps} looks up for the
+ * recalled memories; which profile each stamp is read from is the service's concern.
  */
 class ProfileControllerRecallSleepTests {
   private static final Instant SLEPT = Instant.parse("2026-11-30T03:12:00Z");
@@ -49,9 +47,10 @@ class ProfileControllerRecallSleepTests {
     return new Memory("id-" + content, "s", MemoryType.FACT, content, null, null, false, "{}", null, SLEPT);
   }
 
-  private void recalls(RecallCandidate... candidates) {
+  private List<RecallCandidate> recalls(RecallCandidate... candidates) {
     when(retrieval.recall(anyString(), anyString(), anyInt(), anyBoolean(), any(), anyBoolean(), any(), any(), any()))
       .thenReturn(new RecallResult("answer", List.of(candidates), List.of(), List.of(), null));
+    return List.of(candidates);
   }
 
   private List<MemoryResponse> recall(String profile) {
@@ -69,42 +68,20 @@ class ProfileControllerRecallSleepTests {
   }
 
   @Test
-  void aOneProfileRecallStampsFromTheRequestedProfileWithOneLookup() {
-    Memory slept = memory("slept fact");
-    Memory fresh = memory("fresh fact");
-    recalls(new RecallCandidate(slept, 1, "rrf:fts", null), new RecallCandidate(fresh, 1, "rrf:fts", null));
-    when(profiles.sleepStamps(eq("parent"), any())).thenReturn(Map.of(slept.id(), new SleepStamp(SLEPT, "run-1")));
-
-    List<MemoryResponse> memories = recall("parent");
-
-    assertThat(memories.get(0).sleptAt()).isEqualTo(SLEPT);
-    assertThat(memories.get(0).sleepRunId()).isEqualTo("run-1");
-    assertThat(memories.get(1).sleptAt()).isNull();
-    assertThat(memories.get(1).sleepRunId()).isNull();
-    verify(profiles, times(1)).sleepStamps(anyString(), any());
-  }
-
-  @Test
-  void aSubtreeRecallLooksStampsUpInEachOwningProfile() {
+  void recalledMemoriesCarryTheStampsTheServiceFindsForThem() {
     Memory own = memory("own fact");
     Memory childs = memory("child fact");
-    recalls(new RecallCandidate(own, 1, "rrf:fts", "parent"), new RecallCandidate(childs, 1, "rrf:fts", "child"));
-    when(profiles.sleepStamps(eq("parent"), any())).thenReturn(Map.of(own.id(), new SleepStamp(SLEPT, "run-p")));
-    when(profiles.sleepStamps(eq("child"), any())).thenReturn(Map.of(childs.id(), new SleepStamp(SLEPT, "run-c")));
+    Memory fresh = memory("fresh fact");
+    List<RecallCandidate> candidates = recalls(new RecallCandidate(own, 1, "rrf:fts", "parent"),
+      new RecallCandidate(childs, 1, "rrf:fts", "child"), new RecallCandidate(fresh, 1, "rrf:fts", "parent"));
+    when(profiles.recallSleepStamps("parent", candidates)).thenReturn(Map.of(
+      own.id(), new SleepStamp(SLEPT, "run-p"), childs.id(), new SleepStamp(SLEPT, "run-c")));
 
     List<MemoryResponse> memories = recall("parent");
 
-    assertThat(memories).extracting(MemoryResponse::sleepRunId).containsExactly("run-p", "run-c");
-    assertThat(memories).extracting(MemoryResponse::profile).containsExactly("parent", "child");
-    verify(profiles, times(1)).sleepStamps(eq("parent"), eq(List.of(own.id())));
-    verify(profiles, times(1)).sleepStamps(eq("child"), eq(List.of(childs.id())));
-  }
-
-  @Test
-  void aRecallWithNoCandidatesLooksNothingUp() {
-    recalls();
-
-    assertThat(recall("parent")).isEmpty();
-    verify(profiles, never()).sleepStamps(anyString(), any());
+    assertThat(memories).extracting(MemoryResponse::sleepRunId).containsExactly("run-p", "run-c", null);
+    assertThat(memories).extracting(MemoryResponse::sleptAt).containsExactly(SLEPT, SLEPT, null);
+    assertThat(memories).extracting(MemoryResponse::profile).containsExactly("parent", "child", "parent");
+    verify(profiles, times(1)).recallSleepStamps("parent", candidates);
   }
 }

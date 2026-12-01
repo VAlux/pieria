@@ -17,11 +17,15 @@ import dev.alvo.pieria.domain.profile.ProfileCount;
 import dev.alvo.pieria.domain.sleep.SleepStamp;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.harvest.HarvestSourceService;
+import dev.alvo.pieria.retrieval.model.RecallCandidate;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -137,6 +141,22 @@ public class ProfileService {
   public Map<String, SleepStamp> sleepStamps(String name, Collection<String> memoryIds) {
     Profile profile = findOrThrow(name);
     return memoryIds.isEmpty() ? Map.of() : store.sleepStamps(profile.id(), memoryIds);
+  }
+
+  /**
+   * Sleep stamps of the memories a recall on {@code name} returned. A recall that read a profile
+   * subtree labels each candidate with its owner, and stamps live per profile, so the lookup is one
+   * call per owner; a one-profile recall (no owner labels) is a single call for {@code name}.
+   */
+  public Map<String, SleepStamp> recallSleepStamps(String name, List<RecallCandidate> candidates) {
+    Map<String, List<String>> idsByOwner = new LinkedHashMap<>();
+    for (RecallCandidate candidate : candidates) {
+      idsByOwner.computeIfAbsent(candidate.ownerProfile() == null ? name : candidate.ownerProfile(), _ -> new ArrayList<>())
+        .add(candidate.memory().id());
+    }
+    Map<String, SleepStamp> stamps = new HashMap<>();
+    idsByOwner.forEach((owner, ids) -> stamps.putAll(sleepStamps(owner, ids)));
+    return stamps;
   }
 
   public List<TemporalValidity> validityHistory(String name, String memoryId) {
