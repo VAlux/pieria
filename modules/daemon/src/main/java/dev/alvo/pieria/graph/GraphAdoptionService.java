@@ -108,7 +108,7 @@ public class GraphAdoptionService {
     if (orphans.isEmpty()) {
       return GraphAdoptionResult.EMPTY;
     }
-    requireModelUsable("model provider unreachable or extraction model unavailable; skipping graph adoption");
+    requireModelUsable("graph adoption was skipped");
 
     List<List<Memory>> batches = partition(orphans);
     Counts counts = new Counts();
@@ -119,7 +119,7 @@ public class GraphAdoptionService {
         for (Future<List<GraphFragment>> future : futures) {
           extracted.add(await(future));
         }
-        requireModelUsable("model provider or extraction model lost during graph extraction; nothing attached");
+        requireModelUsable("nothing from this graph extraction was attached");
         for (int b = 0; b < batches.size(); b++) {
           attach(profileId, batches.get(b), extracted.get(b), counts);
           progress.onPhase(PHASE_GRAPH, counts.scanned, orphans.size());
@@ -239,9 +239,9 @@ public class GraphAdoptionService {
    * pulled, key rejected) degrades every extraction to an empty fragment, which would stamp the
    * chunk adopted and slept with nothing done.
    */
-  private void requireModelUsable(String message) {
+  private void requireModelUsable(String consequence) {
     if (!modelGateway.isExtractionModelUsable()) {
-      throw new ModelUnavailableException(message);
+      throw ModelUnavailableException.extractionModelUnusable(modelGateway.extractionModelName(), consequence);
     }
   }
 

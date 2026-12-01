@@ -95,6 +95,12 @@ public class OpenAiModelGateway implements ModelGateway {
   private final EmbeddingModel embeddingModel;
   private final PieriaProperties properties;
   private final ModelProviderAdapter providerAdapter;
+  /**
+   * The last "extraction model unusable" warning logged, so a sleep that re-checks before and after
+   * every chunk, and a scheduler that re-checks every poll, warn once per change rather than each time.
+   */
+  private final java.util.concurrent.atomic.AtomicReference<String> extractionModelWarning =
+    new java.util.concurrent.atomic.AtomicReference<>();
   private final ModelCallRetry retry;
   private final StructuredCallLimiter structuredCalls;
 
@@ -1566,17 +1572,49 @@ public class OpenAiModelGateway implements ModelGateway {
     if (!providerAdapter.listsModels()) {
       return isModelProviderReachable();
     }
-    String model = properties.model().extractionModel();
-    if (model == null || model.isBlank()) {
+    String name = extractionModelName();
+    if (name == null) {
       return false;
     }
-    String name = model.strip();
     Set<String> available = availableModels();
     boolean usable = available.contains(name) || (!name.contains(":") && available.contains(name + ":latest"));
-    if (!usable) {
-      LOGGER.debug("extraction model {} not among the {} models the provider lists", name, available.size());
-    }
+    reportExtractionModel(name, usable, available);
     return usable;
+  }
+
+  @Override
+  public String extractionModelName() {
+    String model = properties.model().extractionModel();
+    return model == null || model.isBlank() ? null : model.strip();
+  }
+
+  /**
+   * Warns, once per change, which model was looked for and what the provider lists instead — the
+   * provider's host is left out, as in every user-facing model message — and notes when it is back.
+   */
+  private void reportExtractionModel(String name, boolean usable, Set<String> available) {
+    if (usable) {
+      if (extractionModelWarning.getAndSet(null) != null) {
+        LOGGER.info("The extraction model '{}' is available again", name);
+      }
+      return;
+    }
+    String listed = available.isEmpty()
+      ? "no models, or its model list could not be read (is it running, and is the API key valid?)"
+      : listedModels(available);
+    String warning = "The extraction model '" + name + "' (pieria.model.extraction-model) is not available from the"
+      + " model provider, which lists " + listed + ". Sleep will not run until the model is pulled or the setting"
+      + " names one of the listed models.";
+    if (!warning.equals(extractionModelWarning.getAndSet(warning))) {
+      LOGGER.warn("{}", warning);
+    }
+  }
+
+  /** The listed model ids, sorted, at most ten of them, so a large catalogue stays one readable line. */
+  private static String listedModels(Set<String> available) {
+    List<String> sorted = available.stream().sorted().toList();
+    String shown = String.join(", ", sorted.subList(0, Math.min(10, sorted.size())));
+    return sorted.size() > 10 ? shown + " and " + (sorted.size() - 10) + " more" : shown;
   }
 
   /**

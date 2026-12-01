@@ -324,6 +324,14 @@ public interface ModelGateway {
   }
 
   /**
+   * The configured small (extraction) model's name, for messages that tell the user what
+   * {@link #isExtractionModelUsable()} looked for; {@code null} when there is none to name.
+   */
+  default String extractionModelName() {
+    return null;
+  }
+
+  /**
    * Report the model names the provider currently has available (e.g. the {@code data[].id} values
    * returned by the OpenAI-compatible {@code /v1/models}). Used only for LOG-ONLY first-run guidance about which configured
    * models are missing; this method MUST NOT invoke a model, generate tokens, or trigger any

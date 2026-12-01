@@ -116,10 +116,20 @@ public class FakeModelGateway implements ModelGateway {
     return !unavailable;
   }
 
+  /** How many times {@link #isExtractionModelUsable()} was asked, for asserting when callers probe. */
+  public final java.util.concurrent.atomic.AtomicInteger extractionModelChecks = new java.util.concurrent.atomic.AtomicInteger();
+
   /** Reachability, minus {@link #setExtractionModelMissing(boolean)}. */
   @Override
   public boolean isExtractionModelUsable() {
+    extractionModelChecks.incrementAndGet();
     return isModelProviderReachable() && !extractionModelMissing;
+  }
+
+  /** The fake's configured extraction model, so error messages that name it can be asserted. */
+  @Override
+  public String extractionModelName() {
+    return "fake-small";
   }
 
   @Override

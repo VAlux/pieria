@@ -1,5 +1,9 @@
 package dev.alvo.pieria.model;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.alvo.pieria.config.PieriaProperties;
@@ -9,6 +13,7 @@ import dev.alvo.pieria.model.provider.OllamaModelProviderAdapter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -114,6 +119,73 @@ class OpenAiModelGatewayReadinessTests {
     server.stop(0);
 
     assertThat(openAi().isExtractionModelUsable()).isFalse();
+  }
+
+  @Test
+  void aMissingModelIsWarnedOnceNamingTheModelsTheProviderLists() {
+    served = List.of("large", "small:8b");
+    OpenAiModelGateway gateway = openAi();
+
+    List<ILoggingEvent> events = captured(() -> {
+      gateway.isExtractionModelUsable();
+      gateway.isExtractionModelUsable();
+    });
+
+    assertThat(events).filteredOn(e -> e.getLevel() == Level.WARN).singleElement().satisfies(e ->
+      assertThat(e.getFormattedMessage())
+        .contains("'small'").contains("pieria.model.extraction-model").contains("large, small:8b")
+        .doesNotContain(baseUrl));
+  }
+
+  @Test
+  void anEmptyOrUnreadableModelListIsNamedAsSuch() {
+    modelsStatus = 401;
+    OpenAiModelGateway gateway = openAi();
+
+    List<ILoggingEvent> events = captured(gateway::isExtractionModelUsable);
+
+    assertThat(events).filteredOn(e -> e.getLevel() == Level.WARN).singleElement().satisfies(e ->
+      assertThat(e.getFormattedMessage()).contains("'small'").contains("no models"));
+  }
+
+  @Test
+  void theModelComingBackIsLoggedAndALaterLossIsWarnedAgain() {
+    served = List.of("large");
+    OpenAiModelGateway gateway = openAi();
+
+    List<ILoggingEvent> events = captured(() -> {
+      gateway.isExtractionModelUsable();
+      served = List.of("small", "large");
+      gateway.isExtractionModelUsable();
+      gateway.isExtractionModelUsable();
+      served = List.of("large");
+      gateway.isExtractionModelUsable();
+    });
+
+    assertThat(events).extracting(ILoggingEvent::getLevel).containsExactly(Level.WARN, Level.INFO, Level.WARN);
+    assertThat(events.get(1).getFormattedMessage()).contains("'small'").contains("available again");
+  }
+
+  @Test
+  void aServedModelLogsNothing() {
+    assertThat(captured(() -> openAi().isExtractionModelUsable())).isEmpty();
+  }
+
+  /** Readiness log lines (INFO and up) emitted by the gateway while {@code work} runs. */
+  private static List<ILoggingEvent> captured(Runnable work) {
+    Logger logger = (Logger) LoggerFactory.getLogger(OpenAiModelGateway.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      work.run();
+    } finally {
+      logger.detachAppender(appender);
+    }
+    return appender.list.stream()
+      .filter(e -> e.getLevel().isGreaterOrEqual(Level.INFO))
+      .filter(e -> e.getFormattedMessage().contains("extraction model"))
+      .toList();
   }
 
   @Test

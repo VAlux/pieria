@@ -164,8 +164,7 @@ public class SleepService {
     Claim claim = enter(profile.id(), progress.taskId());
     try {
       if (!model.isExtractionModelUsable()) {
-        throw new ModelUnavailableException(
-          "The model provider is unreachable or does not serve the extraction model, so nothing was slept");
+        throw ModelUnavailableException.extractionModelUnusable(model.extractionModelName(), "nothing was slept");
       }
       return runSleep(profile, trigger, limit, progress.taskId(), progress);
     } finally {

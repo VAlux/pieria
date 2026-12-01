@@ -77,7 +77,7 @@ public class ContradictionStage {
     }
     boolean modelNeeded = compared.values().stream().anyMatch(candidates -> !candidates.isEmpty());
     if (modelNeeded) {
-      requireModelUsable("model provider unreachable or extraction model unavailable; skipping contradiction checks");
+      requireModelUsable("contradiction checks were skipped");
     }
     Semaphore gate = new Semaphore(global.parallelism());
     List<Pending> pending = new ArrayList<>(eligible.size());
@@ -93,7 +93,7 @@ public class ContradictionStage {
       }
       if (modelNeeded) {
         // The gateway turns an outage into "no conflicts", so only the provider itself can tell the two apart.
-        requireModelUsable("model provider or extraction model lost during contradiction checks; nothing applied");
+        requireModelUsable("nothing from these contradiction checks was applied");
       }
       int replaced = 0;
       int corrected = 0;
@@ -115,9 +115,9 @@ public class ContradictionStage {
   }
 
   /** The provider answering is not enough: it must still serve the extraction model the checks call. */
-  private void requireModelUsable(String message) {
+  private void requireModelUsable(String consequence) {
     if (!model.isExtractionModelUsable()) {
-      throw new ModelUnavailableException(message);
+      throw ModelUnavailableException.extractionModelUnusable(model.extractionModelName(), consequence);
     }
   }
 

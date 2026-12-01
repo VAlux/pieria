@@ -78,11 +78,6 @@ public class SleepScheduler {
     if (!SleepGate.idle(now, activity.lastActivity(), settings.idleMinutes(), otherWorkRunning)) {
       return;
     }
-    // Last, so a daemon that is never idle does not probe the provider on every tick.
-    if (!model.isExtractionModelUsable()) {
-      log.debug("sleep: the model provider is unreachable or does not serve the extraction model, skipping this tick");
-      return;
-    }
     Profile chosen = null;
     SleepProperties chosenSettings = null;
     long most = -1;
@@ -98,9 +93,16 @@ public class SleepScheduler {
         most = counted;
       }
     }
-    if (chosen != null) {
-      log.info("sleep: starting an automatic sleep of {} ({} new memories)", chosen.name(), most);
-      sleeps.start(chosen.name(), SleepTrigger.AUTO, chosenSettings.budget());
+    if (chosen == null) {
+      return;
     }
+    // Last, so neither a busy daemon nor one with nothing due probes the provider on every tick. The
+    // gateway logs why the model is unusable (once per change), so this skip can stay quiet.
+    if (!model.isExtractionModelUsable()) {
+      log.debug("sleep: {} is due, but the extraction model is not usable; skipping this tick", chosen.name());
+      return;
+    }
+    log.info("sleep: starting an automatic sleep of {} ({} new memories)", chosen.name(), most);
+    sleeps.start(chosen.name(), SleepTrigger.AUTO, chosenSettings.budget());
   }
 }

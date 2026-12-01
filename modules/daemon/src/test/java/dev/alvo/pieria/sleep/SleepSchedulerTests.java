@@ -148,6 +148,16 @@ class SleepSchedulerTests {
   }
 
   @Test
+  void anIdleTickWithNothingDueNeverProbesTheProvider() {
+    seed("p1", 1);  // below min-new-memories (2), so nothing is due
+
+    scheduler.tick();
+
+    assertThat(sleepTasks()).isEmpty();
+    assertThat(model.extractionModelChecks.get()).as("provider probes").isZero();
+  }
+
+  @Test
   void tickSkipsQuietlyWhenTheModelIsDown() {
     String id = seed("p1", 3);
     model.setUnavailable(true);

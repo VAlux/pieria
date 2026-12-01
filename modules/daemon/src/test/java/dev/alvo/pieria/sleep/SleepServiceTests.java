@@ -284,7 +284,7 @@ class SleepServiceTests {
 
     assertThat(task.status()).isEqualTo(TaskStatus.FAILED);
     assertThat(task.errorKind()).isEqualTo("model-unavailable");
-    assertThat(task.errorMessage()).contains("extraction model");
+    assertThat(task.errorMessage()).contains("extraction model 'fake-small'").contains("pieria.model.extraction-model");
     assertThat(store.sleepRuns(pid, 5)).isEmpty();
     assertThat(store.countUnslept(pid, false)).isEqualTo(3);
     assertThat(store.graphOrphanIds(pid, ids)).hasSize(3);
