@@ -16,6 +16,7 @@ import dev.alvo.pieria.domain.graph.NeighborHop;
 import dev.alvo.pieria.domain.graph.RankedEntity;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.profile.Profile;
+import dev.alvo.pieria.domain.sleep.SleepStamp;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.stereotype.Service;
@@ -228,10 +229,16 @@ public class GraphExplorerService {
         .map(GraphExplorerService::relation)
         .toList();
 
-    List<MemoryResponse> memories =
-      store.findMemoriesByEntities(profile.id(), List.of(entityId), MEMORY_LIMIT).stream()
-        .map(memoryResponseConverter::convert)
-        .toList();
+    List<Memory> entityMemories = store.findMemoriesByEntities(profile.id(), List.of(entityId), MEMORY_LIMIT);
+    Map<String, SleepStamp> stamps = entityMemories.isEmpty() ? Map.of()
+      : store.sleepStamps(profile.id(), entityMemories.stream().map(Memory::id).toList());
+    List<MemoryResponse> memories = entityMemories.stream()
+      .map(memory -> {
+        MemoryResponse response = memoryResponseConverter.convert(memory);
+        SleepStamp stamp = stamps.get(memory.id());
+        return stamp == null ? response : response.withSleep(stamp.sleptAt(), stamp.runId());
+      })
+      .toList();
 
     List<GraphEntityResponse.RelationTotal> totals = store.relationTotals(profile.id(), entityId).stream()
       .map(t -> new GraphEntityResponse.RelationTotal(t.relation(), t.outgoing() ? "out" : "in", t.count()))

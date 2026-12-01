@@ -471,6 +471,20 @@ class ProfileApiTests {
       .andExpect(content().string(containsString("\"sleepRunId\":\"run-7\"")));
   }
 
+  @Test
+  void recalledMemoriesCarryTheirSleepStamp() throws Exception {
+    String slept = rememberIn("recallsleep", "Kiwi grows in orchards");
+    store.stampSlept(store.findProfile("recallsleep").orElseThrow().id(), java.util.List.of(slept),
+      java.time.Instant.parse("2026-11-30T03:12:00Z"), "run-3");
+
+    mvc.perform(post("/v1/profiles/recallsleep/recall").contentType("application/json")
+        .content("{\"query\":\"kiwi\"}"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.memories[0].id", is(slept)))
+      .andExpect(jsonPath("$.memories[0].sleptAt", is("2026-11-30T03:12:00Z")))
+      .andExpect(jsonPath("$.memories[0].sleepRunId", is("run-3")));
+  }
+
   private String rememberIn(String profile, String content) throws Exception {
     String body = mvc.perform(post("/v1/profiles/" + profile + "/memories")
         .contentType("application/json")

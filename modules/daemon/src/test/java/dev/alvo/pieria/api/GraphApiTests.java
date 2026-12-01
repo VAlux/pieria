@@ -142,6 +142,21 @@ class GraphApiTests {
   }
 
   @Test
+  void entityMemoriesCarryTheirSleepStamp() throws Exception {
+    String profileId = store.findProfile("graphtest").orElseThrow().id();
+    String memId = ContentId.forMemory(profileId, "s1", MemoryType.FACT, "alpha uses beta");
+
+    mvc.perform(get("/v1/profiles/graphtest/graph/entities/" + alphaId))
+      .andExpect(jsonPath("$.memories[0].sleptAt").doesNotExist());
+
+    store.stampSlept(profileId, java.util.List.of(memId), java.time.Instant.parse("2026-11-30T03:12:00Z"), "run-9");
+
+    mvc.perform(get("/v1/profiles/graphtest/graph/entities/" + alphaId))
+      .andExpect(jsonPath("$.memories[0].sleptAt", is("2026-11-30T03:12:00Z")))
+      .andExpect(jsonPath("$.memories[0].sleepRunId", is("run-9")));
+  }
+
+  @Test
   void entityUnknownIdIsNotFound() throws Exception {
     mvc.perform(get("/v1/profiles/graphtest/graph/entities/no-such-entity"))
       .andExpect(status().isNotFound())
