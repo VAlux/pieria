@@ -18,6 +18,7 @@ const SECTIONS: { id: string; title: string; note?: string; open: boolean }[] = 
   { id: 'channels', title: 'Retrieval channels', note: 'Weights feed reciprocal-rank fusion. 0 disables a channel.', open: true },
   { id: 'fusion', title: 'Fusion & limits', open: true },
   { id: 'wiki', title: 'Wiki', open: true },
+  { id: 'sleep', title: 'Sleep', open: true },
   { id: 'graph', title: 'Graph traversal', open: false },
   { id: 'code-graph', title: 'Code graph', open: false },
   { id: 'rerank', title: 'Reranking', open: false },

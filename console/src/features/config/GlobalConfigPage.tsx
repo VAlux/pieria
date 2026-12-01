@@ -36,6 +36,7 @@ const MODEL_ROWS = [
 const INHERITED_GROUPS = [
   { section: 'rerank', title: 'Reranking', note: 'retrieval defaults · profiles may override any of them' },
   { section: 'wiki', title: 'Wiki', note: 'disabled by default · queue, batch and inference deadlines' },
+  { section: 'sleep', title: 'Sleep', note: 'automatic sleep, budget, idle and graph batching' },
   { section: 'traces', title: 'Execution traces', note: 'capture, spool, drain thresholds, recipe extraction' }
 ];
 

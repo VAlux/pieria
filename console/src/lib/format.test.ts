@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compact, duration, elapsed, integer, relativeTime } from './format';
+import { compact, duration, elapsed, integer, relativeTime, sleptLabel } from './format';
 
 describe('numbers', () => {
   it('formats counts the way the canvas does', () => {
@@ -32,5 +32,13 @@ describe('relativeTime', () => {
     expect(relativeTime('2026-10-17T22:00:00Z', now)).toBe('12 h ago');
     expect(relativeTime('2026-10-15T10:00:00Z', now)).toBe('3 d ago');
     expect(relativeTime(null, now)).toBe('—');
+  });
+});
+
+describe('sleptLabel', () => {
+  it('formats as "Slept <day month year>, <HH:mm>" in local time', () => {
+    // Built from local fields so the expectation holds in any timezone.
+    expect(sleptLabel(new Date(2026, 10, 30, 3, 12).toISOString())).toBe('Slept 30 Nov 2026, 03:12');
+    expect(sleptLabel(new Date(2026, 0, 5, 23, 7).toISOString())).toBe('Slept 05 Jan 2026, 23:07');
   });
 });

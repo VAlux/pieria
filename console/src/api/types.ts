@@ -116,6 +116,9 @@ export interface Memory {
   assertions?: Revision[];
   /** Owning profile; set only on a recall that read sub-profiles too. */
   profile?: string;
+  /** When a sleep last consolidated this memory; absent until it has slept. */
+  sleptAt?: string | null;
+  sleepRunId?: string | null;
 }
 
 export interface FactHistory {

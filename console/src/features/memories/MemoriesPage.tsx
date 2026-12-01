@@ -3,15 +3,17 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { MemorySearchParams } from '../../api/memories';
 import { useMemorySearch, useSessions } from '../../api/queries';
 import { MEMORY_TYPES, type Memory, type MemoryListItem } from '../../api/types';
-import { dayTime, integer, plural, relativeTime, shortId } from '../../lib/format';
+import { dayTime, integer, plural, relativeTime, shortId, sleptLabel } from '../../lib/format';
 import { useHotkey } from '../../lib/hotkeys';
 import { profileUrl } from '../../lib/routes';
 import { Button, Checkbox, Kbd, LinkButton, SearchField, Segmented, cx } from '../../ui/controls';
 import { Card, EmptyInline, ErrorBanner, Page, PageHeader, SkeletonRows, TypeChip } from '../../ui/display';
-import { MenuHeading, MenuItem, MenuSeparator, Popover, usePopover } from '../../ui/overlay';
+import { Icon } from '../../ui/icons';
+import { MenuHeading, MenuItem, MenuSeparator, Popover, Tooltip, usePopover } from '../../ui/overlay';
 import { AddMemoryDrawer } from '../add-memory/AddMemoryDrawer';
 import { useProfile } from '../shell/context';
 import { MemoryDetail } from './MemoryDetail';
+import { SleepControl } from './SleepControl';
 import styles from './memories.module.css';
 
 const PAGE_SIZE = 50;
@@ -110,7 +112,10 @@ export function MemoriesPage({ adding = false }: { adding?: boolean }) {
   return (
     <Page className={styles.page}>
       <PageHeader crumb={<>{profile} / Knowledge</>} title="Memories"
-        actions={<LinkButton to={{ pathname: profileUrl(profile, 'memories/new'), search: params.toString() }} variant="primary" size="lg">+ Add memory</LinkButton>} />
+        actions={<>
+          <SleepControl profile={profile} />
+          <LinkButton to={{ pathname: profileUrl(profile, 'memories/new'), search: params.toString() }} variant="primary" size="lg">+ Add memory</LinkButton>
+        </>} />
 
       <Card className={styles.filters}>
         <div className={styles.filterRow}>
@@ -170,6 +175,11 @@ function MemoryRow({ memory, selected, onOpen }: { memory: Memory; selected: boo
         {memory.topicKey && <span className={styles.rowKey}>{memory.topicKey}</span>}
         {memory.superseded && <span className={styles.superseded}>superseded</span>}
         <span className={styles.grow} />
+        {memory.sleptAt && (
+          <span className={styles.slept}>
+            <Tooltip text={sleptLabel(memory.sleptAt)}><Icon name="moon" size={12} label={sleptLabel(memory.sleptAt)} /></Tooltip>
+          </span>
+        )}
         <span className={styles.when} title={dayTime(memory.createdAt)}>{relativeTime(memory.createdAt)}</span>
       </span>
       <span className={cx(styles.rowContent, memory.superseded && styles.struck)}>{memory.content}</span>

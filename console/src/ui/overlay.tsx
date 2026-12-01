@@ -217,10 +217,17 @@ interface ToastMessage {
   title: string;
   detail?: string;
   tone: 'info' | 'error';
+  action?: ToastAction;
+}
+
+/** A button shown inside a toast, e.g. a shortcut to where the work went. */
+export interface ToastAction {
+  label: string;
+  onSelect: () => void;
 }
 
 interface ToastApi {
-  show: (title: string, detail?: string, tone?: 'info' | 'error') => void;
+  show: (title: string, detail?: string, tone?: 'info' | 'error', action?: ToastAction) => void;
 }
 
 const ToastContext = createContext<ToastApi>({ show: () => undefined });
@@ -228,9 +235,9 @@ const ToastContext = createContext<ToastApi>({ show: () => undefined });
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastMessage[]>([]);
   const nextId = useRef(1);
-  const show = useCallback((title: string, detail?: string, tone: 'info' | 'error' = 'info') => {
+  const show = useCallback((title: string, detail?: string, tone: 'info' | 'error' = 'info', action?: ToastAction) => {
     const id = nextId.current++;
-    setItems(current => [...current, { id, title, detail, tone }]);
+    setItems(current => [...current, { id, title, detail, tone, action }]);
     setTimeout(() => setItems(current => current.filter(item => item.id !== id)), tone === 'error' ? 8000 : 4000);
   }, []);
   const api = useMemo(() => ({ show }), [show]);
@@ -242,6 +249,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           {items.map(item => (
             <div key={item.id} className={cx(styles.toast, item.tone === 'error' && styles.error)}>
               <span><strong>{item.title}</strong>{item.detail}</span>
+              {item.action && <button type="button" className={styles.toastAction} onClick={item.action.onSelect}>{item.action.label}</button>}
             </div>
           ))}
         </div>,

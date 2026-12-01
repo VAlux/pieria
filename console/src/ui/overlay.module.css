@@ -114,5 +114,7 @@
   font-size: 12.5px;
   color: var(--text-2);
 }
+.toastAction { margin-left: auto; padding: 0; background: none; border: 0; color: var(--accent); font: inherit; cursor: pointer; white-space: nowrap; }
+.toastAction:hover { text-decoration: underline; }
 .toast.error { background: var(--danger-panel); border-color: var(--danger-border); color: var(--fail-fg); }
 .toast strong { display: block; color: var(--text-strong); font-weight: 600; }

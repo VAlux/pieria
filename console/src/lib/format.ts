@@ -71,6 +71,13 @@ export function dayTime(value: string | number | Date | null | undefined): strin
   return `${pad(date.getDate())} ${MONTHS[date.getMonth()]} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** Slept 30 Nov 2026, 03:12 */
+export function sleptLabel(value: string | number | Date | null | undefined): string {
+  const date = toDate(value);
+  if (!date) return 'Slept';
+  return `Slept ${pad(date.getDate())} ${MONTHS[date.getMonth()]} ${date.getFullYear()}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** 2026-10-17 22:06 */
 export function dateTime(value: string | number | Date | null | undefined): string {
   const date = toDate(value);

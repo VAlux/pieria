@@ -32,6 +32,7 @@ export const qk = {
   configSchema: ['config', 'schema'] as const,
   globalConfig: ['config', 'global'] as const,
   profileConfig: (p: string) => ['profile', p, 'config'] as const,
+  sleep: (p: string) => ['profile', p, 'sleep'] as const,
   wikiStatus: (p: string) => ['profile', p, 'wiki', 'status'] as const,
   wikiDir: (p: string, parent: string | null) => ['profile', p, 'wiki', 'dir', parent] as const,
   wikiPage: (p: string, id: string) => ['profile', p, 'wiki', 'page', id] as const,

@@ -19,7 +19,7 @@ const KIND_DESCRIPTIONS: Record<string, string> = {
   code: 'Indexing source files for symbol search and the code graph.',
   onboard: 'Onboarding documents and sources into memories.',
   'onboard-graph': 'Adding the onboarded memories to the entity graph.',
-  reminisce: 'Linking older memories into the entity graph.',
+  sleep: 'Consolidating new memories: graph links, contradictions and clusters.',
   'wiki-build': 'Writing wiki articles, one page at a time.'
 };
 

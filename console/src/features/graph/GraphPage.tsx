@@ -114,7 +114,7 @@ export function GraphPage() {
         {view === 'focus' && !focusId && overview.isSuccess && (
           <div className={styles.emptyCanvas}>
             <h2>No entities yet</h2>
-            <p>Entities and relations are extracted from memories as they are ingested. Turn on graph extraction in Profile config, or run reminiscence, to build them.</p>
+            <p>Entities and relations are extracted from memories as they are ingested. Turn on graph extraction in Profile config, or run sleep (pieria sleep, or Sleep now on the Memories page) to build them.</p>
           </div>
         )}
         {view === 'overview' && overview.data && (

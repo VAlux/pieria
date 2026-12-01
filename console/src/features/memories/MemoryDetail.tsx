@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useMemory, useMemoryHistory } from '../../api/queries';
 import type { Memory } from '../../api/types';
-import { dateTime } from '../../lib/format';
+import { dateTime, shortId, sleptLabel } from '../../lib/format';
 import { profileUrl } from '../../lib/routes';
 import { IconButton, LinkButton } from '../../ui/controls';
 import { Card, EmptyInline, ErrorBanner, SectionLabel, Skeleton, TopicKey, TypeChip } from '../../ui/display';
@@ -94,6 +94,12 @@ export function MemoryDetail({ profile, memoryId, preview }: DetailProps) {
         </dd>
         <dt>Stored</dt>
         <dd className="mono">{dateTime(memory.createdAt)}</dd>
+        <dt>Slept</dt>
+        <dd>
+          {memory.sleptAt
+            ? <>{sleptLabel(memory.sleptAt)}{memory.sleepRunId && <> · run <span className="mono">{shortId(memory.sleepRunId)}</span></>}</>
+            : <span className={styles.muted}>Not slept yet</span>}
+        </dd>
         <dt>Memory id</dt>
         <dd className={`mono ${styles.idValue}`}>{memory.id}</dd>
       </dl>
