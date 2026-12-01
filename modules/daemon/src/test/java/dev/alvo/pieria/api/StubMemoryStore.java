@@ -21,6 +21,7 @@ import dev.alvo.pieria.ingestion.model.OutboxEntry;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.domain.profile.ProfileCount;
 import dev.alvo.pieria.domain.profile.ProfileStats;
+import dev.alvo.pieria.domain.sleep.SleepStamp;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.TierUsage;
 import dev.alvo.pieria.retrieval.model.RecallCandidate;
@@ -57,7 +58,27 @@ class StubMemoryStore implements MemoryStore {
   private final Map<String, float[]> embeddings = new LinkedHashMap<>();
   // profileId -> per-tier inference spend
   private final Map<String, Map<InferenceTier, TierUsage>> inferenceUsage = new LinkedHashMap<>();
+  // memoryId -> when and by which run it slept
+  private final Map<String, SleepStamp> sleepStamps = new LinkedHashMap<>();
   private long enqueueSeq = 0;
+
+  @Override
+  public int stampSlept(String profileId, java.util.Collection<String> memoryIds, Instant sleptAt, String runId) {
+    memoryIds.forEach(id -> sleepStamps.putIfAbsent(id, new SleepStamp(sleptAt, runId)));
+    return memoryIds.size();
+  }
+
+  @Override
+  public Map<String, SleepStamp> sleepStamps(String profileId, java.util.Collection<String> memoryIds) {
+    Map<String, SleepStamp> found = new LinkedHashMap<>();
+    memoryIds.forEach(id -> {
+      SleepStamp stamp = sleepStamps.get(id);
+      if (stamp != null) {
+        found.put(id, stamp);
+      }
+    });
+    return found;
+  }
 
   @Override
   public Optional<FactHistory> factHistory(String profileId, String memoryId, TemporalSnapshot snapshot) {

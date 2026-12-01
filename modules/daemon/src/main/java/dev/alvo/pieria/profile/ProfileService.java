@@ -14,13 +14,16 @@ import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.TopicKeyEntry;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.domain.profile.ProfileCount;
+import dev.alvo.pieria.domain.sleep.SleepStamp;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.harvest.HarvestSourceService;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Owns single-profile use cases that need more than a bare {@link MemoryStore} passthrough: a
@@ -128,6 +131,12 @@ public class ProfileService {
   public List<ExportRow> export(String name) {
     Profile profile = findOrThrow(name);
     return store.exportProfile(profile.id());
+  }
+
+  /** When each of {@code memoryIds} last slept; memories that have not slept are absent. */
+  public Map<String, SleepStamp> sleepStamps(String name, Collection<String> memoryIds) {
+    Profile profile = findOrThrow(name);
+    return memoryIds.isEmpty() ? Map.of() : store.sleepStamps(profile.id(), memoryIds);
   }
 
   public List<TemporalValidity> validityHistory(String name, String memoryId) {

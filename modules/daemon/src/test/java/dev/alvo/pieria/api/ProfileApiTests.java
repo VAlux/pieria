@@ -447,6 +447,40 @@ class ProfileApiTests {
   }
 
   @Test
+  void sleptMemoriesCarryTheirStampAndUnsleptOnesOmitIt() throws Exception {
+    String slept = rememberIn("sleepy", "Slept fact");
+    String fresh = rememberIn("sleepy", "Fresh fact");
+    store.stampSlept(store.findProfile("sleepy").orElseThrow().id(), java.util.List.of(slept),
+      java.time.Instant.parse("2026-11-30T03:12:00Z"), "run-7");
+
+    mvc.perform(get("/v1/profiles/sleepy/memories/" + slept))
+      .andExpect(jsonPath("$.sleptAt", is("2026-11-30T03:12:00Z")))
+      .andExpect(jsonPath("$.sleepRunId", is("run-7")));
+    mvc.perform(get("/v1/profiles/sleepy/memories/" + fresh))
+      .andExpect(jsonPath("$.sleptAt").doesNotExist())
+      .andExpect(jsonPath("$.sleepRunId").doesNotExist());
+
+    mvc.perform(get("/v1/profiles/sleepy/memories"))
+      .andExpect(jsonPath("$.memories[?(@.id=='" + slept + "')].sleptAt", org.hamcrest.Matchers.contains("2026-11-30T03:12:00Z")))
+      .andExpect(jsonPath("$.memories[?(@.id=='" + fresh + "')].sleptAt", org.hamcrest.Matchers.empty()));
+    mvc.perform(get("/v1/profiles/sleepy/memories/search"))
+      .andExpect(jsonPath("$.items[?(@.memory.id=='" + slept + "')].memory.sleepRunId", org.hamcrest.Matchers.contains("run-7")))
+      .andExpect(jsonPath("$.items[?(@.memory.id=='" + fresh + "')].memory.sleepRunId", org.hamcrest.Matchers.empty()));
+    mvc.perform(get("/v1/profiles/sleepy/export"))
+      .andExpect(content().string(containsString("\"sleptAt\":\"2026-11-30T03:12:00Z\"")))
+      .andExpect(content().string(containsString("\"sleepRunId\":\"run-7\"")));
+  }
+
+  private String rememberIn(String profile, String content) throws Exception {
+    String body = mvc.perform(post("/v1/profiles/" + profile + "/memories")
+        .contentType("application/json")
+        .content("{\"type\":\"fact\",\"content\":\"" + content + "\",\"sessionId\":\"sl1\"}"))
+      .andExpect(status().isCreated())
+      .andReturn().getResponse().getContentAsString();
+    return com.jayway.jsonpath.JsonPath.read(body, "$.id");
+  }
+
+  @Test
   void rejectsBadMemoryPaging() throws Exception {
     storeFact("paging", "a fact");
     mvc.perform(get("/v1/profiles/paging/memories/search").param("limit", "0")).andExpect(status().isBadRequest());

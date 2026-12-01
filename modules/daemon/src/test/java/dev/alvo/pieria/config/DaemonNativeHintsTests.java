@@ -75,6 +75,33 @@ class DaemonNativeHintsTests {
   }
 
   /**
+   * The sleep task result is serialized with {@code ObjectMapper.valueToTree(...)}, which Spring's
+   * controller processing never sees, so every record it writes needs an explicit hint.
+   */
+  @Test
+  void everySleepResultAndResponseTypeIsRegisteredForNativeReflection() {
+    RuntimeHints hints = new RuntimeHints();
+    new DaemonNativeHints().registerHints(hints, getClass().getClassLoader());
+
+    Class<?>[] sleepTypes = {
+      dev.alvo.pieria.api.response.SleepResult.class,
+      dev.alvo.pieria.api.response.SleepResult.Graph.class,
+      dev.alvo.pieria.api.response.SleepResult.Contradictions.class,
+      dev.alvo.pieria.api.response.SleepResult.Clusters.class,
+      dev.alvo.pieria.graph.GraphAdoptionResult.class,
+      dev.alvo.pieria.api.response.SleepStartResponse.class,
+      dev.alvo.pieria.api.response.SleepStatusResponse.class,
+      dev.alvo.pieria.api.response.SleepRunResponse.class,
+      dev.alvo.pieria.api.response.SleepRunListResponse.class
+    };
+    for (Class<?> type : sleepTypes) {
+      assertThat(RuntimeHintsPredicates.reflection().onType(type).test(hints))
+        .as("missing native reflection hint for %s — add it to DaemonNativeHints.sleepTypes()", type.getName())
+        .isTrue();
+    }
+  }
+
+  /**
    * The OpenAI SDK deserializes non-2xx provider bodies into {@code com.openai.models.ErrorObject}
    * via a non-public {@code @JsonCreator} and a private {@code @JsonAnySetter}. Without declared-member
    * hints the native daemon throws {@code MissingReflectionRegistrationError} (an {@code Error}, so the

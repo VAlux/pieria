@@ -1,5 +1,11 @@
 package dev.alvo.pieria.config;
 
+import dev.alvo.pieria.api.response.SleepResult;
+import dev.alvo.pieria.api.response.SleepRunListResponse;
+import dev.alvo.pieria.api.response.SleepRunResponse;
+import dev.alvo.pieria.api.response.SleepStartResponse;
+import dev.alvo.pieria.api.response.SleepStatusResponse;
+import dev.alvo.pieria.graph.GraphAdoptionResult;
 import dev.alvo.pieria.harvest.BundledHarvesters;
 import dev.alvo.pieria.code.PieriaTreeSitterLibraryLookup;
 import dev.alvo.pieria.config.model.DaemonOverrides;
@@ -82,10 +88,34 @@ public class DaemonNativeHints implements RuntimeHintsRegistrar {
     };
   }
 
+  /**
+   * The sleep task's result is built with {@code ObjectMapper.valueToTree(...)} and stored as JSON,
+   * so Spring's controller processing never sees those records; the sleep responses are returned
+   * from controller methods but are listed with them so one list covers everything sleep serializes.
+   */
+  private static Class<?>[] sleepTypes() {
+    return new Class<?>[]{
+      SleepResult.class,
+      SleepResult.Graph.class,
+      SleepResult.Contradictions.class,
+      SleepResult.Clusters.class,
+      GraphAdoptionResult.class,
+      SleepStartResponse.class,
+      SleepStatusResponse.class,
+      SleepRunResponse.class,
+      SleepRunListResponse.class
+    };
+  }
+
   @Override
   public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
     BundledHarvesters.IDS.forEach(id -> hints.resources().registerPattern(BundledHarvesters.resourcePath(id)));
     for (Class<?> type : configModelTypes()) {
+      hints.reflection().registerType(type,
+        MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
+        MemberCategory.INVOKE_PUBLIC_METHODS);
+    }
+    for (Class<?> type : sleepTypes()) {
       hints.reflection().registerType(type,
         MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
         MemberCategory.INVOKE_PUBLIC_METHODS);

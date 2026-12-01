@@ -37,6 +37,7 @@ import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.Message;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.domain.profile.ProfileCount;
+import dev.alvo.pieria.domain.sleep.SleepStamp;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.ingestion.ChunkLedgerMode;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
@@ -72,6 +73,7 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -480,7 +482,7 @@ public class ProfileController {
     List<Memory> memories = profileService.list(name, typeFilter, session, includeSuperseded);
     // Keep the collection endpoint lightweight. Temporal history is potentially much larger than
     // the memory itself and is loaded only when the caller opens /memories/{id}/history.
-    return new MemoryListResponse(memories.stream().map(this.memoryResponseConverter::convert).toList());
+    return new MemoryListResponse(withSleep(name, memories.stream().map(this.memoryResponseConverter::convert).toList()));
   }
 
   @GetMapping("/memories/search")
@@ -500,9 +502,14 @@ public class ProfileController {
       session == null || session.isBlank() ? null : session, sort.equals("newest"), limit, MemoryCursor.decode(cursor),
       includeSuperseded, groupToolCalls);
     MemorySearchPage page = profileService.search(name, query);
+    List<MemoryResponse> memories = withSleep(name, page.entries().stream()
+      .filter(entry -> entry.memory() != null)
+      .map(entry -> memoryResponseConverter.convert(entry.memory()))
+      .toList());
+    Iterator<MemoryResponse> stamped = memories.iterator();
     return new MemorySearchResponse(page.entries().stream()
       .map(entry -> entry.memory() != null
-        ? new MemorySearchResponse.Item("memory", memoryResponseConverter.convert(entry.memory()), null)
+        ? new MemorySearchResponse.Item("memory", stamped.next(), null)
         : new MemorySearchResponse.Item("tool-calls", null, new MemorySearchResponse.ToolCallGroup(entry.group().sessionId(),
           entry.group().count(), entry.group().tools(), entry.group().firstAt(), entry.group().lastAt())))
       .toList(), MemoryCursor.encode(page.next()), page.typeCounts(), page.total());
@@ -511,9 +518,18 @@ public class ProfileController {
   @GetMapping("/memories/{id}")
   public MemoryResponse memory(@PathVariable String name, @PathVariable String id) {
     Memory memory = profileService.get(name, id);
-    return memoryResponseConverter.convert(memory)
+    return withSleep(name, List.of(memoryResponseConverter.convert(memory)
       .withValidity(profileService.validity(memory.id(), null))
-      .withAssertions(profileService.revisions(name, memory.id()));
+      .withAssertions(profileService.revisions(name, memory.id())))).getFirst();
+  }
+
+  /** The memories stamped with when they last slept, from one lookup for the whole list. */
+  private List<MemoryResponse> withSleep(String name, List<MemoryResponse> memories) {
+    Map<String, SleepStamp> stamps = profileService.sleepStamps(name, memories.stream().map(MemoryResponse::id).toList());
+    return memories.stream().map(memory -> {
+      SleepStamp stamp = stamps.get(memory.id());
+      return stamp == null ? memory : memory.withSleep(stamp.sleptAt(), stamp.runId());
+    }).toList();
   }
 
   @GetMapping("/topic-keys")
@@ -539,8 +555,13 @@ public class ProfileController {
   public ResponseEntity<String> export(@PathVariable String name) {
     List<ExportRow> rows = profileService.export(name);
     StringBuilder body = new StringBuilder();
+    Map<String, SleepStamp> stamps = profileService.sleepStamps(name, rows.stream().map(row -> row.memory().id()).toList());
 
-    rows.forEach(row -> body.append(writeLine(exportLineConverter.convert(row).withRevisions(profileService.revisions(name, row.memory().id())).withValidityHistory(profileService.validityHistory(name, row.memory().id())))).append('\n'));
+    rows.forEach(row -> {
+      ExportLineResponse line = exportLineConverter.convert(row).withRevisions(profileService.revisions(name, row.memory().id())).withValidityHistory(profileService.validityHistory(name, row.memory().id()));
+      SleepStamp stamp = stamps.get(row.memory().id());
+      body.append(writeLine(stamp == null ? line : line.withSleep(stamp.sleptAt().toString(), stamp.runId()))).append('\n');
+    });
 
     return ResponseEntity.ok()
       .contentType(MediaType.parseMediaType(NDJSON))

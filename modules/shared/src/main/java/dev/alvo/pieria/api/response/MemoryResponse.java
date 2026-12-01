@@ -27,7 +27,17 @@ public record MemoryResponse(
   List<TemporalValidity> validity,
   List<RevisionResponse> assertions,
   @JsonInclude(JsonInclude.Include.NON_NULL) MemoryOrigin origin,
-  @JsonInclude(JsonInclude.Include.NON_NULL) String profile) {
+  @JsonInclude(JsonInclude.Include.NON_NULL) String profile,
+  @JsonInclude(JsonInclude.Include.NON_NULL) Instant sleptAt,
+  @JsonInclude(JsonInclude.Include.NON_NULL) String sleepRunId) {
+
+  public MemoryResponse(String id, String type, String content, String topicKey, String sessionId,
+                        boolean superseded, String payload, Instant createdAt,
+                        List<TemporalValidity> validity, List<RevisionResponse> assertions, MemoryOrigin origin,
+                        String profile) {
+    this(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin,
+      profile, null, null);
+  }
 
   public MemoryResponse(String id, String type, String content, String topicKey, String sessionId,
                         boolean superseded, String payload, Instant createdAt,
@@ -47,19 +57,24 @@ public record MemoryResponse(
   }
 
   public MemoryResponse withOrigin(MemoryOrigin memoryOrigin) {
-    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, memoryOrigin, profile);
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, memoryOrigin, profile, sleptAt, sleepRunId);
   }
 
   public MemoryResponse withAssertions(List<RevisionResponse> history) {
-    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, history, origin, profile);
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, history, origin, profile, sleptAt, sleepRunId);
   }
 
   public MemoryResponse withValidity(List<TemporalValidity> segments) {
-    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, segments, assertions, origin, profile);
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, segments, assertions, origin, profile, sleptAt, sleepRunId);
   }
 
   /** This memory attributed to the profile that owns it. */
   public MemoryResponse withProfile(String owner) {
-    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin, owner);
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin, owner, sleptAt, sleepRunId);
+  }
+
+  /** This memory stamped with when it last slept and the run that settled it. */
+  public MemoryResponse withSleep(Instant slept, String runId) {
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin, profile, slept, runId);
   }
 }
