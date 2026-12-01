@@ -264,6 +264,48 @@ class GraphAdoptionServiceTests {
   }
 
   @Test
+  void adoptFailsClosedWhenTheProviderDoesNotServeTheExtractionModel() {
+    Profile p = seed("ga-no-model", "alpha beta one", "delta epsilon two");
+    model.setExtractionModelMissing(true);
+
+    assertThrows(ModelUnavailableException.class,
+      () -> service.adopt(p.id(), store.listMemories(p.id(), null, null), IngestProgressListener.noop()));
+
+    assertEquals(2L, store.countGraphOrphans(p.id()), "nothing stamped graph_adopted_at");
+  }
+
+  @Test
+  void theExtractionModelLostDuringExtractionAttachesNothing() {
+    FakeModelGateway losing = new FakeModelGateway() {
+      @Override
+      public List<GraphFragment> extractGraphAll(List<String> contents) {
+        setExtractionModelMissing(true);
+        return super.extractGraphAll(contents);
+      }
+    };
+    GraphAdoptionService losingService = new GraphAdoptionService(store, losing, props(1));
+    Profile p = seed("ga-model-lost", "alpha beta one", "delta epsilon two", "eta theta three");
+
+    assertThrows(ModelUnavailableException.class,
+      () -> losingService.adopt(p.id(), store.listMemories(p.id(), null, null), IngestProgressListener.noop()));
+
+    assertEquals(3L, store.countGraphOrphans(p.id()), "nothing stamped graph_adopted_at");
+  }
+
+  @Test
+  void onboardingAndHarvestAdoptionStillNeedOnlyAReachableProvider() {
+    seed("ga-reachable", "alpha beta one");
+    store.store(store.getOrCreateProfile("ga-reachable").id(), Memory.of(MemoryType.FACT, "onboard gamma delta",
+      ContentIngestor.SESSION_ID, null, null));
+    model.setExtractionModelMissing(true);
+
+    // Unchanged by sleep's stronger check: both passes run, as they did before it.
+    assertEquals(1, service.adoptSessionOrphans("ga-reachable", sessions(1), IngestProgressListener.noop())
+      .memoriesScanned());
+    assertEquals(1, service.adoptOnboardingOrphans("ga-reachable", IngestProgressListener.noop()).memoriesScanned());
+  }
+
+  @Test
   void graphOrphanIdsReturnsOnlyTheMatchingSubset() {
     Profile p = store.getOrCreateProfile("ga-ids");
     Memory orphan = store.store(p.id(), Memory.of(MemoryType.FACT, "alpha beta orphan", "s0", null, null)).stored();

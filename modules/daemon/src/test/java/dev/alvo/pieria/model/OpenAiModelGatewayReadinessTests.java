@@ -1,0 +1,129 @@
+package dev.alvo.pieria.model;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.model.provider.AzureModelProviderAdapter;
+import dev.alvo.pieria.model.provider.ModelProviderAdapter;
+import dev.alvo.pieria.model.provider.OllamaModelProviderAdapter;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * {@link OpenAiModelGateway#isExtractionModelUsable()} against a throwaway local OpenAI-compatible
+ * server: a provider that answers is not enough, it must also list the configured extraction model.
+ * Nothing leaves the machine and no model is invoked.
+ */
+class OpenAiModelGatewayReadinessTests {
+
+  private HttpServer server;
+  private String baseUrl;
+  private volatile int modelsStatus = 200;
+  private volatile List<String> served = List.of("small", "large");
+  private final Map<String, String> seenAuthorization = new ConcurrentHashMap<>();
+
+  @BeforeEach
+  void start() throws IOException {
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/v1/models", exchange -> {
+      seenAuthorization.put("models", String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
+      String data = String.join(",", served.stream().map(id -> "{\"id\":\"" + id + "\",\"object\":\"model\"}").toList());
+      respond(exchange, modelsStatus, modelsStatus == 200
+        ? "{\"object\":\"list\",\"data\":[" + data + "]}"
+        : "{\"error\":{\"message\":\"no\"}}");
+    });
+    // Any other path, as Ollama's root does: the server is up.
+    server.createContext("/", exchange -> respond(exchange, 200, "Ollama is running"));
+    server.start();
+    baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+  }
+
+  @AfterEach
+  void stop() {
+    server.stop(0);
+  }
+
+  private static void respond(HttpExchange exchange, int status, String body) throws IOException {
+    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+    exchange.getResponseHeaders().add("Content-Type", "application/json");
+    exchange.sendResponseHeaders(status, bytes.length);
+    exchange.getResponseBody().write(bytes);
+    exchange.close();
+  }
+
+  private static OpenAiModelGateway gateway(String baseUrl, String type, ModelProviderAdapter adapter) {
+    PieriaProperties properties = new PieriaProperties(null, null,
+      new PieriaProperties.Provider(baseUrl, "the-key", "local", type, "2024-10-21"),
+      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null),
+      null, null, null);
+    return new OpenAiModelGateway(null, null, null, properties, adapter, null);
+  }
+
+  private OpenAiModelGateway openAi() {
+    return gateway(baseUrl, "openai", new OllamaModelProviderAdapter());
+  }
+
+  @Test
+  void aServedExtractionModelIsUsable() {
+    assertThat(openAi().isExtractionModelUsable()).isTrue();
+    assertThat(seenAuthorization.get("models")).isEqualTo("Bearer the-key");
+  }
+
+  @Test
+  void anUntaggedModelMatchesTheLatestTagOllamaListsItUnder() {
+    served = List.of("small:latest", "large:latest");
+
+    assertThat(openAi().isExtractionModelUsable()).isTrue();
+  }
+
+  @Test
+  void aModelTheProviderDoesNotServeIsUnusableThoughTheProviderIsReachable() {
+    served = List.of("large", "small:8b");
+    OpenAiModelGateway gateway = openAi();
+
+    assertThat(gateway.isModelProviderReachable()).isTrue();
+    assertThat(gateway.isExtractionModelUsable()).isFalse();
+  }
+
+  @Test
+  void aRejectedKeyIsUnusable() {
+    modelsStatus = 401;
+    OpenAiModelGateway gateway = openAi();
+
+    assertThat(gateway.isModelProviderReachable()).isTrue();
+    assertThat(gateway.isExtractionModelUsable()).isFalse();
+  }
+
+  @Test
+  void aBaseUrlThatAlreadyEndsInV1ListsTheSameModels() {
+    assertThat(gateway(baseUrl + "/v1/", "openai", new OllamaModelProviderAdapter()).isExtractionModelUsable()).isTrue();
+  }
+
+  @Test
+  void anUnreachableProviderIsUnusable() {
+    server.stop(0);
+
+    assertThat(openAi().isExtractionModelUsable()).isFalse();
+  }
+
+  @Test
+  void azureCannotListItsDeploymentsSoReachabilityDecides() {
+    served = List.of();
+    OpenAiModelGateway azure = gateway(baseUrl, "azure", new AzureModelProviderAdapter());
+
+    assertThat(azure.isExtractionModelUsable()).as("no model list, but the endpoint answers").isTrue();
+
+    server.stop(0);
+    assertThat(azure.isExtractionModelUsable()).isFalse();
+  }
+}

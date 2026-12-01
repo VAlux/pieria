@@ -163,8 +163,9 @@ public class SleepService {
   private JsonNode sleep(Profile profile, SleepTrigger trigger, Integer limit, TaskProgress progress) {
     Claim claim = enter(profile.id(), progress.taskId());
     try {
-      if (!model.isModelProviderReachable()) {
-        throw new ModelUnavailableException("The model provider is unreachable, so nothing was slept");
+      if (!model.isExtractionModelUsable()) {
+        throw new ModelUnavailableException(
+          "The model provider is unreachable or does not serve the extraction model, so nothing was slept");
       }
       return runSleep(profile, trigger, limit, progress.taskId(), progress);
     } finally {

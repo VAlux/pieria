@@ -159,6 +159,17 @@ class SleepSchedulerTests {
   }
 
   @Test
+  void tickSkipsQuietlyWhenTheProviderDoesNotServeTheExtractionModel() {
+    String id = seed("p1", 3);
+    model.setExtractionModelMissing(true);
+
+    scheduler.tick();
+
+    assertThat(sleepTasks()).isEmpty();
+    assertThat(store.sleepRuns(id, 5)).isEmpty();
+  }
+
+  @Test
   void tickSkipsProfilesBelowTheMinimumNewMemories() {
     seed("p1", 1);
 

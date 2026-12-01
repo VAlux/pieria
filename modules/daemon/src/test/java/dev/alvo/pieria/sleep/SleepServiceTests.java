@@ -276,6 +276,21 @@ class SleepServiceTests {
   }
 
   @Test
+  void aReachableProviderWithoutTheExtractionModelFailsTheTaskAndStampsNothing() throws Exception {
+    List<String> ids = seed(3);
+    model.setExtractionModelMissing(true);
+
+    TaskSnapshot task = awaitTerminal(service.start("p", MANUAL, null).taskId());
+
+    assertThat(task.status()).isEqualTo(TaskStatus.FAILED);
+    assertThat(task.errorKind()).isEqualTo("model-unavailable");
+    assertThat(task.errorMessage()).contains("extraction model");
+    assertThat(store.sleepRuns(pid, 5)).isEmpty();
+    assertThat(store.countUnslept(pid, false)).isEqualTo(3);
+    assertThat(store.graphOrphanIds(pid, ids)).hasSize(3);
+  }
+
+  @Test
   void aProviderLostMidRunRecordsAFailedRunAndRethrows() throws Exception {
     seed(3);
     model.failContradictions = true;

@@ -1555,6 +1555,31 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   /**
+   * Reads the provider's model list and looks for the configured extraction model; a failed listing
+   * (an unreachable host, a rejected key) counts as unusable. Ollama lists a model pulled without a
+   * tag as {@code name:latest}, so that spelling matches an untagged name too. A dialect with no model
+   * list (Azure deployments) falls back to {@link #isModelProviderReachable()} rather than blocking
+   * for good. Never invokes a model.
+   */
+  @Override
+  public boolean isExtractionModelUsable() {
+    if (!providerAdapter.listsModels()) {
+      return isModelProviderReachable();
+    }
+    String model = properties.model().extractionModel();
+    if (model == null || model.isBlank()) {
+      return false;
+    }
+    String name = model.strip();
+    Set<String> available = availableModels();
+    boolean usable = available.contains(name) || (!name.contains(":") && available.contains(name + ":latest"));
+    if (!usable) {
+      LOGGER.debug("extraction model {} not among the {} models the provider lists", name, available.size());
+    }
+    return usable;
+  }
+
+  /**
    * Structured-output target for one unified-extraction candidate: content plus its
    * classification fields, all from the single extraction call. Shape v1.
    */

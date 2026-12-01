@@ -311,6 +311,19 @@ public interface ModelGateway {
   }
 
   /**
+   * Whether the small (extraction) model can be called right now, judged without invoking a model or
+   * generating tokens: the provider answers <em>and</em> serves the configured extraction model.
+   * Stronger than {@link #isModelProviderReachable()}, which any HTTP answer satisfies: a provider
+   * that is up but has not pulled the model, or that rejects the API key, passes reachability while
+   * every call fails and the degradable stages ({@link #extractGraphAll}, {@link #classifyConflicts})
+   * answer "nothing found". Work that marks memories as done on the strength of those answers checks
+   * this instead. The default delegates to {@link #isModelProviderReachable()}, so stubs keep working.
+   */
+  default boolean isExtractionModelUsable() {
+    return isModelProviderReachable();
+  }
+
+  /**
    * Report the model names the provider currently has available (e.g. the {@code data[].id} values
    * returned by the OpenAI-compatible {@code /v1/models}). Used only for LOG-ONLY first-run guidance about which configured
    * models are missing; this method MUST NOT invoke a model, generate tokens, or trigger any

@@ -62,16 +62,17 @@ public class OllamaModelProviderAdapter implements ModelProviderAdapter {
 
   /**
    * Queries the provider's OpenAI-compatible {@code GET /v1/models} and returns the set of available
-   * model names ({@code data[].id}). Read-only: never invokes a model or generates tokens. Returns an
-   * empty set on any IO/parse failure and never throws.
+   * model names ({@code data[].id}). The {@code /v1} segment is added only when the base URL lacks it,
+   * as for model calls. Read-only: never invokes a model or generates tokens. Returns an empty set on
+   * any non-2xx answer or IO/parse failure and never throws.
    */
   @Override
   public Set<String> availableModels(PieriaProperties.Provider provider) {
-    String baseUrl = provider.baseUrl();
-    if (baseUrl == null || baseUrl.isBlank()) {
+    String apiRoot = baseUrl(provider);
+    if (apiRoot.isEmpty()) {
       return Set.of();
     }
-    String modelsUrl = baseUrl.replaceAll("/+$", "") + "/v1/models";
+    String modelsUrl = apiRoot + "/models";
     HttpURLConnection conn = null;
     try {
       conn = (HttpURLConnection) URI.create(modelsUrl).toURL().openConnection();

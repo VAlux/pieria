@@ -61,10 +61,15 @@ public class AzureModelProviderAdapter implements ModelProviderAdapter {
 
   /**
    * Azure does not expose models at {@code /v1/models} (it lists <em>deployments</em> at a different,
-   * api-version'd path), so first-run guidance simply skips the probe here.
+   * api-version'd path), so the probe is skipped here.
    */
   @Override
   public Set<String> availableModels(PieriaProperties.Provider provider) {
     return Set.of();
+  }
+
+  @Override
+  public boolean listsModels() {
+    return false;
   }
 }

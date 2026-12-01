@@ -60,9 +60,10 @@ public class ContradictionStage {
    * Check every eligible memory of {@code chunk}. A model failure for one memory counts it as checked
    * with no change; it is not retried. A {@link ModelUnavailableException} is different: it ends the
    * stage, unwrapped, before any decision of the chunk is applied. Because the production gateway
-   * answers an outage with "no conflicts", the provider's reachability is checked before the chunk's
-   * model calls and again after their answers are in, whenever any call was made. Ticks {@code lane} per memory,
-   * which is where a cancelled sleep stops.
+   * answers an outage (or a model it does not serve) with "no conflicts", the extraction model's
+   * usability ({@link ModelGateway#isExtractionModelUsable()}) is checked before the chunk's model
+   * calls and again after their answers are in, whenever any call was made. Ticks {@code lane} per
+   * memory, which is where a cancelled sleep stops.
    */
   public SleepResult.Contradictions check(String profileId, List<Memory> chunk, IngestProgressListener lane) {
     List<Memory> eligible = chunk.stream().filter(ConflictJudge::eligible).toList();
@@ -76,7 +77,7 @@ public class ContradictionStage {
     }
     boolean modelNeeded = compared.values().stream().anyMatch(candidates -> !candidates.isEmpty());
     if (modelNeeded) {
-      requireProviderReachable("model provider unreachable; skipping contradiction checks");
+      requireModelUsable("model provider unreachable or extraction model unavailable; skipping contradiction checks");
     }
     Semaphore gate = new Semaphore(global.parallelism());
     List<Pending> pending = new ArrayList<>(eligible.size());
@@ -92,7 +93,7 @@ public class ContradictionStage {
       }
       if (modelNeeded) {
         // The gateway turns an outage into "no conflicts", so only the provider itself can tell the two apart.
-        requireProviderReachable("model provider lost during contradiction checks; nothing applied");
+        requireModelUsable("model provider or extraction model lost during contradiction checks; nothing applied");
       }
       int replaced = 0;
       int corrected = 0;
@@ -113,8 +114,9 @@ public class ContradictionStage {
     }
   }
 
-  private void requireProviderReachable(String message) {
-    if (!model.isModelProviderReachable()) {
+  /** The provider answering is not enough: it must still serve the extraction model the checks call. */
+  private void requireModelUsable(String message) {
+    if (!model.isExtractionModelUsable()) {
       throw new ModelUnavailableException(message);
     }
   }

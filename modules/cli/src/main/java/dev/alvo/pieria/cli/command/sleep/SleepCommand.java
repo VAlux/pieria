@@ -113,11 +113,13 @@ public final class SleepCommand implements Callable<Integer> {
         return 0;
       }
       if ("model-unavailable".equals(task.errorKind())) {
-        log.error("The daemon is up but the model provider is unreachable, so nothing was slept.");
+        log.error("The daemon is up but the model provider is unreachable or does not serve the extraction model,"
+          + " so nothing was slept.");
         if (task.errorMessage() != null && !task.errorMessage().isBlank()) {
           log.error("Reason: {}", task.errorMessage());
         } else {
-          log.error("Start your model provider (e.g. Ollama) and re-run 'pieria sleep'.");
+          log.error("Start your model provider (e.g. Ollama), make sure the extraction model is available,"
+            + " and re-run 'pieria sleep'.");
         }
         return 4;
       }

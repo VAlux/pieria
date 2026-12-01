@@ -36,8 +36,17 @@ public interface ModelProviderAdapter {
   OpenAiChatOptions.Builder chatOptions(String stage, String modelName, PieriaProperties.Model.Reasoning reasoning);
 
   /**
-   * Model names the provider currently reports as available, for log-only first-run guidance. Must
-   * never throw; return an empty set when the dialect has no discovery endpoint or the probe fails.
+   * Model names the provider currently reports as available. Must never throw; return an empty set
+   * when the dialect has no discovery endpoint or the probe fails.
    */
   Set<String> availableModels(PieriaProperties.Provider provider);
+
+  /**
+   * Whether this dialect has a model list for {@link #availableModels} to read. When it has none, an
+   * empty set says nothing about what the provider serves, so readiness checks fall back to plain
+   * reachability instead of reading it as "no model available".
+   */
+  default boolean listsModels() {
+    return true;
+  }
 }

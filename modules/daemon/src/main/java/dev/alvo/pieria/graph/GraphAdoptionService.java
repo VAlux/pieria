@@ -93,12 +93,13 @@ public class GraphAdoptionService {
    * Adopt only those of {@code memories} that are still graph orphans (active, not {@code TASK}, not
    * yet stamped, no edges), reporting progress under the {@code "graph"} phase.
    *
-   * <p>Every batch is extracted first; only then is provider reachability re-checked, and only if it
-   * still holds are the fragments attached. Extraction degrades to empty fragments when the provider
-   * dies mid-run, and {@link MemoryStore#attachGraph} stamps unconditionally, so attaching after a
-   * silent failure would mark the whole list adopted-but-empty. Throws
-   * {@link ModelUnavailableException}, with nothing attached, when the provider is unreachable before
-   * or after extraction.
+   * <p>Sleep's graph stage. Every batch is extracted first; only then is the extraction model
+   * re-checked ({@link ModelGateway#isExtractionModelUsable()}: the provider answers and serves it),
+   * and only if it still holds are the fragments attached. Extraction degrades to empty fragments when
+   * the provider dies mid-run or stops serving the model, and {@link MemoryStore#attachGraph} stamps
+   * unconditionally, so attaching after a silent failure would mark the whole list adopted-but-empty.
+   * Throws {@link ModelUnavailableException}, with nothing attached, when the model is unusable before
+   * or after extraction. The onboarding and harvest passes keep the plain reachability check.
    */
   public GraphAdoptionResult adopt(String profileId, List<Memory> memories, IngestProgressListener progress) {
     Set<String> orphanIds = new HashSet<>(store.graphOrphanIds(profileId, memories.stream().map(Memory::id).toList()));
@@ -107,7 +108,7 @@ public class GraphAdoptionService {
     if (orphans.isEmpty()) {
       return GraphAdoptionResult.EMPTY;
     }
-    requireProviderReachable("model provider unreachable; skipping graph adoption");
+    requireModelUsable("model provider unreachable or extraction model unavailable; skipping graph adoption");
 
     List<List<Memory>> batches = partition(orphans);
     Counts counts = new Counts();
@@ -118,7 +119,7 @@ public class GraphAdoptionService {
         for (Future<List<GraphFragment>> future : futures) {
           extracted.add(await(future));
         }
-        requireProviderReachable("model provider lost during graph extraction; nothing attached");
+        requireModelUsable("model provider or extraction model lost during graph extraction; nothing attached");
         for (int b = 0; b < batches.size(); b++) {
           attach(profileId, batches.get(b), extracted.get(b), counts);
           progress.onPhase(PHASE_GRAPH, counts.scanned, orphans.size());
@@ -229,6 +230,17 @@ public class GraphAdoptionService {
 
   private void requireProviderReachable(String message) {
     if (!modelGateway.isModelProviderReachable()) {
+      throw new ModelUnavailableException(message);
+    }
+  }
+
+  /**
+   * Sleep's stronger check: a provider that answers but does not serve the extraction model (not
+   * pulled, key rejected) degrades every extraction to an empty fragment, which would stamp the
+   * chunk adopted and slept with nothing done.
+   */
+  private void requireModelUsable(String message) {
+    if (!modelGateway.isExtractionModelUsable()) {
       throw new ModelUnavailableException(message);
     }
   }

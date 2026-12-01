@@ -225,6 +225,36 @@ class SleepRunnerTests {
   }
 
   @Test
+  void aProviderThatDoesNotServeTheExtractionModelStampsNothing() {
+    List<String> ids = seed(p, 5);
+    model.setExtractionModelMissing(true);
+
+    assertThrows(ModelUnavailableException.class, () -> sleepAll(runner()));
+
+    assertEquals(5L, store.countUnslept(p, false));
+    assertThat(store.graphOrphanIds(p, ids)).hasSize(5);
+  }
+
+  @Test
+  void theExtractionModelGoingAwayMidRunStampsNothingForThatChunk() {
+    List<String> ids = seed(p, 5);
+    AtomicInteger atChunkBoundary = new AtomicInteger();
+    Lanes lanes = new Lanes((phase, done, total) -> {
+      // As in providerDownMidChunkStampsNothingForThatChunk: the third tick at 2 opens chunk 2.
+      if (done == 2 && atChunkBoundary.incrementAndGet() == 3) {
+        model.setExtractionModelMissing(true);
+      }
+    }, IngestProgressListener.noop(), IngestProgressListener.noop());
+
+    assertThrows(ModelUnavailableException.class,
+      () -> smallChunks().run(p, "run-1", MANUAL, T, null, () -> false, lanes));
+
+    assertEquals(3L, store.countUnslept(p, false));
+    assertThat(store.sleepStamps(p, ids).keySet()).containsExactlyInAnyOrder(ids.get(4), ids.get(3));
+    assertThat(store.graphOrphanIds(p, ids)).containsExactlyInAnyOrder(ids.get(0), ids.get(1), ids.get(2));
+  }
+
+  @Test
   void providerOutageDuringContradictionsStampsNothingForThatChunk() {
     List<String> ids = seed(p, 5);
     // Chunk 1 holds alpha4 and alpha3; chunk 2 holds alpha2 and alpha1, and has older memories to compare with.

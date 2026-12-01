@@ -90,9 +90,11 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   slept, through graph, then contradictions, then clusters. Each memory gets `slept_at` = the run's
   start instant (one run is one "night") and `sleep_run_id`, written per chunk after that chunk's
   stages, so a cancelled or failed run leaves finished chunks stamped and the next run resumes where
-  it stopped. A chunk is never stamped if the provider was lost (`extractGraphAll` degrades silently
-  to empty fragments, and stamping that would mark the memory as slept with nothing done); the run
-  ends `model-unavailable`. A memory is stamped even when no stage had work for it, because "slept"
+  it stopped. A chunk is never stamped if the provider was lost or stopped serving the extraction
+  model (`extractGraphAll` and `classifyConflicts` degrade silently to empty answers, and stamping
+  that would mark the memory as slept with nothing done); the run ends `model-unavailable`. Sleep
+  therefore checks `ModelGateway.isExtractionModelUsable()` (the provider lists the configured
+  extraction model), not bare reachability, which any HTTP answer satisfies. A memory is stamped even when no stage had work for it, because "slept"
   means a sleep looked at it. The contradiction stage checks a memory only against *older* ones, so
   a newer statement can act on an older one and never the reverse. Sleep never removes or hides
   memories: supersession keeps history. Automatic runs start only when a profile is due *and* the

@@ -79,8 +79,8 @@ public class SleepScheduler {
       return;
     }
     // Last, so a daemon that is never idle does not probe the provider on every tick.
-    if (!model.isModelProviderReachable()) {
-      log.debug("sleep: the model provider is unreachable, skipping this tick");
+    if (!model.isExtractionModelUsable()) {
+      log.debug("sleep: the model provider is unreachable or does not serve the extraction model, skipping this tick");
       return;
     }
     Profile chosen = null;

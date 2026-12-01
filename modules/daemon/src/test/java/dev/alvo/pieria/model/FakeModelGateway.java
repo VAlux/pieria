@@ -51,6 +51,7 @@ public class FakeModelGateway implements ModelGateway {
   public static final int EMBEDDING_DIMENSION = 1024;
 
   private boolean unavailable;
+  private boolean extractionModelMissing;
   private boolean failSummaries;
 
   /**
@@ -86,6 +87,15 @@ public class FakeModelGateway implements ModelGateway {
   }
 
   /**
+   * When {@code true}, the provider answers but does not serve the extraction model (not pulled, or
+   * the key is rejected): {@link #isModelProviderReachable()} still holds, {@link #isExtractionModelUsable()}
+   * does not, and graph extraction degrades to empty fragments as a production gateway's does.
+   */
+  public void setExtractionModelMissing(boolean extractionModelMissing) {
+    this.extractionModelMissing = extractionModelMissing;
+  }
+
+  /**
    * When {@code true}, only {@link #summarizeCode} throws {@link ModelUnavailableException} —
    * for asserting the summarizer's per-target failure isolation.
    */
@@ -104,6 +114,12 @@ public class FakeModelGateway implements ModelGateway {
   @Override
   public boolean isModelProviderReachable() {
     return !unavailable;
+  }
+
+  /** Reachability, minus {@link #setExtractionModelMissing(boolean)}. */
+  @Override
+  public boolean isExtractionModelUsable() {
+    return isModelProviderReachable() && !extractionModelMissing;
   }
 
   @Override
@@ -170,7 +186,7 @@ public class FakeModelGateway implements ModelGateway {
   @Override
   public GraphFragment extractGraph(String content) {
     failIfUnavailable();
-    if (content == null || content.isBlank()) {
+    if (extractionModelMissing || content == null || content.isBlank()) {
       return GraphFragment.empty();
     }
     String upper = content.toUpperCase(Locale.ROOT);

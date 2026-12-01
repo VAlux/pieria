@@ -43,6 +43,10 @@ class ContradictionStageTests {
     boolean swallowing;
     /** Whether the provider drops while answering, rather than before. */
     boolean dropsWhileAnswering;
+    /** Whether the provider, still reachable, serves the extraction model (not pulled, key rejected). */
+    boolean modelServed = true;
+    /** Whether the provider stops serving the model while answering, rather than before. */
+    boolean losesModelWhileAnswering;
 
     @Override
     public boolean isModelProviderReachable() {
@@ -50,10 +54,18 @@ class ContradictionStageTests {
     }
 
     @Override
+    public boolean isExtractionModelUsable() {
+      return reachable && modelServed;
+    }
+
+    @Override
     public List<ConflictDecision> classifyConflicts(String incoming, List<RevisionResponse> candidates) {
       compared.add(candidates);
       if (dropsWhileAnswering) {
         reachable = false;
+      }
+      if (losesModelWhileAnswering) {
+        modelServed = false;
       }
       if (swallowing) {
         return List.of();
@@ -281,6 +293,32 @@ class ContradictionStageTests {
     Memory vim = fact("Alice uses editor Vim", T2);
     model.swallowing = true;
     model.dropsWhileAnswering = true;
+
+    assertThrows(ModelUnavailableException.class, () -> check(vim));
+
+    assertThat(model.compared).hasSize(1);
+    assertThat(visible(emacs)).isTrue();
+  }
+
+  @Test
+  void aProviderThatDoesNotServeTheModelEndsTheStageBeforeAnyCall() {
+    Memory emacs = fact("Alice uses editor Emacs", T1);
+    Memory vim = fact("Alice uses editor Vim", T2);
+    model.modelServed = false;
+    model.swallowing = true;
+
+    assertThrows(ModelUnavailableException.class, () -> check(vim));
+
+    assertThat(model.compared).as("no call is spent on a model the provider does not serve").isEmpty();
+    assertThat(visible(emacs)).isTrue();
+  }
+
+  @Test
+  void theModelGoingAwayDuringTheCallsAppliesNothing() {
+    Memory emacs = fact("Alice uses editor Emacs", T1);
+    Memory vim = fact("Alice uses editor Vim", T2);
+    model.swallowing = true;
+    model.losesModelWhileAnswering = true;
 
     assertThrows(ModelUnavailableException.class, () -> check(vim));
 
