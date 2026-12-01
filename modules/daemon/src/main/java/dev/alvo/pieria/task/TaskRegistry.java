@@ -112,7 +112,7 @@ public class TaskRegistry {
     tasks.put(id, entry);
     evictExpired();
 
-    TaskProgress progress = new TaskProgress(ref, () -> entry.cancelRequested);
+    TaskProgress progress = new TaskProgress(id, ref, () -> entry.cancelRequested);
 
     entry.future = executor.submit(() -> {
       // Tasks the work submits itself (e.g. onboarding's graph pass) inherit this task's origin,

@@ -54,6 +54,22 @@ class TaskRegistryTests {
   }
 
   @Test
+  void workSeesTheIdOfTheTaskItRunsAsAlsoWhenRetried() throws InterruptedException {
+    java.util.List<UUID> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+    UUID first = registry.submit("sleep", "p", progress -> {
+      seen.add(progress.taskId());
+      throw new IllegalStateException("boom");
+    });
+    awaitTerminal(first);
+
+    UUID retried = registry.retry(first);
+    awaitTerminal(retried);
+
+    assertThat(retried).isNotEqualTo(first);
+    assertThat(seen).containsExactly(first, retried);
+  }
+
+  @Test
   void runtimeFailureIsRecordedAsFailure() throws InterruptedException {
     UUID id = registry.submit("ingest", "p", progress -> {
       throw new IllegalStateException("boom");

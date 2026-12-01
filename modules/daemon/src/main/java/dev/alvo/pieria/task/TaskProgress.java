@@ -2,6 +2,7 @@ package dev.alvo.pieria.task;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
@@ -10,13 +11,24 @@ import java.util.function.BooleanSupplier;
  */
 public final class TaskProgress {
 
+  private final UUID taskId;
   private final AtomicReference<TaskSnapshot> snapshot;
   private final BooleanSupplier cancelled;
   private final Map<String, TaskLane> lanes = new LinkedHashMap<>();
 
-  TaskProgress(AtomicReference<TaskSnapshot> snapshot, BooleanSupplier cancelled) {
+  TaskProgress(UUID taskId, AtomicReference<TaskSnapshot> snapshot, BooleanSupplier cancelled) {
+    this.taskId = taskId;
     this.snapshot = snapshot;
     this.cancelled = cancelled;
+  }
+
+  /**
+   * The id of the task this work runs as. A retried task runs the same work again under a new id, so
+   * work that records its task reads it here rather than keeping the id {@link TaskRegistry#submit}
+   * returned.
+   */
+  public UUID taskId() {
+    return taskId;
   }
 
   /**

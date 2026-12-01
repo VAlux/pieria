@@ -46,7 +46,7 @@ class SleepServiceTests {
   /** A model whose graph extraction can hold a run open, signal activity, or lose the provider. */
   private static final class ScriptedGateway extends FakeModelGateway {
     volatile CountDownLatch holdGraph;
-    final CountDownLatch graphEntered = new CountDownLatch(1);
+    volatile CountDownLatch graphEntered = new CountDownLatch(1);
     volatile Runnable onFirstGraph;
     volatile boolean failContradictions;
 
@@ -329,6 +329,73 @@ class SleepServiceTests {
     assertThat(next.alreadyRunning()).isFalse();
     assertThat(next.taskId()).isNotEqualTo(first);
     awaitTerminal(next.taskId());
+  }
+
+  private void awaitReleased() throws InterruptedException {
+    for (int i = 0; i < 100 && service.isRunning(pid); i++) {
+      Thread.sleep(20);
+    }
+    assertThat(service.isRunning(pid)).isFalse();
+  }
+
+  @Test
+  void aRetriedSleepHoldsTheProfileAndRecordsItsOwnTaskId() throws Exception {
+    seed(3);
+    model.holdGraph = new CountDownLatch(1);
+    UUID first = service.start("p", MANUAL, null).taskId();
+    assertThat(model.graphEntered.await(10, TimeUnit.SECONDS)).isTrue();
+    tasks.cancel(first);
+    model.holdGraph.countDown();
+    awaitRunState("cancelled");
+    awaitReleased();
+
+    model.holdGraph = new CountDownLatch(1);
+    model.graphEntered = new CountDownLatch(1);
+    UUID retried = tasks.retry(first);
+    assertThat(model.graphEntered.await(10, TimeUnit.SECONDS)).isTrue();
+
+    assertThat(service.isRunning(pid)).isTrue();
+    assertThat(service.status("p").notDueReason()).isEqualTo("running");
+    assertThatThrownBy(() -> service.start("p", MANUAL, null))
+      .isInstanceOfSatisfying(SleepAlreadyRunningException.class, e -> assertThat(e.taskId()).isEqualTo(retried));
+    assertThat(service.start("p", AUTO, null)).isEqualTo(new SleepStart(retried, true));
+
+    model.holdGraph.countDown();
+    assertThat(awaitTerminal(retried).status()).isEqualTo(TaskStatus.SUCCEEDED);
+    List<SleepRun> runs = store.sleepRuns(pid, 5);
+    assertThat(runs).hasSize(2);
+    assertThat(runs).filteredOn(r -> r.state().equals("succeeded")).singleElement()
+      .satisfies(r -> assertThat(r.taskId()).isEqualTo(retried.toString()));
+    assertThat(runs).filteredOn(r -> r.state().equals("cancelled")).singleElement()
+      .satisfies(r -> assertThat(r.taskId()).isEqualTo(first.toString()));
+    awaitReleased();
+  }
+
+  @Test
+  void aRetryWhileAnotherSleepHoldsTheProfileFailsWithoutARun() throws Exception {
+    seed(3);
+    // Failed at pre-flight: no graph work was done, so the next sleep still has extraction to hold.
+    model.setUnavailable(true);
+    UUID failed = service.start("p", MANUAL, null).taskId();
+    assertThat(awaitTerminal(failed).status()).isEqualTo(TaskStatus.FAILED);
+    awaitReleased();
+    model.setUnavailable(false);
+    model.holdGraph = new CountDownLatch(1);
+    UUID holder = service.start("p", MANUAL, null).taskId();
+    assertThat(model.graphEntered.await(10, TimeUnit.SECONDS)).isTrue();
+
+    TaskSnapshot retried = awaitTerminal(tasks.retry(failed));
+
+    assertThat(retried.status()).isEqualTo(TaskStatus.FAILED);
+    assertThat(retried.errorMessage()).contains("already running").contains(holder.toString());
+    assertThat(store.sleepRuns(pid, 5)).singleElement()
+      .satisfies(r -> assertThat(r.taskId()).isEqualTo(holder.toString()));
+    assertThat(service.isRunning(pid)).isTrue();
+    assertThatThrownBy(() -> service.start("p", MANUAL, null))
+      .isInstanceOfSatisfying(SleepAlreadyRunningException.class, e -> assertThat(e.taskId()).isEqualTo(holder));
+    model.holdGraph.countDown();
+    assertThat(awaitTerminal(holder).status()).isEqualTo(TaskStatus.SUCCEEDED);
+    assertThat(store.countUnslept(pid, false)).isZero();
   }
 
   @Test

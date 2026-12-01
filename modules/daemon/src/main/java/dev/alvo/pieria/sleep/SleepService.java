@@ -37,6 +37,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * {@code cancelled} or {@code failed}. Cancellation and a lost provider reach the closure as
  * exceptions and are rethrown after the run is closed, so the task registry still classifies the
  * task itself.
+ *
+ * <p>The task's work claims the profile again when it starts, because the registry's retry runs the
+ * same work as a new task: a retry holds the profile like any other sleep, or fails without touching
+ * anything while another sleep holds it.
  */
 @Service
 public class SleepService {
@@ -54,6 +58,14 @@ public class SleepService {
     final CompletableFuture<UUID> taskId = new CompletableFuture<>();
     /** Set once the closure runs; a task cancelled before that never releases its claim itself. */
     final AtomicBoolean entered = new AtomicBoolean();
+
+    /** The claim a task's work takes itself as it starts, when {@link #start} made none for it. */
+    static Claim entered(UUID taskId) {
+      Claim claim = new Claim();
+      claim.taskId.complete(taskId);
+      claim.entered.set(true);
+      return claim;
+    }
   }
 
   private final MemoryStore store;
@@ -95,7 +107,7 @@ public class SleepService {
       }
       Claim fresh = new Claim();
       fresh.taskId.complete(tasks.submit("sleep", profileName,
-        progress -> sleep(profile, trigger, limit, fresh, progress)));
+        progress -> sleep(profile, trigger, limit, progress)));
       claimed.set(true);
       return fresh;
     });
@@ -148,16 +160,38 @@ public class SleepService {
       && tasks.find(id).map(snapshot -> snapshot.status() != TaskStatus.RUNNING).orElse(true);
   }
 
-  private JsonNode sleep(Profile profile, SleepTrigger trigger, Integer limit, Claim claim, TaskProgress progress) {
-    claim.entered.set(true);
+  private JsonNode sleep(Profile profile, SleepTrigger trigger, Integer limit, TaskProgress progress) {
+    Claim claim = enter(profile.id(), progress.taskId());
     try {
       if (!model.isModelProviderReachable()) {
         throw new ModelUnavailableException("The model provider is unreachable, so nothing was slept");
       }
-      return runSleep(profile, trigger, limit, claim.taskId.join(), progress);
+      return runSleep(profile, trigger, limit, progress.taskId(), progress);
     } finally {
       running.remove(profile.id(), claim);
     }
+  }
+
+  /**
+   * Claims the profile for the task {@code taskId} as its work starts. A first run finds the claim
+   * {@link #start} made for it. A retried run, or one whose claim was taken over as stale, finds none
+   * of its own and takes the profile unless another live sleep holds it.
+   *
+   * @throws SleepAlreadyRunningException another sleep holds the profile; nothing was written
+   */
+  private Claim enter(String profileId, UUID taskId) {
+    Claim holder = running.compute(profileId, (_, current) -> {
+      if (current != null && taskId.equals(current.taskId.getNow(null))) {
+        current.entered.set(true);
+        return current;
+      }
+      return current != null && !stale(current) ? current : Claim.entered(taskId);
+    });
+    UUID holderTask = holder.taskId.join();
+    if (!taskId.equals(holderTask)) {
+      throw new SleepAlreadyRunningException(holderTask);
+    }
+    return holder;
   }
 
   private JsonNode runSleep(Profile profile, SleepTrigger trigger, Integer limit, UUID taskId, TaskProgress progress) {
