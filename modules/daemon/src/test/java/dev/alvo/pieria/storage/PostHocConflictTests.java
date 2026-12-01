@@ -100,6 +100,12 @@ class PostHocConflictTests {
     return now().sequence();
   }
 
+  /** Validity segments under {@code factGroup} that are still current: not yet recorded over. */
+  private int openSegments(String factGroup) {
+    return jdbc.sql("SELECT COUNT(*) FROM validity_segments WHERE fact_group = ? AND recorded_to IS NULL")
+      .param(factGroup).query(Integer.class).single();
+  }
+
   @Test
   void replacementHidesTheOlderFactNowButNotBeforeTheSleep() {
     String vimRevision = open(vim).revisionId();
@@ -240,6 +246,11 @@ class PostHocConflictTests {
     Instant t0 = T1.minus(31, ChronoUnit.DAYS);
     String nano = fact("Alice uses editor Nano", "editor.new", t0);
     assertThat(visible(nano, now())).as("vim superseded nano under the same key").isFalse();
+    String oldGroup = open(vim).factGroup();
+    assertThat(oldGroup).isNotEqualTo(open(emacs).factGroup());
+    assertThat(openSegments(oldGroup)).as("vim's group holds current segments before the merge").isPositive();
+    assertThat(visible(nano, snapshot(T1.plus(1, ChronoUnit.DAYS), Instant.now())))
+      .as("before the merge nano holds until vim, past T1").isTrue();
 
     assertThat(store.applyConflict(p, vim, decision("replacement", oldRevision))).isTrue();
 
@@ -247,6 +258,9 @@ class PostHocConflictTests {
     assertThat(open(nano).factGroup()).as("vim's whole group merges into emacs's").isEqualTo(open(emacs).factGroup());
     assertThat(visible(nano, snapshot(t0.plus(1, ChronoUnit.DAYS), Instant.now()))).isTrue();
     assertThat(visible(emacs, snapshot(T1.plus(1, ChronoUnit.DAYS), Instant.now()))).isTrue();
+    assertThat(visible(nano, snapshot(T1.plus(1, ChronoUnit.DAYS), Instant.now())))
+      .as("the merged group hands over to emacs at T1; the old group leaves no open segment for nano").isFalse();
+    assertThat(openSegments(oldGroup)).as("no segment is left open under the old group's label").isZero();
     assertThat(visible(vim, now())).isTrue();
   }
 
@@ -256,7 +270,7 @@ class PostHocConflictTests {
     assertThat(store.forgetMemory(p, zed)).isTrue();
     assertThat(visible(vim, now())).as("forgetting zed never restores vim").isFalse();
 
-    store.applyConflict(p, vim, decision("replacement", oldRevision));
+    assertThat(store.applyConflict(p, vim, decision("replacement", oldRevision))).isTrue();
 
     assertThat(visible(vim, now())).as("nor does relating vim to emacs").isFalse();
   }
@@ -266,7 +280,7 @@ class PostHocConflictTests {
     String kakoune = fact("Alice uses editor Kakoune", "editor.new", T3);
     assertThat(visible(vim, now())).isFalse();
 
-    store.applyConflict(p, vim, decision("replacement", oldRevision));
+    assertThat(store.applyConflict(p, vim, decision("replacement", oldRevision))).isTrue();
 
     assertThat(visible(kakoune, now())).isTrue();
     assertThat(visible(vim, now())).as("vim must not become current again beside kakoune").isFalse();
