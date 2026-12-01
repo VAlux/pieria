@@ -121,6 +121,7 @@ class SleepCommandTests {
       assertThat(out.code).isEqualTo(0);
       assertThat(out.stdout)
         .contains("Profile 'p' has 5 memories that never slept; a run would cover 3.")
+        .contains("Automatic sleep: not due (below-min-new).")
         .contains("Last sleep: 2026-11-30T10:00:00Z (succeeded, 7 memories).");
       assertThat(daemon.requests()).noneMatch(r -> r.method().equals("POST"));
     }
@@ -136,7 +137,21 @@ class SleepCommandTests {
 
       assertThat(out.code).isEqualTo(0);
       assertThat(out.stdout).contains("Profile 'p' has 1 memory that never slept; a run would cover 1.");
+      assertThat(out.stdout).contains("Automatic sleep: not due (auto-off).");
       assertThat(out.stdout).doesNotContain("Last sleep");
+    }
+  }
+
+  @Test
+  void dryRunSaysWhenAnAutomaticSleepIsDue() {
+    try (StubDaemon daemon = StubDaemon.start()) {
+      daemon.stub("/sleep", 200, "{\"neverSlept\":40,\"neverSleptCounted\":30,\"autoEnabled\":true,\"budget\":500,"
+        + "\"due\":true,\"notDueReason\":null,\"lastRun\":null}");
+
+      Captured out = run(daemon, "--profile", "p", "--dry-run");
+
+      assertThat(out.code).isEqualTo(0);
+      assertThat(out.stdout).contains("Automatic sleep: due.").doesNotContain("not due");
     }
   }
 

@@ -33,7 +33,8 @@ import java.util.concurrent.Callable;
  *
  * <p>The run is a background task on the daemon (model-heavy); this command starts it, or follows the
  * one already running, and prints the outcome. {@code --dry-run} only reads the profile's sleep
- * status (no model call).
+ * status (no model call): what a run would cover, whether an automatic sleep is due and if not why,
+ * and the last run.
  */
 @Command(
   name = "sleep",
@@ -60,7 +61,8 @@ public final class SleepCommand implements Callable<Integer> {
   @Option(names = "--limit", paramLabel = "<n>", description = "Sleep at most this many memories in this run.")
   Integer limit;
 
-  @Option(names = "--dry-run", description = "Report how many memories a run would cover, without sleeping anything.")
+  @Option(names = "--dry-run", description = "Report how many memories a run would cover and whether an automatic sleep is due,"
+    + " without sleeping anything.")
   boolean dryRun;
 
   @Override
@@ -82,6 +84,11 @@ public final class SleepCommand implements Callable<Integer> {
       long covered = limit == null ? never : Math.min(never, limit);
       log.info("Profile '{}' has {} {} that never slept; a run would cover {}.",
         profile, never, memories(never), covered);
+      if (status.due()) {
+        log.info("Automatic sleep: due.");
+      } else {
+        log.info("Automatic sleep: not due ({}).", status.notDueReason());
+      }
       SleepRunResponse last = status.lastRun();
       if (last != null) {
         log.info("Last sleep: {} ({}, {} memories).", last.startedAt(), last.state(), last.memoriesSlept());
