@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { qk } from '../../api/queries';
@@ -23,6 +24,16 @@ export function SleepControl({ profile }: { profile: string }) {
     refetchInterval: query => (query.state.data?.some(isRunningSleep) ? 5_000 : false)
   });
   const running = tasks.data?.some(isRunningSleep) ?? false;
+  // A finished sleep stamped memories: refresh the count, the moons and any open memory.
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running) {
+      client.invalidateQueries({ queryKey: qk.sleep(profile) });
+      client.invalidateQueries({ queryKey: ['profile', profile, 'memories'] });
+      client.invalidateQueries({ queryKey: ['profile', profile, 'memory'] });
+    }
+    wasRunning.current = running;
+  }, [running, profile, client]);
   const start = useMutation({
     mutationFn: () => startSleep(profile),
     onSuccess: result => {

@@ -28,6 +28,7 @@ function renderMemories(url: string) {
     { path: '/p/:profile/tasks', element: <Location /> }
   ], { initialEntries: [url] });
   render(<QueryClientProvider client={client}><ToastProvider><RouterProvider router={router} /></ToastProvider></QueryClientProvider>);
+  return client;
 }
 
 describe('MemoriesPage', () => {
@@ -145,6 +146,36 @@ describe('MemoriesPage', () => {
       const button = await screen.findByRole('button', { name: 'Sleep now' });
       await waitFor(() => expect(button).toBeDisabled());
       expect(screen.getByLabelText('A sleep is already running.')).toBeInTheDocument();
+    });
+
+    it('refreshes the count, the moons and the open memory when the running sleep finishes', async () => {
+      let finished = false;
+      const sleptAt = new Date(2026, 10, 30, 3, 12).toISOString();
+      const slept = () => (finished ? { sleptAt, sleepRunId: 'run-abcdef123' } : {});
+      mockApi({
+        '/v1/profiles/p/memories/search': () => ({
+          items: [{ kind: 'memory', memory: memory('m1', 'Anything', slept()) }], nextCursor: null, typeCounts: { fact: 1 }, total: 1
+        }),
+        '/v1/profiles/p/memories/m1': () => ({ ...memory('m1', 'Anything', slept()), validity: [], assertions: [] }),
+        '/v1/profiles/p/sessions': { sessions: [] },
+        '/v1/profiles/p/sleep': () => status(finished ? 3 : 12),
+        '/v1/tasks': () => ({ tasks: [finished ? { ...running, status: 'SUCCEEDED' } : running] })
+      });
+      const client = renderMemories('/p/p/memories/m1');
+      expect(await screen.findByText('12 not slept yet')).toBeInTheDocument();
+      const detail = await screen.findByRole('complementary', { name: 'Memory detail' });
+      expect(await within(detail).findByText('Not slept yet')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Sleep now' })).toBeDisabled());
+
+      finished = true;
+      // Stands in for the 5 s poll of the running task.
+      await client.invalidateQueries({ queryKey: ['tasks'] });
+
+      expect(await screen.findByText('3 not slept yet')).toBeInTheDocument();
+      const list = screen.getByRole('region', { name: 'Memory list' });
+      expect(await within(list).findByLabelText('Slept 30 Nov 2026, 03:12')).toBeInTheDocument();
+      const label = await within(detail).findByText('Slept', { selector: 'dt' });
+      expect(label.nextElementSibling).toHaveTextContent('Slept 30 Nov 2026, 03:12 · run run-abcd');
     });
 
     it('is hidden when nothing is waiting and nothing is running', async () => {
