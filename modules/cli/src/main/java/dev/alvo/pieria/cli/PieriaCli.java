@@ -10,7 +10,6 @@ import dev.alvo.pieria.cli.command.daemon.DaemonStopCommand;
 import dev.alvo.pieria.cli.command.harness.HarnessCommand;
 import dev.alvo.pieria.cli.command.hook.HookCommand;
 import dev.alvo.pieria.cli.command.init.OnboardCommand;
-import dev.alvo.pieria.cli.command.init.ReminisceCommand;
 import dev.alvo.pieria.cli.command.profile.ProfileCommand;
 import dev.alvo.pieria.cli.command.sleep.SleepCommand;
 import dev.alvo.pieria.cli.command.task.TaskCommand;
@@ -34,7 +33,6 @@ import picocli.CommandLine.Command;
     ProfileCommand.class,
     ClusterCommand.class,
     OnboardCommand.class,
-    ReminisceCommand.class,
     SleepCommand.class,
     TaskCommand.class,
     DaemonStatusCommand.class,

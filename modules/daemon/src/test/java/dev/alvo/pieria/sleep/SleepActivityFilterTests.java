@@ -51,7 +51,7 @@ class SleepActivityFilterTests {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"sleep/async", "reminisce/async", "memories/search", "memories/abc/revisions", "config",
+  @ValueSource(strings = {"sleep/async", "memories/search", "memories/abc/revisions", "config",
     "clusters", "sources", "onboard/async", "code"})
   void otherPostsDoNotTouch(String rest) throws Exception {
     assertThat(touched("POST", "/v1/profiles/work/" + rest)).isFalse();

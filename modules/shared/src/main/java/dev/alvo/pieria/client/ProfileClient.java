@@ -185,10 +185,6 @@ public final class ProfileClient {
     return transport.post(profile(name)+suffix,body,Duration.ofSeconds(30));
   }
 
-  public String clusterPut(String name,String suffix,Object body) {
-    return transport.put(profile(name)+suffix,body,Duration.ofSeconds(30),false);
-  }
-
   public AuditListResponse audit(String name, AuditListRequest request) {
     String path = DaemonTransport.withQuery(profile(name) + "/audit",
       "q", request.search(), "operation", request.operation(), "client", request.client(),

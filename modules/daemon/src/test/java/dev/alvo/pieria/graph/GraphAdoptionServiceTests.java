@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,7 +50,7 @@ class GraphAdoptionServiceTests {
 
   @BeforeEach
   void setUp() throws Exception {
-    dbFile = Files.createTempFile("pieria-reminisce-test-", ".db");
+    dbFile = Files.createTempFile("pieria-adoption-test-", ".db");
     dataSource = DataSourceBuilder.create()
       .type(HikariDataSource.class)
       .driverClassName("org.sqlite.JDBC")
@@ -85,11 +86,16 @@ class GraphAdoptionServiceTests {
     return p;
   }
 
+  /** The session ids {@link #seed} gives its memories: {@code s0 .. s(n-1)}. */
+  private static List<String> sessions(int count) {
+    return IntStream.range(0, count).mapToObj(i -> "s" + i).toList();
+  }
+
   @Test
   void adoptsOrphansAndASecondRunIsANoop() {
     Profile p = seed("rem-adopt", "alpha beta one", "delta epsilon two", "eta theta three", "NOGRAPH trivial");
 
-    GraphAdoptionResult result = service.adoptOrphans("rem-adopt", IngestProgressListener.noop());
+    GraphAdoptionResult result = service.adoptSessionOrphans("rem-adopt", sessions(4), IngestProgressListener.noop());
 
     assertEquals(4, result.memoriesScanned());
     assertEquals(3, result.memoriesAdopted());   // the NOGRAPH one yields nothing
@@ -99,7 +105,7 @@ class GraphAdoptionServiceTests {
     assertEquals(0L, store.countGraphOrphans(p.id()), "every scanned memory is stamped");
 
     // Re-run: nothing left to adopt.
-    GraphAdoptionResult again = service.adoptOrphans("rem-adopt", IngestProgressListener.noop());
+    GraphAdoptionResult again = service.adoptSessionOrphans("rem-adopt", sessions(4), IngestProgressListener.noop());
     assertEquals(0, again.memoriesScanned());
     assertEquals(0, again.memoriesAdopted());
   }
@@ -116,9 +122,9 @@ class GraphAdoptionServiceTests {
       new GraphAdoptionService(store, model, props(2));
 
     List<Integer> ticks = new ArrayList<>();
-    GraphAdoptionResult result = parallel.adoptOrphans("rem-parallel",
+    GraphAdoptionResult result = parallel.adoptSessionOrphans("rem-parallel", sessions(25),
       (phase, done, _) -> {
-        assertEquals("reminisce", phase);
+        assertEquals("harvest-graph", phase);
         ticks.add(done);
       });
 
@@ -149,7 +155,7 @@ class GraphAdoptionServiceTests {
     };
 
     assertThrows(TaskCancelledException.class,
-      () -> oneAtATime.adoptOrphans("rem-cancel", cancelAfterFirst));
+      () -> oneAtATime.adoptSessionOrphans("rem-cancel", sessions(3), cancelAfterFirst));
 
     long remaining = store.countGraphOrphans(p.id());
     assertTrue(remaining < 3, "at least one memory was adopted and stamped before cancellation");
@@ -162,14 +168,14 @@ class GraphAdoptionServiceTests {
     model.setUnavailable(true);
 
     assertThrows(ModelUnavailableException.class,
-      () -> service.adoptOrphans("rem-down", IngestProgressListener.noop()));
+      () -> service.adoptSessionOrphans("rem-down", sessions(2), IngestProgressListener.noop()));
 
     // Nothing was stamped: every seeded memory is still an orphan, retryable once the model returns.
     assertEquals(2L, store.countGraphOrphans(p.id()));
   }
 
   @Test
-  void automaticEnrichmentOnlyAdoptsOnboardingSessionsWhileManualSweepStillAdoptsAll() {
+  void onboardingEnrichmentLeavesOtherSessionsForTheirOwnAdoption() {
     Profile p = store.getOrCreateProfile("rem-scoped");
     store.store(p.id(), Memory.of(MemoryType.FACT, "onboard alpha beta",
       ContentIngestor.SESSION_ID, null, null));
@@ -181,7 +187,7 @@ class GraphAdoptionServiceTests {
 
     assertEquals(1, automatic.memoriesScanned());
     assertEquals(1L, store.countGraphOrphans(p.id()), "manual-session orphan must remain");
-    GraphAdoptionResult manual = service.adoptOrphans("rem-scoped", IngestProgressListener.noop());
+    GraphAdoptionResult manual = service.adoptSessionOrphans("rem-scoped", List.of("human-session"), IngestProgressListener.noop());
     assertEquals(1, manual.memoriesScanned());
     assertEquals(0L, store.countGraphOrphans(p.id()));
   }

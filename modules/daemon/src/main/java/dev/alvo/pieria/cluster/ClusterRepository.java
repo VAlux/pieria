@@ -31,7 +31,6 @@ public interface ClusterRepository {
   record Regeneration(String itemId, String clusterId, int expectedRevision, int attempts) {}
   record Work(String id,String subjectKind,String subjectId,String stage,String status,
               int attempts,String output) {}
-  record Schedule(boolean enabled,String localTime,String timezone,String lastLocalDate) {}
   record Topic(String key,String title,String scope,List<Member> members) {
     public Topic(String key,List<Member> members) {this(key,key,"topic-key:"+key,members);}
   }
@@ -80,9 +79,6 @@ public interface ClusterRepository {
   void finishRegeneration(String itemId, String status, String detail);
   Optional<Cluster> byScope(String profileId, String scope);
   boolean excluded(String profileId, String clusterId, Member member);
-  Schedule schedule(String profileId);
-  Schedule setSchedule(String profileId, boolean enabled, String localTime, String timezone);
-  List<Run> activateDueSchedules(java.time.Instant now);
   List<Run> activateDueBoundaries(java.time.Instant now);
   Map<String,Object> exportProfile(String profileId);
   void deleteProfile(String profileId);

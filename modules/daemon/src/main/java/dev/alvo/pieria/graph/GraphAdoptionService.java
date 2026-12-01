@@ -2,7 +2,6 @@ package dev.alvo.pieria.graph;
 
 import dev.alvo.pieria.code.CodeIndexingService;
 import dev.alvo.pieria.config.SleepProperties;
-import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.graph.GraphFragment;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
@@ -133,16 +132,6 @@ public class GraphAdoptionService {
   }
 
   /**
-   * Adopt every graph orphan in the profile. Progress is reported under the {@code "reminisce"} phase;
-   * each sub-batch is a cooperative cancellation checkpoint (the listener throws when cancellation is
-   * requested). Because each processed memory is stamped, a cancelled or failed run resumes where it
-   * left off on the next invocation.
-   */
-  public GraphAdoptionResult adoptOrphans(String profileName, IngestProgressListener progress) {
-    return adoptOrphans(profileName, null, "reminisce", progress);
-  }
-
-  /**
    * Adopt only memories produced by automatic onboarding sessions.
    */
   public GraphAdoptionResult adoptOnboardingOrphans(String profileName, IngestProgressListener progress) {
@@ -164,24 +153,12 @@ public class GraphAdoptionService {
     return store.countGraphOrphans(profileId, ONBOARDING_SESSIONS);
   }
 
-  /**
-   * Cheap dry-run for the {@code /reminisce/orphans} endpoint: how many orphans a run would adopt,
-   * via a plain store count (no model call). A {@code 404} when there is no such profile.
-   */
-  public long orphanCount(String profileName) {
-    var profile = store.findProfile(profileName)
-      .orElseThrow(() -> NotFoundException.profile(profileName));
-    return store.countGraphOrphans(profile.id());
-  }
-
   private GraphAdoptionResult adoptOrphans(String profileName, List<String> sessions, String phase,
                                           IngestProgressListener progress) {
     requireProviderReachable("model provider unreachable; skipping orphan adoption");
 
     String profileId = store.getOrCreateProfile(profileName).id();
-    long total = sessions == null
-      ? store.countGraphOrphans(profileId)
-      : store.countGraphOrphans(profileId, sessions);
+    long total = store.countGraphOrphans(profileId, sessions);
     progress.onPhase(phase, 0, (int) Math.min(total, Integer.MAX_VALUE));
     if (total == 0) {
       return GraphAdoptionResult.EMPTY;
@@ -196,9 +173,7 @@ public class GraphAdoptionService {
     Semaphore gate = new Semaphore(parallelism);
     try (ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor()) {
       List<Memory> page;
-      while (!(page = sessions == null
-        ? store.findGraphOrphans(profileId, properties.scanPageSize())
-        : store.findGraphOrphans(profileId, sessions, properties.scanPageSize())).isEmpty()) {
+      while (!(page = store.findGraphOrphans(profileId, sessions, properties.scanPageSize())).isEmpty()) {
         adoptPage(profileId, phase, partition(page), gate, exec, counts, totalTicks, progress);
       }
     }

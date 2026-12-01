@@ -978,51 +978,6 @@ public final class SqliteClusterStore implements ClusterRepository {
     return count>0;
   }
 
-  @Override public Schedule schedule(String profileId) {
-    return jdbc.sql("SELECT enabled,local_time,timezone,last_local_date FROM cluster_schedules WHERE profile_id=?")
-      .param(profileId).query((rs,_) -> new Schedule(rs.getInt(1)!=0,rs.getString(2),rs.getString(3),rs.getString(4)))
-      .optional().orElse(new Schedule(false,"02:00",java.time.ZoneId.systemDefault().getId(),null));
-  }
-
-  @Override public Schedule setSchedule(String profileId,boolean enabled,String localTime,String timezone) {
-    java.time.LocalTime parsed=java.time.LocalTime.parse(localTime==null?"02:00":localTime);
-    java.time.ZoneId zone=java.time.ZoneId.of(timezone==null?java.time.ZoneId.systemDefault().getId():timezone);
-    String time=parsed.toString();
-    jdbc.sql("""
-      INSERT INTO cluster_schedules(profile_id,enabled,local_time,timezone)
-      VALUES(?,?,?,?) ON CONFLICT(profile_id)
-      DO UPDATE SET enabled=excluded.enabled,local_time=excluded.local_time,timezone=excluded.timezone
-      """).params(profileId,enabled?1:0,time,zone.getId()).update();
-    return schedule(profileId);
-  }
-
-  @Override public List<Run> activateDueSchedules(Instant now) {
-    List<String> profiles=jdbc.sql("SELECT profile_id FROM cluster_schedules WHERE enabled=1")
-      .query(String.class).list();
-    List<Run> activated=new ArrayList<>();
-    for(String profileId:profiles) {
-      Schedule schedule=schedule(profileId);
-      var zone=java.time.ZoneId.of(schedule.timezone());
-      var local=now.atZone(zone);
-      var due=local.toLocalDate().atTime(java.time.LocalTime.parse(schedule.localTime())).atZone(zone);
-      long seconds=java.time.Duration.between(due,local).toSeconds();
-      if(seconds<0 || seconds>=120) continue; // Missed occurrences are never replayed.
-      String date=local.toLocalDate().toString();
-      int claimed=jdbc.sql("""
-        UPDATE cluster_schedules SET last_local_date=? WHERE profile_id=?
-        AND (last_local_date IS NULL OR last_local_date<>?)
-        """).params(date,profileId,date).update();
-      if(claimed==0) continue;
-      Run unfinished=jdbc.sql("""
-        SELECT id,profile_id,state,trigger_name,checkpoint,created_at,updated_at,snapshot_as_of,snapshot_known_as_of,snapshot_sequence,event_after,event_through FROM cluster_runs
-        WHERE profile_id=? AND state IN ('queued','running','pausing','paused','waiting') LIMIT 1
-        """).param(profileId).query((rs,_) -> mapRun(rs)).optional().orElse(null);
-      if(unfinished==null) activated.add(startRun(profileId,"schedule:"+date));
-      else if(unfinished.state().equals("waiting")) activated.add(transitionRun(profileId,unfinished.id(),"resume"));
-    }
-    return activated;
-  }
-
   @Override public List<Run> activateDueBoundaries(Instant now) {
     String cutoff=TemporalSnapshot.timestamp(now);
     List<String> affected=jdbc.sql("""
@@ -1099,7 +1054,6 @@ public final class SqliteClusterStore implements ClusterRepository {
         event.put("actor",r.getString(4));event.put("trigger",r.getString(5));event.put("action",r.getString(6));
         event.put("detail",r.getString(7));event.put("recordedAt",r.getString(8));return event;
       }).list());
-    archive.put("schedule",schedule(profileId));
     archive.put("discoveryCursor",jdbc.sql("SELECT last_event_id FROM cluster_discovery_state WHERE profile_id=?")
       .param(profileId).query(Long.class).optional().orElse(null));
     archive.put("discoveryChanges",jdbc.sql("""
@@ -1130,7 +1084,7 @@ public final class SqliteClusterStore implements ClusterRepository {
     jdbc.sql("DELETE FROM cluster_claims WHERE synthesis_id IN (SELECT s.id FROM cluster_syntheses s JOIN clusters c ON c.id=s.cluster_id WHERE c.profile_id=?)").param(profileId).update();
     jdbc.sql("DELETE FROM cluster_synthesis_children WHERE synthesis_id IN (SELECT s.id FROM cluster_syntheses s JOIN clusters c ON c.id=s.cluster_id WHERE c.profile_id=?)").param(profileId).update();
     jdbc.sql("DELETE FROM cluster_syntheses WHERE cluster_id IN (SELECT id FROM clusters WHERE profile_id=?)").param(profileId).update();
-    for(String table:List.of("cluster_audit_events","cluster_work_items","cluster_runs","cluster_dissolved_groups","cluster_overrides","cluster_schedules","cluster_dependencies","cluster_dirty","cluster_discovery_changes","cluster_discovery_state","cluster_temporal_boundaries"))
+    for(String table:List.of("cluster_audit_events","cluster_work_items","cluster_runs","cluster_dissolved_groups","cluster_overrides","cluster_dependencies","cluster_dirty","cluster_discovery_changes","cluster_discovery_state","cluster_temporal_boundaries"))
       jdbc.sql("DELETE FROM "+table+" WHERE "+(table.equals("cluster_work_items")?"run_id IN (SELECT id FROM cluster_runs WHERE profile_id=?)":"profile_id=?"))
         .param(profileId).update();
     jdbc.sql("DELETE FROM cluster_memberships WHERE cluster_id IN (SELECT id FROM clusters WHERE profile_id=?)").param(profileId).update();

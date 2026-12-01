@@ -17,7 +17,7 @@ import java.util.concurrent.Callable;
 
 /** Bounded cluster inspection and manual controls. All writes carry expected revisions. */
 @Command(name="cluster",mixinStandardHelpOptions=true,
-  description="Inspect and manage nested knowledge clusters. Actions: list, show, parents, members, descendants, originals, synthesis, revisions, create, attach, detach, rename, dissolve, restore, regenerate, export, runs, run, events, audit, start, pause, resume, cancel, schedule, set-schedule.")
+  description="Inspect and manage nested knowledge clusters. Actions: list, show, parents, members, descendants, originals, synthesis, revisions, create, attach, detach, rename, dissolve, restore, regenerate, export, runs, run, events, audit, start, pause, resume, cancel.")
 public final class ClusterCommand implements Callable<Integer> {
   @Parameters(index="0",description="Action") String action;
   @Parameters(index="1",arity="0..1",description="Cluster or run ID") String id;
@@ -30,9 +30,6 @@ public final class ClusterCommand implements Callable<Integer> {
   @Option(names="--source-revision") Integer sourceRevision;
   @Option(names="--query") String query;
   @Option(names="--limit",defaultValue="30") int limit;
-  @Option(names="--enabled") Boolean enabled;
-  @Option(names="--time",defaultValue="02:00") String localTime;
-  @Option(names="--timezone") String timezone;
 
   private String needId() {
     if(id==null || id.isBlank()) throw new IllegalArgumentException("cluster or run ID required");
@@ -90,9 +87,6 @@ public final class ClusterCommand implements Callable<Integer> {
         case "audit" -> client.clusterGet(name,"/clustering/runs/"+needId()+"/audit?limit="+limit);
         case "start" -> client.clusterPost(name,"/clustering/runs",Map.of());
         case "pause","resume","cancel" -> client.clusterPost(name,"/clustering/runs/"+needId()+"/"+action,Map.of());
-        case "schedule" -> client.clusterGet(name,"/clustering/schedule");
-        case "set-schedule" -> client.clusterPut(name,"/clustering/schedule",Map.of("enabled",enabled!=null && enabled,
-          "localTime",localTime,"timezone",timezone==null?java.time.ZoneId.systemDefault().getId():timezone));
         default -> throw new IllegalArgumentException("unknown cluster action: "+action);
       };
       System.out.println(result);

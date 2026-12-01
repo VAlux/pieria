@@ -86,6 +86,20 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   Competing keyed facts from different children are both returned, each labelled with its owner.
   A child's cluster is judged in the child. The parent's config and usage counters apply. Deleting a
   profile moves its children up to its parent. See `docs/phases/phase-17-hierarchical-profiles.md`.
+- **Sleep stamps what it looked at, and only once**: a `sleep` run covers memories that have never
+  slept, through graph, then contradictions, then clusters. Each memory gets `slept_at` = the run's
+  start instant (one run is one "night") and `sleep_run_id`, written per chunk after that chunk's
+  stages, so a cancelled or failed run leaves finished chunks stamped and the next run resumes where
+  it stopped. A chunk is never stamped if the provider was lost (`extractGraphAll` degrades silently
+  to empty fragments, and stamping that would mark the memory as slept with nothing done); the run
+  ends `model-unavailable`. A memory is stamped even when no stage had work for it, because "slept"
+  means a sleep looked at it. The contradiction stage checks a memory only against *older* ones, so
+  a newer statement can act on an older one and never the reverse. Sleep never removes or hides
+  memories: supersession keeps history. Automatic runs start only when a profile is due *and* the
+  daemon is idle, take the newest never-slept memories first, and yield to activity at a chunk
+  boundary; on-demand runs never yield. `graph_adopted_at` stays the graph stage's own idempotence
+  mark, which onboarding and harvest still set through `GraphAdoptionService`. See
+  `docs/phases/phase-18-sleep.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
@@ -103,6 +117,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | DELETE | `/memories/{id}` | Forget a memory |
 | PUT / PATCH / DELETE | `/` (the profile itself) | Create (optional parent), move under a parent, delete (children move up) |
 | GET | `/export` | Export all memories (NDJSON) |
+| POST / GET | `/sleep/async`, `/sleep`, `/sleep/runs` | Start an on-demand sleep, read its status, list run history |
 | various | `/sources`, `/v1/harvesters` | Harvest sources and installed harvesters; see `docs/phases/phase-16-knowledge-harvesters.md` |
 
 The web console uses further read/control endpoints (memory search and paging, sessions, topic keys,

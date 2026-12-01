@@ -33,7 +33,7 @@ measured against a committed LoCoMo baseline first (see [Measurement prerequisit
 | Recall | `analyzeQuery` (`RetrievalService.java:393`) | 1 per recall at `ANALYZED`+ | small |
 | Recall | `embedAll` (`RetrievalService.java:343`) | 1 per recall (query + HyDE) | embedding |
 | Recall | `synthesizeRecall` (`RetrievalService.java:384`) | 1 per recall at `SYNTHESIZED` | **large** |
-| Background | `extractGraphAll` (`ReminiscenceService.java:148`) | 1 per batch of 8 orphans | small |
+| Background | `extractGraphAll` (`GraphAdoptionService.java:219`) | 1 per batch of 8 orphans (sleep, onboarding, harvest) | small |
 | Background | `summarizeCode` (`CodeSummarizationService.java:208`) | per file/module/repo, opt-in | **large** |
 
 Ingest dominates, and inside ingest the amplification described in Tier 0 dominates everything else.
@@ -253,11 +253,11 @@ Route on query shape: keyword/identifier queries take the deterministic path, co
 paraphrased queries keep the model call.
 
 **10. Deterministic graph skeleton**
-Saves: a share of the `ReminiscenceService` background volume | Risk: medium | Status: proposed
+Saves: a share of the `GraphAdoptionService` background volume (sleep, onboarding and harvest graph passes) | Risk: medium | Status: proposed
 
 Topic keys are already normalized dotted subject keys (`user.editor`, `db.engine`) — their segments
 are free entity candidates requiring no model call. The code indexer already sets the precedent:
-code-derived memories are excluded from reminiscence because "their graph is projected
+code-derived memories are excluded from graph adoption because "their graph is projected
 deterministically from the parse."
 
 Project a skeleton graph from topic keys plus matches against the existing `entities` table, and

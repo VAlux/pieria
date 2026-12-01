@@ -30,6 +30,11 @@ class ConfigSchemaTests {
   private final ConfigSchemaService schema = new ConfigSchemaService();
 
   @Test
+  void noReminisceSurfaceRemains() {
+    assertThat(schema.all()).noneMatch(f -> f.key().contains("reminisc"));
+  }
+
+  @Test
   void profileScopedKeysMatchDaemonOverridesExactly() {
     Set<String> fromCode = new LinkedHashSet<>();
     for (RecordComponent section : DaemonOverrides.class.getRecordComponents()) {

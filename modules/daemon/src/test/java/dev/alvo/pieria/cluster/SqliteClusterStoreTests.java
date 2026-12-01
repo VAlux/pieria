@@ -496,15 +496,4 @@ class SqliteClusterStoreTests {
     assertEquals(0,jdbc.sql("SELECT COUNT(*) FROM cluster_runs").query(Integer.class).single());
     assertEquals(0,jdbc.sql("SELECT COUNT(*) FROM cluster_discovery_changes").query(Integer.class).single());
   }
-
-  @Test void scheduleDeduplicatesLocalDateAndDoesNotOverridePause() {
-    store.writeClusters(repo->repo.setSchedule(profile,true,"02:00","UTC"));
-    Instant first=Instant.parse("2026-10-17T02:00:30Z");
-    assertEquals(1,store.<List<ClusterRepository.Run>>writeClusters(repo->repo.activateDueSchedules(first)).size());
-    assertTrue(store.<List<ClusterRepository.Run>>writeClusters(repo->repo.activateDueSchedules(first)).isEmpty());
-    var run=store.readClusters(repo->repo.runs(profile,1).getFirst());
-    store.writeClusters(repo->repo.transitionRun(profile,run.id(),"pause"));
-    assertTrue(store.<List<ClusterRepository.Run>>writeClusters(repo->repo.activateDueSchedules(first.plusSeconds(86400))).isEmpty());
-    assertEquals("paused",store.readClusters(repo->repo.run(profile,run.id()).orElseThrow().state()));
-  }
 }

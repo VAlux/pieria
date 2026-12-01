@@ -38,7 +38,6 @@ public class ClusterWorker {
     Optional<Run> claimed;
     try {
       store.writeClusters(repo->repo.activateDueBoundaries(Instant.now()));
-      store.writeClusters(repo->repo.activateDueSchedules(Instant.now()));
       claimed=store.writeClusters(repo->repo.claimRun(workerId));
     }
     catch(RuntimeException e) {log.warn("cluster run claim failed",e);return;}

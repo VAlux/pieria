@@ -46,6 +46,8 @@ the durable memory that survives compaction and restarts:
   traversal) fused with weighted Reciprocal Rank Fusion.
 - **Knowledge graph** — ingestion extracts entities and relations alongside memories, so
   recall can traverse from a first-wave hit to what it's connected to.
+- **Sleep** — while the daemon is idle it goes back over new memories, adds missing graph links,
+  re-checks contradictions without ingest's time limit, and refreshes clusters.
 - **Code intelligence** — `pieria onboard --source-code` builds a tree-sitter symbol and
   call graph over Java, Kotlin, Scala, JavaScript/TypeScript, SCSS, Python, Go, Rust, Ruby, PHP,
   C#, C/C++, and Swift, making the codebase itself a
@@ -83,11 +85,12 @@ The daemon runs two pipelines over a pluggable storage backend:
 - **Read path (recall):** query analysis + embedding → parallel retrieval channels →
   weighted RRF fusion → deterministic temporal facts → synthesis.
 
-Long-running work (onboarding, code indexing, reminiscence, async ingest) is submitted as a
+Long-running work (onboarding, code indexing, sleep, async ingest) is submitted as a
 **daemon task** and polled — `pieria task list` shows what's in flight. Progress is reported only
 as an ordered `lanes` array. Each lane has a stable name, state (`QUEUED`, `RUNNING`, `WAITING`,
 `COMPLETED`, `FAILED`, or `CANCELLED`), phase, counters, and phase-start timestamp. Async ingest uses
-`ingest`, direct code indexing uses `code`, and graph/reminiscence work uses `graph`. Onboarding uses
+`ingest`, direct code indexing uses `code`, and graph enrichment uses `graph`. Sleep uses `graph`,
+`contradictions` and `clusters`, in that order. Onboarding uses
 only the applicable `content` and/or `code` lanes: mixed plans run both concurrently, code summaries
 wait for content, and graph enrichment is considered only after both lanes finish.
 
@@ -369,7 +372,7 @@ both apply. “Core ready” means raw messages are searchable, extracted memori
 stored, and non-task memories are queued for embedding. Embeddings drain asynchronously and may
 briefly show as a stats backlog. Graph extraction runs in a separate `onboard-graph` child task by
 default; the CLI prints its id and exits successfully without waiting. If the daemon restarts
-mid-enrichment, the orphan rows remain available to a later `pieria reminisce` run.
+mid-enrichment, the orphan rows stay available to the next `pieria sleep` run.
 
 Each source is isolated from the next: if markdown, text, PDF, web, or source-code onboarding fails,
 the daemon logs the full failure and continues with the remaining sources. The terminal task result
@@ -378,21 +381,47 @@ partial onboarding exits with status 1 so automation does not mistake it for com
 
 > Requires the daemon to be running and a model provider reachable.
 
-### Weave orphan memories into the graph
+### Sleep: consolidate new memories
 
-Memories written directly (via the `remember` tool, or `pieria profile remember`) skip the
-ingest pipeline's graph-extraction stage, so they land in the store with no entity-relation
-edges — invisible to the graph retrieval channel. `pieria reminisce` retroactively adopts
-them:
+Some work is too slow or too global to do while ingesting. Sleep is the daemon going back over
+everything that happened since it last slept, in three stages, and marking what it looked at:
+
+1. **Graph links.** Memories written directly (via the `remember` tool, or `pieria profile remember`)
+   skip the ingest pipeline's graph-extraction stage, so they land with no entity-relation edges —
+   invisible to the graph retrieval channel. Sleep extracts graph fragments for them, batched to
+   keep each `extractGraph` call inside the model's context window and run
+   `pieria.sleep.parallelism` batches at a time.
+2. **Contradictions.** Ingest gives the semantic-conflict check 3 seconds, so on a slow local model
+   many contradictions go undetected. Sleep re-runs the same check with no such deadline. A newer
+   statement may replace or correct an older one; the older revision stays in the memory's history.
+3. **Clusters.** Sleep starts a cluster run for the profile, so clusters refresh on sleep's rhythm.
+   The per-profile 02:00 cluster schedule is gone. Manual `pieria cluster start` still works.
+
+Every memory a sleep covered carries `sleptAt` (the run's start time) and `sleepRunId`, shown on
+memory listings, `/export` and as a small moon icon in the console. Memories that never slept carry
+neither. Sleep never deletes or hides a memory.
+
+**Automatic.** On by default. A profile sleeps when it is due and the daemon is idle: at least 20
+hours since its last sleep, at least 25 new memories, and no ingest, recall or remember request on
+any profile for 15 minutes. One automatic sleep runs at a time, over the newest 500 never-slept
+memories. If you start working while it runs, it stops at the next chunk boundary and carries on in
+the next idle window.
+
+**On demand.** Runs over every never-slept memory, never yields to activity, and does not wait for
+the due gate. Only one sleep runs per profile; a second request attaches to the running task.
 
 ```bash
-pieria reminisce             # extract graph fragments for every edgeless memory
-pieria reminisce --dry-run   # count the orphans a run would adopt; no model calls
+pieria sleep               # sleep every never-slept memory; polls the task
+pieria sleep --limit 200   # only the newest 200
+pieria sleep --dry-run     # show the never-slept count and whether auto is due; no model calls
 ```
 
-Adoption runs as a background daemon task and is model-heavy, batched to keep each
-`extractGraph` call inside the model's context window and run `pieria.reminiscence.parallelism`
-batches at a time. Run it after a bulk `remember` spree, or occasionally as maintenance.
+Defaults can be changed daemon-wide under `pieria.sleep.*` and per profile under `sleep.*`
+(`auto`, `budget`, `min-interval-hours`, `min-new-memories`, `clusters`), from the console Config
+page or `PUT /v1/profiles/{name}/config`. The tuning keys that used to live under
+`pieria.reminiscence.*` (`batch-size`, `batch-char-budget`, `scan-page-size`, `parallelism`) are now
+`pieria.sleep.graph-batch-size`, `graph-batch-char-budget`, `scan-page-size` and `parallelism`. The
+old keys are still honoured for one release, with a startup warning naming the new key.
 
 Memories derived by the source-code indexer never take this path. Their content is machine-generated
 ("Source file X (java) defines: class A, method b."), so their graph — the file node, its curated
@@ -520,7 +549,7 @@ storage queries.
 pieria status | start | stop | restart | logs      # daemon lifecycle
 pieria harness install | uninstall | list          # wire an agent harness
 pieria onboard [TARGET...]                         # seed a profile from docs / PDFs / URLs / code
-pieria reminisce                                   # adopt orphan memories into the graph
+pieria sleep                                        # consolidate never-slept memories
 pieria task [<id>] | task list | task kill <id>    # inspect and control daemon tasks
 pieria config show | config sync                   # inspect / push layered configuration
 pieria update                                      # self-update binaries and restart
@@ -581,8 +610,9 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | POST   | `/v1/profiles/{name}/code/async`      | Index as a background task, optional summarization. |
 | GET    | `/v1/profiles/{name}/code/status`     | Code-index counts.                          |
 | POST   | `/v1/profiles/{name}/onboard/async`   | Onboard an ordered source plan; graph enrichment becomes a child task. |
-| POST   | `/v1/profiles/{name}/reminisce/async` | Adopt orphan memories as a background task. |
-| GET    | `/v1/profiles/{name}/reminisce/orphans` | Count edgeless memories (no model call).  |
+| POST   | `/v1/profiles/{name}/sleep/async`     | Start an on-demand sleep (`?limit=N`); `409` with the running task id if one is running. |
+| GET    | `/v1/profiles/{name}/sleep`           | Never-slept count, effective settings, last run, whether auto is due (no model call). |
+| GET    | `/v1/profiles/{name}/sleep/runs`      | Sleep run history, newest first.            |
 | GET/DELETE | `/v1/tasks`, `/v1/tasks/{id}`     | List, inspect, and cancel daemon tasks.     |
 | GET    | `/pieria-health`, `/pieria-status`    | Liveness and daemon status.                 |
 
@@ -735,7 +765,7 @@ latency — the fastest way to watch a slow onboarding ingest make progress.
 
 `pieria.model.max-concurrent-structured-calls` (default `8`) is a fair daemon-wide admission
 limit for extraction-tier HTTP attempts (`extract`, `verify`, `classify`, graph extraction, and
-query analysis). Per-ingest `max-extraction-concurrency` and `pieria.reminiscence.parallelism`
+query analysis). Per-ingest `max-extraction-concurrency` and `pieria.sleep.parallelism`
 control local fan-out; the global limit caps aggregate work across simultaneous tasks, so raising a
 local knob past it has no effect. Hosted providers are round-trip bound and take `16`-`32`
 comfortably; a single-GPU local Ollama gains little past a handful, so lower it back to `4` there.
@@ -748,7 +778,7 @@ Embedding and synthesis use separate tiers and are not included.
 
 Each channel carries a weight; setting a weight to `0` disables that channel entirely. The
 graph and code channels are the usual ones to turn off if you haven't run
-`onboard --source-code` or `reminisce`.
+`onboard --source-code` or let a `sleep` run.
 
 ```toml
 # .pieria/config.toml

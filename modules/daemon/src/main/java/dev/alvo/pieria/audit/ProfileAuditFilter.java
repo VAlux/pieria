@@ -127,8 +127,6 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
       case "code" -> "code.index";
       case "code/async" -> "code.index.async";
       case "code/status" -> "code.status";
-      case "reminisce/async" -> "reminisce.async";
-      case "reminisce/orphans" -> "reminisce.orphans";
       case "sleep/async" -> "sleep.async";
       case "sleep" -> "sleep.status";
       case "sleep/runs" -> "sleep.runs";

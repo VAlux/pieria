@@ -44,7 +44,7 @@ class HarvestSchedulerTests {
   private HikariDataSource dataSource;
   private SqliteHarvestStore store;
   private HarvestRunService runs;
-  private GraphAdoptionService reminiscence;
+  private GraphAdoptionService graphAdoption;
   private TaskRegistry tasks;
   private String profileId;
 
@@ -61,7 +61,7 @@ class HarvestSchedulerTests {
     store = new SqliteHarvestStore(jdbc);
     profileId = new SqliteMemoryStore(jdbc).getOrCreateProfile("p").id();
     runs = mock(HarvestRunService.class);
-    reminiscence = mock(GraphAdoptionService.class);
+    graphAdoption = mock(GraphAdoptionService.class);
     tasks = new TaskRegistry();
   }
 
@@ -76,7 +76,7 @@ class HarvestSchedulerTests {
 
   private HarvestScheduler scheduler(boolean enabled, int maxRuns) {
     return new HarvestScheduler(store, runs, tasks,
-      new HarvestProperties(enabled, 30_000, maxRuns, 1, Duration.ofHours(6), 0.2, 2, Duration.ofHours(24), "", ""), reminiscence);
+      new HarvestProperties(enabled, 30_000, maxRuns, 1, Duration.ofHours(6), 0.2, 2, Duration.ofHours(24), "", ""), graphAdoption);
   }
 
   private void source(String id, int failures, String cursor) {
@@ -424,7 +424,7 @@ class HarvestSchedulerTests {
 
     scheduler(true, 1).tick();
 
-    verify(reminiscence, timeout(5_000)).adoptSessionOrphans(eq("p"), eq(List.of("session-1")), any(IngestProgressListener.class));
+    verify(graphAdoption, timeout(5_000)).adoptSessionOrphans(eq("p"), eq(List.of("session-1")), any(IngestProgressListener.class));
   }
 
   @Test
@@ -436,7 +436,7 @@ class HarvestSchedulerTests {
 
     awaitRescheduled("s");
     Thread.sleep(200);
-    verify(reminiscence, never()).adoptSessionOrphans(any(), anyList(), any(IngestProgressListener.class));
+    verify(graphAdoption, never()).adoptSessionOrphans(any(), anyList(), any(IngestProgressListener.class));
   }
 
   @Test
@@ -446,6 +446,6 @@ class HarvestSchedulerTests {
 
     scheduler(true, 1).tick();
 
-    verify(reminiscence, timeout(5_000)).adoptSessionOrphans(eq("p"), eq(List.of("session-1")), any(IngestProgressListener.class));
+    verify(graphAdoption, timeout(5_000)).adoptSessionOrphans(eq("p"), eq(List.of("session-1")), any(IngestProgressListener.class));
   }
 }

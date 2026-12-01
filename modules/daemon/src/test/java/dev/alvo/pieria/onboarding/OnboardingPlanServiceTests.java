@@ -64,8 +64,8 @@ class OnboardingPlanServiceTests {
     };
 
     TaskRegistry graphTasks = mock(TaskRegistry.class);
-    GraphAdoptionService reminiscence = mock(GraphAdoptionService.class);
-    OnboardingPlanService service = service(List.of(content, code), reminiscence, graphTasks);
+    GraphAdoptionService graphAdoption = mock(GraphAdoptionService.class);
+    OnboardingPlanService service = service(List.of(content, code), graphAdoption, graphTasks);
     TaskRegistry host = new TaskRegistry();
     AtomicReference<OnboardPlanResult> result = new AtomicReference<>();
     UUID id = submit(host, service, new OnboardPlanRequest(List.of(
@@ -159,9 +159,9 @@ class OnboardingPlanServiceTests {
       SourceSpec.Markdown.class, bothStarted, contentInterrupted);
     OnboardingSource<SourceSpec.SourceCode> code = blockingSource(
       SourceSpec.SourceCode.class, bothStarted, codeInterrupted);
-    GraphAdoptionService reminiscence = mock(GraphAdoptionService.class);
+    GraphAdoptionService graphAdoption = mock(GraphAdoptionService.class);
     TaskRegistry graphTasks = mock(TaskRegistry.class);
-    OnboardingPlanService service = service(List.of(content, code), reminiscence, graphTasks);
+    OnboardingPlanService service = service(List.of(content, code), graphAdoption, graphTasks);
     TaskRegistry host = new TaskRegistry();
     UUID id = submit(host, service, new OnboardPlanRequest(List.of(
       new SourceSpec.Markdown("m", false, null, null), sourceCode("c")), true), new AtomicReference<>());
@@ -175,7 +175,7 @@ class OnboardingPlanServiceTests {
       .containsOnly(TaskLaneState.CANCELLED);
     awaitInterrupted(contentInterrupted, "content");
     awaitInterrupted(codeInterrupted, "code");
-    verify(reminiscence, never()).countOnboardingOrphans(any());
+    verify(graphAdoption, never()).countOnboardingOrphans(any());
     verify(graphTasks, never()).submit(any(), any(), any());
   }
 
@@ -192,16 +192,16 @@ class OnboardingPlanServiceTests {
         throw new OutOfMemoryError("fatal");
       }
     };
-    GraphAdoptionService reminiscence = mock(GraphAdoptionService.class);
+    GraphAdoptionService graphAdoption = mock(GraphAdoptionService.class);
     TaskRegistry graphTasks = mock(TaskRegistry.class);
-    OnboardingPlanService service = service(List.of(content, fatal), reminiscence, graphTasks);
+    OnboardingPlanService service = service(List.of(content, fatal), graphAdoption, graphTasks);
     TaskRegistry host = new TaskRegistry();
     UUID id = submit(host, service, new OnboardPlanRequest(List.of(
       new SourceSpec.Markdown("m", false, null, null), sourceCode("c")), true), new AtomicReference<>());
 
     assertThat(awaitTerminal(host, id).status()).isEqualTo(TaskStatus.FAILED);
     awaitInterrupted(contentInterrupted, "content");
-    verify(reminiscence, never()).countOnboardingOrphans(any());
+    verify(graphAdoption, never()).countOnboardingOrphans(any());
 
     AtomicBoolean summaryFinished = new AtomicBoolean();
     OnboardingSource<SourceSpec.SourceCode> successful = new OnboardingSource<>() {
@@ -228,8 +228,8 @@ class OnboardingPlanServiceTests {
   }
 
   private static OnboardingPlanService service(List<OnboardingSource<?>> sources,
-                                                GraphAdoptionService reminiscence, TaskRegistry graphTasks) {
-    return new OnboardingPlanService(new OnboardingService(sources), reminiscence,
+                                                GraphAdoptionService graphAdoption, TaskRegistry graphTasks) {
+    return new OnboardingPlanService(new OnboardingService(sources), graphAdoption,
       graphTasks, new ObjectMapper());
   }
 

@@ -784,7 +784,7 @@ public interface MemoryStore {
   /**
    * Active, non-{@code TASK} memories that carry no graph edges and have not yet been through orphan
    * adoption ({@code graph_adopted_at IS NULL}), oldest first, capped at {@code limit}. These are the
-   * "orphans" the reminiscence task retroactively weaves into the graph (typically {@code remember}-
+   * "orphans" that graph adoption (onboarding, harvest and sleep) retroactively weaves into the graph (typically {@code remember}-
    * authored memories, which are stored with an empty fragment). See
    * {@link dev.alvo.pieria.graph.GraphAdoptionService}.
    */
