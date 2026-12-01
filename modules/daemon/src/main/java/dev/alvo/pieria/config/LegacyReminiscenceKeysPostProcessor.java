@@ -8,6 +8,7 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.PropertySource;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -18,7 +19,8 @@ import java.util.Map;
  * <p>For each legacy key that is set, the new key is contributed <em>unless</em> a property source
  * other than the packaged {@code application.properties} already defines it, so an explicit new key
  * always wins. The contributed source goes first, which lets a legacy value beat the packaged
- * default of the new key. Each legacy key logs one WARN.
+ * default of the new key. Each legacy key logs one WARN, in a fixed order, naming the key to rename it
+ * to in {@code pieria.properties}.
  */
 public class LegacyReminiscenceKeysPostProcessor implements EnvironmentPostProcessor {
 
@@ -27,12 +29,17 @@ public class LegacyReminiscenceKeysPostProcessor implements EnvironmentPostProce
   private static final String LEGACY_PREFIX = "pieria.reminiscence.";
   private static final String NEW_PREFIX = "pieria.sleep.";
 
-  /** Legacy suffix to new suffix. */
-  private static final Map<String, String> KEYS = Map.of(
-    "batch-size", "graph-batch-size",
-    "batch-char-budget", "graph-batch-char-budget",
-    "scan-page-size", "scan-page-size",
-    "parallelism", "parallelism");
+  /** Legacy suffix to new suffix, in the order the warnings are logged. */
+  private static final Map<String, String> KEYS = keys();
+
+  private static Map<String, String> keys() {
+    Map<String, String> keys = new LinkedHashMap<>();
+    keys.put("batch-size", "graph-batch-size");
+    keys.put("batch-char-budget", "graph-batch-char-budget");
+    keys.put("scan-page-size", "scan-page-size");
+    keys.put("parallelism", "parallelism");
+    return Collections.unmodifiableMap(keys);
+  }
 
   @Override
   public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
@@ -44,7 +51,7 @@ public class LegacyReminiscenceKeysPostProcessor implements EnvironmentPostProce
       if (legacyValue == null) {
         continue;
       }
-      log.warn("{} is deprecated; use {}", legacyKey, newKey);
+      log.warn("{} is deprecated; rename it to {} in pieria.properties", legacyKey, newKey);
       if (!definedOutsidePackagedDefaults(environment, newKey)) {
         contributed.put(newKey, legacyValue);
       }
