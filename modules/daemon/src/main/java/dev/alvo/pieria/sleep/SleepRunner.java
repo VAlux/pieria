@@ -91,8 +91,8 @@ public class SleepRunner {
       checked += found.checked();
       replaced += found.replaced();
       corrected += found.corrected();
-      store.stampSlept(profileId, ids(chunk), sleptAt, runId);
-      slept += chunk.size();
+      // A memory forgotten while its chunk ran is not stamped, so count what was.
+      slept += store.stampSlept(profileId, ids(chunk), sleptAt, runId);
     }
 
     SleepResult.Clusters followed = SleepResult.Clusters.SKIPPED;

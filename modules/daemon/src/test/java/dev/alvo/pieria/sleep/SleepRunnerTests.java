@@ -157,6 +157,22 @@ class SleepRunnerTests {
   }
 
   @Test
+  void aMemoryForgottenMidRunIsNeitherStampedNorCounted() {
+    List<String> ids = seed(p, 5);
+    AtomicInteger forgotten = new AtomicInteger();
+    Lanes lanes = new Lanes((phase, done, total) -> {
+      if (forgotten.getAndIncrement() == 0) {
+        assertTrue(store.forgetMemory(p, ids.get(2)));
+      }
+    }, IngestProgressListener.noop(), IngestProgressListener.noop());
+
+    SleepResult r = runner().run(p, "run-1", MANUAL, T, null, () -> false, lanes);
+
+    assertEquals(4, r.memoriesSlept());
+    assertThat(store.sleepStamps(p, ids)).hasSize(4).doesNotContainKey(ids.get(2));
+  }
+
+  @Test
   void limitTakesTheNewestOnly() {
     List<String> ids = seed(p, 5);
 
