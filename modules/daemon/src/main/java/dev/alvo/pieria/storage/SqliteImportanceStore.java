@@ -156,8 +156,11 @@ final class SqliteImportanceStore {
 
   void saveAssessment(Assessment a) {
     Anchor anchor = a.anchor() == null ? Anchor.NONE : a.anchor();
+    // Written only for a memory that still exists: the worker drains an id, a concurrent forget can
+    // delete the memory's rows, and the late save must not leave an orphan assessment behind.
     jdbc.sql("INSERT INTO memory_assessments (" + ASSESSMENT_COLUMNS + ")"
-        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        + " SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+        + " WHERE EXISTS (SELECT 1 FROM memories WHERE id = ? AND forgotten = 0)"
         + " ON CONFLICT (memory_id) DO UPDATE SET profile_id = excluded.profile_id,"
         + " importance = excluded.importance, anchor_kind = excluded.anchor_kind,"
         + " anchor_status = excluded.anchor_status, anchor_phrase = excluded.anchor_phrase,"
@@ -166,7 +169,7 @@ final class SqliteImportanceStore {
         + " priorities_hash = excluded.priorities_hash, assessed_at = excluded.assessed_at")
       .params(a.memoryId(), a.profileId(), a.importance().wire(), anchor.kind().wire(), anchor.status().wire(),
         anchor.phrase(), anchor.value(), anchor.precision() == null ? null : anchor.precision().wire(),
-        a.reason(), a.classifier(), a.model(), a.prioritiesHash(), timestamp(a.assessedAt()))
+        a.reason(), a.classifier(), a.model(), a.prioritiesHash(), timestamp(a.assessedAt()), a.memoryId())
       .update();
     dropAssessmentQueueRow(a.memoryId());
   }

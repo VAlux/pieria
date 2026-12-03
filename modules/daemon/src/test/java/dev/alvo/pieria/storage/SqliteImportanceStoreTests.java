@@ -136,6 +136,25 @@ class SqliteImportanceStoreTests {
   }
 
   @Test
+  void saveAssessmentForAForgottenMemoryWritesNothing() {
+    String id = put(p, MemoryType.FACT, "Rent is due on the 5th", null);
+    assertThat(store.forgetMemory(p.id(), id)).isTrue();
+
+    store.saveAssessment(assessment(id, Importance.HIGH));
+
+    assertThat(count("memory_assessments")).isZero();
+    assertThat(store.assessments(List.of(id))).isEmpty();
+    assertThat(queued()).isEmpty();
+  }
+
+  @Test
+  void saveAssessmentForAnUnknownMemoryWritesNothing() {
+    store.saveAssessment(assessment("no-such-memory", Importance.HIGH));
+
+    assertThat(count("memory_assessments")).isZero();
+  }
+
+  @Test
   void failuresCountAttemptsAndKeepTheQueueOrder() {
     String first = put(p, MemoryType.FACT, "one", null);
     String second = put(p, MemoryType.FACT, "two", null);
