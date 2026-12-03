@@ -135,6 +135,21 @@ class EffectiveConfigResolverTests {
   }
 
   @Test
+  void storedImportanceOverridesOverlayOntoTheGlobalImportanceProperties() {
+    ConfigOnlyStore store = new ConfigOnlyStore();
+    store.configs.put("p1", "{\"importance\":{\"priorities\":\"Family first\",\"deadline-days\":5}}");
+    EffectiveConfigResolver resolver = new EffectiveConfigResolver(globalProps(), store);
+
+    ImportanceProperties importance = resolver.resolve("p1").importance();
+
+    assertThat(importance.priorities()).isEqualTo("Family first");
+    assertThat(importance.deadlineDays()).isEqualTo(5);
+    assertThat(importance.scheduledDays()).isEqualTo(ImportanceProperties.DEFAULT.scheduledDays());
+    assertThat(importance.batchSize()).isEqualTo(ImportanceProperties.DEFAULT.batchSize());
+    assertThat(resolver.resolve("other").importance()).isEqualTo(ImportanceProperties.DEFAULT);
+  }
+
+  @Test
   void storedOverridesOverlayOntoGlobalAndProcessGlobalFieldsSurvive() {
     ConfigOnlyStore store = new ConfigOnlyStore();
     store.configs.put("p1",

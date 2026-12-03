@@ -29,23 +29,30 @@ public class EffectiveConfigResolver {
   private final MemoryStore store;
   private final WikiProperties wiki;
   private final SleepProperties sleep;
+  private final ImportanceProperties importance;
   private final ConcurrentHashMap<String, ResolvedConfig> cache = new ConcurrentHashMap<>();
 
   @Autowired
   public EffectiveConfigResolver(PieriaProperties properties, MemoryStore store, WikiProperties wiki,
-                                 SleepProperties sleep) {
+                                 SleepProperties sleep, ImportanceProperties importance) {
     this.wiki = wiki;
     this.sleep = sleep;
+    this.importance = importance;
     this.properties = properties;
     this.store = store;
   }
 
+  public EffectiveConfigResolver(PieriaProperties properties, MemoryStore store, WikiProperties wiki,
+                                 SleepProperties sleep) {
+    this(properties,store,wiki,sleep,ImportanceProperties.DEFAULT);
+  }
+
   public EffectiveConfigResolver(PieriaProperties properties, MemoryStore store, WikiProperties wiki) {
-    this(properties,store,wiki,SleepProperties.DEFAULT);
+    this(properties,store,wiki,SleepProperties.DEFAULT,ImportanceProperties.DEFAULT);
   }
 
   public EffectiveConfigResolver(PieriaProperties properties, MemoryStore store) {
-    this(properties,store,WikiProperties.DEFAULT,SleepProperties.DEFAULT);
+    this(properties,store,WikiProperties.DEFAULT,SleepProperties.DEFAULT,ImportanceProperties.DEFAULT);
   }
 
   /**
@@ -65,7 +72,7 @@ public class EffectiveConfigResolver {
     return new ResolvedConfig(
       overlayIngestion(global.ingestion(), overrides.ingestion()),
       overlayRetrieval(global.retrieval(), overrides.retrieval()), global.wiki().overlay(overrides.wiki()),
-      global.sleep().overlay(overrides.sleep()));
+      global.sleep().overlay(overrides.sleep()), global.importance().overlay(overrides.importance()));
   }
 
   private static PieriaProperties.Ingestion overlayIngestion(PieriaProperties.Ingestion g,
@@ -144,7 +151,7 @@ public class EffectiveConfigResolver {
    * The global configuration with no per-profile overrides applied.
    */
   public ResolvedConfig global() {
-    return new ResolvedConfig(properties.ingestion(), properties.retrieval(), wiki, sleep);
+    return new ResolvedConfig(properties.ingestion(), properties.retrieval(), wiki, sleep, importance);
   }
 
   /**
@@ -155,7 +162,7 @@ public class EffectiveConfigResolver {
   }
 
   private ResolvedConfig load(String profileId) {
-    ResolvedConfig global = new ResolvedConfig(properties.ingestion(), properties.retrieval(), wiki, sleep);
+    ResolvedConfig global = new ResolvedConfig(properties.ingestion(), properties.retrieval(), wiki, sleep, importance);
     if (store == null) {
       return global;
     }

@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import dev.alvo.pieria.config.ImportanceProperties;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.SleepProperties;
 import dev.alvo.pieria.config.TraceProperties;
@@ -25,6 +26,7 @@ class ConfigSchemaTests {
 
   private static final String TRACE_PREFIX = "pieria.ingestion.trace.";
   private static final String SLEEP_PREFIX = "pieria.sleep.";
+  private static final String IMPORTANCE_PREFIX = "pieria.importance.";
   private static final String RETRIEVAL_PREFIX = "pieria.retrieval.";
 
   private final ConfigSchemaService schema = new ConfigSchemaService();
@@ -80,6 +82,42 @@ class ConfigSchemaTests {
       .collect(Collectors.toCollection(LinkedHashSet::new));
 
     assertThat(fromSchema).containsExactlyInAnyOrderElementsOf(fromCode);
+  }
+
+  @Test
+  void importanceKeysMatchImportancePropertiesExactly() {
+    Set<String> fromCode = kebabComponentNames(ImportanceProperties.class).stream()
+      .map(name -> IMPORTANCE_PREFIX + name)
+      .collect(Collectors.toCollection(LinkedHashSet::new));
+
+    Set<String> fromSchema = schema.forScope("global").stream()
+      .map(ConfigField::key)
+      .filter(key -> key.startsWith(IMPORTANCE_PREFIX))
+      .collect(Collectors.toCollection(LinkedHashSet::new));
+
+    assertThat(fromSchema).containsExactlyInAnyOrderElementsOf(fromCode);
+  }
+
+  // priorities is the one free-text key (a multi-line note), so it must be declared "text" rather
+  // than the "string" every other String component maps to; zone stays a single-line string.
+  @Test
+  void importanceKeyKindsMatch() {
+    Map<String, String> expected = new LinkedHashMap<>();
+    for (RecordComponent component : ImportanceProperties.class.getRecordComponents()) {
+      expected.put(IMPORTANCE_PREFIX + toKebab(component.getName()), kindFor(component.getType()));
+    }
+    expected.put(IMPORTANCE_PREFIX + "priorities", "text");
+
+    assertThat(expected.get(IMPORTANCE_PREFIX + "zone")).isEqualTo("string");
+    assertThat(expected.get(IMPORTANCE_PREFIX + "scheduler-enabled")).isEqualTo("bool");
+    assertThat(schema.forScope("global"))
+      .filteredOn(field -> field.key().startsWith(IMPORTANCE_PREFIX))
+      .hasSize(expected.size())
+      .allSatisfy(field ->
+        assertThat(field.kind()).as(field.key()).isEqualTo(expected.get(field.key())));
+    assertThat(schema.find("importance.priorities")).get().extracting(ConfigField::kind).isEqualTo("text");
+    assertThat(schema.find("importance.zone")).get().extracting(ConfigField::kind).isEqualTo("string");
+    assertThat(schema.find("importance.deadline-days")).get().extracting(ConfigField::kind).isEqualTo("int");
   }
 
   @Test
@@ -143,7 +181,7 @@ class ConfigSchemaTests {
     assertThat(schema.all()).allSatisfy(field -> {
       assertThat(field.scope()).isIn("profile", "global");
       assertThat(field.tier()).isIn("live", "restart", "locked");
-      assertThat(field.kind()).isIn("weight", "int", "double", "bool", "enum", "string", "secret");
+      assertThat(field.kind()).isIn("weight", "int", "double", "bool", "enum", "string", "text", "secret");
       assertThat(field.label()).isNotBlank();
       if ("enum".equals(field.kind())) {
         assertThat(field.options()).isNotEmpty();

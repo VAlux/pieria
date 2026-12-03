@@ -937,6 +937,47 @@
     "label": "Cluster after sleeping"
   },
   {
+    "key": "importance.priorities",
+    "scope": "profile",
+    "section": "importance",
+    "tier": "live",
+    "kind": "text",
+    "label": "Priorities",
+    "hint": "What matters to you in this space, in your own words. Pieria reads it when it judges importance."
+  },
+  {
+    "key": "importance.deadline-days",
+    "scope": "profile",
+    "section": "importance",
+    "tier": "live",
+    "kind": "int",
+    "label": "Days before a deadline it becomes urgent"
+  },
+  {
+    "key": "importance.scheduled-days",
+    "scope": "profile",
+    "section": "importance",
+    "tier": "live",
+    "kind": "int",
+    "label": "Days before a scheduled item it becomes urgent"
+  },
+  {
+    "key": "importance.overdue-days",
+    "scope": "profile",
+    "section": "importance",
+    "tier": "live",
+    "kind": "int",
+    "label": "Days an overdue item stays urgent"
+  },
+  {
+    "key": "importance.zone",
+    "scope": "profile",
+    "section": "importance",
+    "tier": "live",
+    "kind": "string",
+    "label": "Time zone (blank: system)"
+  },
+  {
     "key": "pieria.sleep.auto",
     "scope": "global",
     "section": "sleep",
@@ -1031,5 +1072,77 @@
     "tier": "restart",
     "kind": "int",
     "label": "Minutes to follow a cluster run"
+  },
+  {
+    "key": "pieria.importance.priorities",
+    "scope": "global",
+    "section": "importance",
+    "tier": "restart",
+    "kind": "text",
+    "label": "Priorities"
+  },
+  {
+    "key": "pieria.importance.deadline-days",
+    "scope": "global",
+    "section": "importance",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Days before a deadline it becomes urgent"
+  },
+  {
+    "key": "pieria.importance.scheduled-days",
+    "scope": "global",
+    "section": "importance",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Days before a scheduled item it becomes urgent"
+  },
+  {
+    "key": "pieria.importance.overdue-days",
+    "scope": "global",
+    "section": "importance",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Days an overdue item stays urgent"
+  },
+  {
+    "key": "pieria.importance.zone",
+    "scope": "global",
+    "section": "importance",
+    "tier": "restart",
+    "kind": "string",
+    "label": "Time zone (blank: system)"
+  },
+  {
+    "key": "pieria.importance.batch-size",
+    "scope": "global",
+    "section": "importance",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Memories judged per pass"
+  },
+  {
+    "key": "pieria.importance.max-attempts",
+    "scope": "global",
+    "section": "importance",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Attempts before a memory is given up on"
+  },
+  {
+    "key": "pieria.importance.poll-ms",
+    "scope": "global",
+    "section": "importance",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Importance worker poll (ms)"
+  },
+  {
+    "key": "pieria.importance.scheduler-enabled",
+    "scope": "global",
+    "section": "importance",
+    "tier": "restart",
+    "kind": "bool",
+    "label": "Importance worker enabled"
   }
 ]

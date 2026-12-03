@@ -71,6 +71,7 @@ public class DaemonNativeHints implements RuntimeHintsRegistrar {
       DaemonOverrides.Retrieval.class,
       DaemonOverrides.Wiki.class,
       DaemonOverrides.Sleep.class,
+      DaemonOverrides.Importance.class,
       dev.alvo.pieria.wiki.WikiData.Bundle.class,
       dev.alvo.pieria.wiki.WikiData.Evidence.class,
       dev.alvo.pieria.wiki.WikiData.Link.class,

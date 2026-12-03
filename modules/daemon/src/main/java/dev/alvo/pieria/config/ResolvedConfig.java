@@ -8,13 +8,19 @@ package dev.alvo.pieria.config;
  */
 public record ResolvedConfig(
   PieriaProperties.Ingestion ingestion,
-  PieriaProperties.Retrieval retrieval, WikiProperties wiki, SleepProperties sleep) {
+  PieriaProperties.Retrieval retrieval, WikiProperties wiki, SleepProperties sleep,
+  ImportanceProperties importance) {
   public ResolvedConfig(PieriaProperties.Ingestion ingestion, PieriaProperties.Retrieval retrieval) {
-    this(ingestion,retrieval,WikiProperties.DEFAULT,SleepProperties.DEFAULT);
+    this(ingestion,retrieval,WikiProperties.DEFAULT,SleepProperties.DEFAULT,ImportanceProperties.DEFAULT);
   }
 
   public ResolvedConfig(PieriaProperties.Ingestion ingestion, PieriaProperties.Retrieval retrieval,
                         WikiProperties wiki) {
-    this(ingestion,retrieval,wiki,SleepProperties.DEFAULT);
+    this(ingestion,retrieval,wiki,SleepProperties.DEFAULT,ImportanceProperties.DEFAULT);
+  }
+
+  public ResolvedConfig(PieriaProperties.Ingestion ingestion, PieriaProperties.Retrieval retrieval,
+                        WikiProperties wiki, SleepProperties sleep) {
+    this(ingestion,retrieval,wiki,sleep,ImportanceProperties.DEFAULT);
   }
 }

@@ -190,6 +190,44 @@ class ProfileConfigApiTests {
   }
 
   @Test
+  void importanceOverridesRoundTripThroughTheProfileConfigTable() {
+    controller.put("p", json("{\"importance\":{\"priorities\":\"Family first\",\"deadline-days\":5}}"));
+
+    JsonNode effective = controller.get("p");
+
+    assertThat(effective.at("/importance/priorities").asString()).isEqualTo("Family first");
+    assertThat(effective.at("/importance/deadline-days").asInt()).isEqualTo(5);
+    assertThat(effective.at("/importance/scheduled-days").asInt()).isEqualTo(2); // inherited
+    assertThat(store.getProfileConfig(store.findProfile("p").orElseThrow().id())).get().asString()
+      .contains("\"deadline-days\":5");
+  }
+
+  @Test
+  void anUnknownImportanceZoneIsRejectedAndNothingIsPersisted() {
+    assertThatThrownBy(() -> controller.put("p", json("{\"importance\":{\"zone\":\"Mars/Base\"}}")))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("zone");
+    assertThat(store.findProfile("p")).isEmpty();
+  }
+
+  @Test
+  void anOverlongImportanceNoteIsRejectedAndNothingIsPersisted() {
+    String body = "{\"importance\":{\"priorities\":\"" + "x".repeat(2001) + "\"}}";
+
+    assertThatThrownBy(() -> controller.put("p", json(body)))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("2000");
+    assertThat(store.findProfile("p")).isEmpty();
+  }
+
+  @Test
+  void aProcessGlobalImportanceKeyIsRejectedByTheWhitelist() {
+    assertThatThrownBy(() -> controller.put("p", json("{\"importance\":{\"batch-size\":99}}")))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("batch-size");
+  }
+
+  @Test
   void anUnknownSleepKeyIsRejectedByTheWhitelist() {
     assertThatThrownBy(() -> controller.put("p", json("{\"sleep\":{\"nope\":1}}")))
       .isInstanceOf(IllegalArgumentException.class)

@@ -37,6 +37,7 @@
 .numberInput { width: 96px; text-align: right; }
 .textInput { width: 220px; }
 .wideInput { width: 100%; }
+.textArea { width: 320px; max-width: 100%; resize: vertical; }
 .inheritedText { color: var(--text-muted); }
 .inheritedNote { color: var(--text-muted); font-size: 11.5px; }
 .overriddenNote { color: var(--accent); font-size: 11.5px; }

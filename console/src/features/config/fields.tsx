@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ConfigField } from '../../api/config';
-import { Segmented, Select, Switch, TextInput, cx } from '../../ui/controls';
+import { Segmented, Select, Switch, TextArea, TextInput, cx } from '../../ui/controls';
 import { parseField } from './model';
 import styles from './config.module.css';
 
@@ -39,6 +39,14 @@ export function FieldControl({ field, value, inherited, onChange, disabled, wide
       <Select value={str(value)} disabled={disabled} onChange={e => onChange(e.target.value)} className={cx(inherited && styles.inheritedText)}>
         {field.options.map(o => <option key={o} value={o}>{o}</option>)}
       </Select>
+    );
+  }
+  if (field.kind === 'text') {
+    // A free-text note: committed on every keystroke, since there is nothing to parse.
+    return (
+      <TextArea rows={4} maxLength={2000} aria-label={field.label} disabled={disabled} value={text}
+        className={cx(styles.textArea, inherited && styles.inheritedText)}
+        onChange={e => { setText(e.target.value); onChange(e.target.value); }} />
     );
   }
   const numeric = field.kind === 'int' || field.kind === 'double' || field.kind === 'weight';

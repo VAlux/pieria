@@ -154,6 +154,32 @@ class GlobalConfigServiceTests {
   }
 
   @Test
+  void multiLineTextValueRoundTrips() throws IOException {
+    service.apply(Map.of("pieria.importance.priorities", "Family\nHealth"), false);
+
+    // One physical line, so the file stays loadable and the rest of it is untouched.
+    assertThat(Files.readAllLines(propertiesFile))
+      .filteredOn(line -> line.startsWith("pieria.importance.priorities="))
+      .hasSize(1);
+    assertThat(entry("pieria.importance.priorities").fileValue()).isEqualTo("Family\nHealth");
+
+    // What the daemon's own properties loader makes of the line is the multi-line text again.
+    java.util.Properties loaded = new java.util.Properties();
+    try (var reader = Files.newBufferedReader(propertiesFile)) {
+      loaded.load(reader);
+    }
+    assertThat(loaded.getProperty("pieria.importance.priorities")).isEqualTo("Family\nHealth");
+  }
+
+  @Test
+  void aBackslashInATextValueSurvivesTheRoundTrip() {
+    service.apply(Map.of("pieria.importance.priorities", "C:\\work\\notes and a literal \\n"), false);
+
+    assertThat(entry("pieria.importance.priorities").fileValue())
+      .isEqualTo("C:\\work\\notes and a literal \\n");
+  }
+
+  @Test
   void nothingIsWrittenWhenAnyKeyInTheBatchIsInvalid() {
     Map<String, String> updates = new HashMap<>();
     updates.put("pieria.sleep.parallelism", "16");

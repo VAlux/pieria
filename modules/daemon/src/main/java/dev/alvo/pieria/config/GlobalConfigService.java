@@ -75,7 +75,7 @@ public class GlobalConfigService {
         }
       }
       default -> {
-        // string and secret accept any value, including the empty string.
+        // string, text and secret accept any value, including the empty string.
       }
     }
   }

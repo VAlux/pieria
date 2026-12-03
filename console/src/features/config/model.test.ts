@@ -27,6 +27,10 @@ describe('parseField', () => {
     expect(parseField({ kind: 'enum', label: 'Mode', options: ['A', 'B'] }, 'C').error).toMatch(/one of A, B/);
     expect(parseField({ kind: 'bool', label: 'On' }, 'true')).toEqual({ value: true });
   });
+
+  it('passes a text value through untouched, line breaks included', () => {
+    expect(parseField({ kind: 'text', label: 'Priorities' }, 'Family\nHealth ')).toEqual({ value: 'Family\nHealth ' });
+  });
 });
 
 describe('summarize', () => {

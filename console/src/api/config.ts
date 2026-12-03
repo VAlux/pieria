@@ -1,6 +1,6 @@
 import { profilePath, request } from './client';
 
-export type ConfigKind = 'weight' | 'int' | 'double' | 'bool' | 'enum' | 'string' | 'secret';
+export type ConfigKind = 'weight' | 'int' | 'double' | 'bool' | 'enum' | 'string' | 'text' | 'secret';
 export type ConfigTier = 'live' | 'restart' | 'locked';
 
 export interface ConfigField {

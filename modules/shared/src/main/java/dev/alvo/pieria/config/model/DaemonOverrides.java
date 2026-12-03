@@ -18,12 +18,28 @@ import dev.alvo.pieria.api.request.RecallMode;
  * Spring relaxed-binding names in {@code pieria.properties}.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki, Sleep sleep) {
-  public DaemonOverrides(Ingestion ingestion, Retrieval retrieval) { this(ingestion, retrieval, null, null); }
+public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki, Sleep sleep,
+                              Importance importance) {
+  public DaemonOverrides(Ingestion ingestion, Retrieval retrieval) {
+    this(ingestion, retrieval, null, null, null);
+  }
 
   public DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki) {
-    this(ingestion, retrieval, wiki, null);
+    this(ingestion, retrieval, wiki, null, null);
   }
+
+  public DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki, Sleep sleep) {
+    this(ingestion, retrieval, wiki, sleep, null);
+  }
+
+  /**
+   * The per-profile subset of importance and urgency tuning: the priorities note, the three day
+   * thresholds and the time zone. The worker settings of {@code pieria.importance.*} are
+   * process-global.
+   */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Importance(String priorities, Integer deadlineDays, Integer scheduledDays, Integer overdueDays,
+                           String zone) {}
 
   /** The per-profile subset of sleep tuning; the rest of {@code pieria.sleep.*} is process-global. */
   @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -109,7 +125,9 @@ public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wik
         wiki.semanticAdmit(),wiki.semanticRetain(),wiki.lexicalAdmit(),wiki.lexicalRetain(),wiki.subjectLexical(),
         wiki.splitSources(),wiki.splitTokens(),wiki.mergeOverlap(),wiki.mergeCosine(),wiki.mergeLexical()))
       && (sleep == null || allNull(sleep.auto(), sleep.budget(), sleep.minIntervalHours(),
-        sleep.minNewMemories(), sleep.clusters()));
+        sleep.minNewMemories(), sleep.clusters()))
+      && (importance == null || allNull(importance.priorities(), importance.deadlineDays(),
+        importance.scheduledDays(), importance.overdueDays(), importance.zone()));
   }
 
   private static boolean allNull(Object... values) {

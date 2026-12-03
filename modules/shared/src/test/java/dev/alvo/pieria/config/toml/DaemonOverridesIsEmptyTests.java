@@ -79,6 +79,17 @@ class DaemonOverridesIsEmptyTests {
     }
   }
 
+  @Test
+  void everyImportanceComponentAloneIsNotEmpty() throws ReflectiveOperationException {
+    for (RecordComponent component : DaemonOverrides.Importance.class.getRecordComponents()) {
+      DaemonOverrides.Importance importance = construct(DaemonOverrides.Importance.class, component.getName());
+      assertThat(new DaemonOverrides(null, null, null, null, importance).isEmpty())
+        .as("isEmpty() must be false when only Importance.%s is set — add it to the allNull(...) call",
+          component.getName())
+        .isFalse();
+    }
+  }
+
   private static Retrieval retrievalWithOnly(String componentName) {
     try {
       return construct(Retrieval.class, componentName);

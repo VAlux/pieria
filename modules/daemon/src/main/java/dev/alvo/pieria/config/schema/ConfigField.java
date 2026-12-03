@@ -16,7 +16,7 @@ import java.util.List;
  * @param scope   {@code profile} (per-profile override) or {@code global} (process-wide)
  * @param section UI grouping within a page
  * @param tier    what applying it costs: {@code live}, {@code restart}, or {@code locked}
- * @param kind    control kind: weight, int, double, bool, enum, string, secret
+ * @param kind    control kind: weight, int, double, bool, enum, string, text (a multi-line string), secret
  * @param options permitted values, required when {@code kind} is {@code enum}
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)

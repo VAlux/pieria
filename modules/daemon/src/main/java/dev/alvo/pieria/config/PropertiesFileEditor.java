@@ -1,6 +1,7 @@
 package dev.alvo.pieria.config;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -9,6 +10,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -75,7 +77,39 @@ public final class PropertiesFileEditor {
     int at = indices.get(indices.size() - 1);  // last occurrence
     String line = lines.get(at);
     int separator = separatorIndex(line, key);
-    return Optional.of(line.substring(separator + 1).trim());
+    return Optional.of(unescape(line.substring(separator + 1).trim()));
+  }
+
+  /**
+   * A value as it must sit on one physical line of a {@code .properties} file: a backslash or a
+   * line break would otherwise end or corrupt the assignment, and the daemon imports this file at
+   * startup. The properties loader undoes exactly these escapes.
+   */
+  private static String escape(String value) {
+    StringBuilder escaped = new StringBuilder(value.length() + 8);
+    for (char c : value.toCharArray()) {
+      switch (c) {
+        case '\\' -> escaped.append("\\\\");
+        case '\n' -> escaped.append("\\n");
+        case '\r' -> escaped.append("\\r");
+        default -> escaped.append(c);
+      }
+    }
+    return escaped.toString();
+  }
+
+  /** The value the daemon's properties loader reads from the raw text after the separator. */
+  private static String unescape(String raw) {
+    if (raw.indexOf('\\') < 0) {
+      return raw;
+    }
+    Properties parsed = new Properties();
+    try {
+      parsed.load(new StringReader("k=" + raw));
+    } catch (IOException e) {
+      throw new UncheckedIOException("Cannot read property value", e);
+    }
+    return parsed.getProperty("k", raw);
   }
 
   /**
@@ -87,7 +121,7 @@ public final class PropertiesFileEditor {
    */
   public void set(String key, String value) {
     List<Integer> indices = indicesOf(key);
-    String assignment = key + "=" + (value == null ? "" : value);
+    String assignment = key + "=" + (value == null ? "" : escape(value));
     if (!indices.isEmpty()) {
       // Remove later duplicates in reverse order to preserve indices.
       for (int i = indices.size() - 1; i > 0; i--) {
