@@ -180,11 +180,24 @@ final class SqliteTemporalStore {
 
   /** Values originate only from parsed instants and a database integer, never caller SQL text. */
   static String visible(String memoryAlias, TemporalSnapshot snapshot) {
+    return visibility(memoryAlias, snapshot, true);
+  }
+
+  /**
+   * {@link #visible} without the bound on when validity starts: a memory that is visible at the
+   * snapshot, or whose validity begins after it. Superseded and ended memories stay out.
+   */
+  static String visibleOrUpcoming(String memoryAlias, TemporalSnapshot snapshot) {
+    return visibility(memoryAlias, snapshot, false);
+  }
+
+  private static String visibility(String memoryAlias, TemporalSnapshot snapshot, boolean started) {
     String m = memoryAlias.isEmpty() ? "memories" : memoryAlias;
     String world = "'" + timestamp(snapshot.asOf()) + "'";
     String known = "'" + timestamp(snapshot.knownAsOf()) + "'";
     return m + ".forgotten = 0 AND EXISTS (SELECT 1 FROM assertion_revisions ar INDEXED BY idx_revision_memory CROSS JOIN validity_segments vs INDEXED BY idx_segment_revision ON ar.id = vs.revision_id "
-      + "WHERE ar.memory_id = " + m + ".id AND vs.profile_id = " + m + ".profile_id AND vs.valid_from <= " + world
+      + "WHERE ar.memory_id = " + m + ".id AND vs.profile_id = " + m + ".profile_id"
+      + (started ? " AND vs.valid_from <= " + world : "")
       + " AND (vs.valid_to IS NULL OR " + world + " < vs.valid_to) AND vs.recorded_from <= " + known
       + " AND vs.from_sequence <= " + snapshot.sequence()
       + " AND (vs.recorded_to IS NULL OR " + known + " < vs.recorded_to OR vs.to_sequence > " + snapshot.sequence() + "))";

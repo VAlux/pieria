@@ -155,7 +155,8 @@ final class SqliteSleepStore {
     return stages;
   }
 
-  private static List<List<String>> chunks(Collection<String> ids) {
+  /** Splits ids into batches that stay under SQLite's bound-parameter limit; duplicates are dropped. */
+  static List<List<String>> chunks(Collection<String> ids) {
     if (ids == null || ids.isEmpty()) {
       return List.of();
     }
@@ -167,7 +168,7 @@ final class SqliteSleepStore {
     return chunks;
   }
 
-  private static String placeholders(List<String> chunk) {
+  static String placeholders(List<String> chunk) {
     return String.join(",", Collections.nCopies(chunk.size(), "?"));
   }
 }

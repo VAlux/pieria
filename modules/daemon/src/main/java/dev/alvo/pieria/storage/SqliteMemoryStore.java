@@ -16,6 +16,11 @@ import dev.alvo.pieria.domain.graph.IncidentEdge;
 import dev.alvo.pieria.domain.graph.NeighborHop;
 import dev.alvo.pieria.domain.graph.RankedEntity;
 import dev.alvo.pieria.domain.graph.RelationTotal;
+import dev.alvo.pieria.domain.importance.Assessment;
+import dev.alvo.pieria.domain.importance.AssessmentCounts;
+import dev.alvo.pieria.domain.importance.AssessmentQueueEntry;
+import dev.alvo.pieria.domain.importance.Attention;
+import dev.alvo.pieria.domain.importance.NowRow;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.SourceFilter;
@@ -395,6 +400,9 @@ public class SqliteMemoryStore implements MemoryStore {
       if (corrected.type() != MemoryType.TASK)
         jdbc.sql("INSERT OR IGNORE INTO vectorization_outbox(memory_id, enqueued_at, attempts) VALUES (?, ?, 0)")
           .params(corrected.id(), tx.at().toString()).update();
+      var importance = new SqliteImportanceStore(jdbc);
+      importance.copyAttention(original.id(), corrected.id());
+      importance.enqueueUnassessed(corrected.id(), tx.at());
     }
     String revision = UUID.randomUUID().toString();
     temporal.insertRevision(revision, current.assertionId(), corrected.id(), from, to, current.statedAt(), tx, current.revisionId(), invalidated);
@@ -671,6 +679,7 @@ public class SqliteMemoryStore implements MemoryStore {
     new dev.alvo.pieria.cluster.SqliteClusterStore(jdbc,this).deleteProfile(profileId);
     new SqliteWikiStore(jdbc, this).deleteProfile(profileId);
     new SqliteSleepStore(jdbc).deleteProfile(profileId);
+    new SqliteImportanceStore(jdbc).deleteProfile(profileId);
     new dev.alvo.pieria.harvest.SqliteHarvestStore(jdbc).deleteProfile(profileId);
     // Drop the sqlite-vec index rows first (they are not synchronized by triggers) while the
     // owning memory rows still exist to resolve the sub-select. No-op when vector search is off.
@@ -1172,6 +1181,17 @@ public class SqliteMemoryStore implements MemoryStore {
     Memory stored = insert.stored();
     new SqliteTemporalStore(jdbc).append(profileId, stored, memory, memory.validFrom(), memory.validTo(), memory.sourceOccurrence(), supersededId);
 
+    // Every kept memory, tasks included, waits for an importance assessment unless it has one. The
+    // person's importance override and pin follow a subject to the memory that supersedes it.
+    if (!isForgotten(stored.id())) {
+      var importance = new SqliteImportanceStore(jdbc);
+      Instant now = Instant.now();
+      importance.enqueueUnassessed(stored.id(), now);
+      if (supersededId != null) {
+        importance.carryAttentionToSuccessor(supersededId, stored.id(), now);
+      }
+    }
+
     // Persist the extracted graph in the same transaction, tagging each edge with this memory's id
     // as provenance. The fragment is empty for the two-arg store path and for TASK memories.
     persistGraph(profileId, stored.id(), graph);
@@ -1588,6 +1608,7 @@ public class SqliteMemoryStore implements MemoryStore {
     if (affected > 0) {
       // A forgotten memory must drop out of vector results too.
       deleteEmbedding(memoryId);
+      new SqliteImportanceStore(jdbc).deleteForMemory(memoryId);
     }
 
     return affected > 0;
@@ -1952,6 +1973,83 @@ public class SqliteMemoryStore implements MemoryStore {
   @Transactional
   public int interruptRunningSleepRuns(Instant at) {
     return new SqliteSleepStore(jdbc).interruptRunningSleepRuns(at);
+  }
+
+  @Override
+  public List<AssessmentQueueEntry> drainAssessmentQueue(int limit) {
+    return new SqliteImportanceStore(jdbc).drainAssessmentQueue(limit);
+  }
+
+  @Override
+  @Transactional
+  public void saveAssessment(Assessment assessment) {
+    new SqliteImportanceStore(jdbc).saveAssessment(assessment);
+  }
+
+  @Override
+  @Transactional
+  public void recordAssessmentFailure(String memoryId) {
+    new SqliteImportanceStore(jdbc).recordAssessmentFailure(memoryId);
+  }
+
+  @Override
+  @Transactional
+  public void dropAssessmentQueueRow(String memoryId) {
+    new SqliteImportanceStore(jdbc).dropAssessmentQueueRow(memoryId);
+  }
+
+  @Override
+  @Transactional
+  public int backfillAssessmentQueue(Instant at) {
+    return new SqliteImportanceStore(jdbc).backfillAssessmentQueue(at);
+  }
+
+  @Override
+  @Transactional
+  public int requeueAssessments(Collection<String> profileIds, Instant at) {
+    return new SqliteImportanceStore(jdbc).requeueAssessments(profileIds, at);
+  }
+
+  @Override
+  @Transactional
+  public int unqueueAssessed(Collection<String> profileIds) {
+    return new SqliteImportanceStore(jdbc).unqueueAssessed(profileIds);
+  }
+
+  @Override
+  public AssessmentCounts assessmentCounts(Collection<String> profileIds) {
+    return new SqliteImportanceStore(jdbc).assessmentCounts(profileIds);
+  }
+
+  @Override
+  public Optional<Attention> findAttention(String memoryId) {
+    return new SqliteImportanceStore(jdbc).findAttention(memoryId);
+  }
+
+  @Override
+  @Transactional
+  public void saveAttention(Attention attention) {
+    new SqliteImportanceStore(jdbc).saveAttention(attention);
+  }
+
+  @Override
+  public Map<String, Assessment> assessments(Collection<String> memoryIds) {
+    return new SqliteImportanceStore(jdbc).assessments(memoryIds);
+  }
+
+  @Override
+  public Map<String, Attention> attentions(Collection<String> memoryIds) {
+    return new SqliteImportanceStore(jdbc).attentions(memoryIds);
+  }
+
+  @Override
+  public List<String> profileAncestors(String profileId) {
+    return new SqliteImportanceStore(jdbc).profileAncestors(profileId);
+  }
+
+  @Override
+  public List<NowRow> nowRows(String profileId, TemporalSnapshot snapshot) {
+    return new SqliteImportanceStore(jdbc).nowRows(profileId, snapshot);
   }
 
   @Override

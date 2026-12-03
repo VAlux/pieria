@@ -13,6 +13,11 @@ import dev.alvo.pieria.domain.graph.IncidentEdge;
 import dev.alvo.pieria.domain.graph.NeighborHop;
 import dev.alvo.pieria.domain.graph.RankedEntity;
 import dev.alvo.pieria.domain.graph.RelationTotal;
+import dev.alvo.pieria.domain.importance.Assessment;
+import dev.alvo.pieria.domain.importance.AssessmentCounts;
+import dev.alvo.pieria.domain.importance.AssessmentQueueEntry;
+import dev.alvo.pieria.domain.importance.Attention;
+import dev.alvo.pieria.domain.importance.NowRow;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.SourceFilter;
 import dev.alvo.pieria.domain.memory.MemorySearchPage;
@@ -907,6 +912,86 @@ public interface MemoryStore {
   /** Mark every run still {@code running} as {@code interrupted} (the daemon restarted); returns how many. */
   default int interruptRunningSleepRuns(Instant at) {
     throw new UnsupportedOperationException("interruptRunningSleepRuns(...) not implemented");
+  }
+
+  /** The memories waiting for an importance assessment, oldest first. Nothing is removed. */
+  default List<AssessmentQueueEntry> drainAssessmentQueue(int limit) {
+    throw new UnsupportedOperationException("drainAssessmentQueue(...) not implemented");
+  }
+
+  /** Save an assessment, replacing any earlier one, and take the memory off the queue. */
+  default void saveAssessment(Assessment assessment) {
+    throw new UnsupportedOperationException("saveAssessment(...) not implemented");
+  }
+
+  /** Count one more failed attempt to assess a queued memory. */
+  default void recordAssessmentFailure(String memoryId) {
+    throw new UnsupportedOperationException("recordAssessmentFailure(...) not implemented");
+  }
+
+  /** Take a memory off the assessment queue without assessing it. */
+  default void dropAssessmentQueueRow(String memoryId) {
+    throw new UnsupportedOperationException("dropAssessmentQueueRow(...) not implemented");
+  }
+
+  /**
+   * Queue every memory that is not forgotten and has neither an assessment nor a queue row, the ones
+   * visible now first; returns how many were queued.
+   */
+  default int backfillAssessmentQueue(Instant at) {
+    throw new UnsupportedOperationException("backfillAssessmentQueue(...) not implemented");
+  }
+
+  /** Queue every non-forgotten memory of {@code profileIds}, assessed or not; returns how many were added. */
+  default int requeueAssessments(Collection<String> profileIds, Instant at) {
+    throw new UnsupportedOperationException("requeueAssessments(...) not implemented");
+  }
+
+  /** Take memories of {@code profileIds} that already have an assessment off the queue; returns how many. */
+  default int unqueueAssessed(Collection<String> profileIds) {
+    throw new UnsupportedOperationException("unqueueAssessed(...) not implemented");
+  }
+
+  /** Assessment progress over {@code profileIds}. */
+  default AssessmentCounts assessmentCounts(Collection<String> profileIds) {
+    throw new UnsupportedOperationException("assessmentCounts(...) not implemented");
+  }
+
+  /** The person's corrections to a memory, if any. */
+  default Optional<Attention> findAttention(String memoryId) {
+    throw new UnsupportedOperationException("findAttention(...) not implemented");
+  }
+
+  /**
+   * Save the person's corrections to a memory. A row that overrides nothing, is not pinned and is not
+   * dismissed is deleted instead.
+   */
+  default void saveAttention(Attention attention) {
+    throw new UnsupportedOperationException("saveAttention(...) not implemented");
+  }
+
+  /** The assessments of those of {@code memoryIds} that have one. */
+  default Map<String, Assessment> assessments(Collection<String> memoryIds) {
+    throw new UnsupportedOperationException("assessments(...) not implemented");
+  }
+
+  /** The corrections of those of {@code memoryIds} that have any. */
+  default Map<String, Attention> attentions(Collection<String> memoryIds) {
+    throw new UnsupportedOperationException("attentions(...) not implemented");
+  }
+
+  /** The ancestors of a profile, parent first up to the root; the profile itself is not included. */
+  default List<String> profileAncestors(String profileId) {
+    throw new UnsupportedOperationException("profileAncestors(...) not implemented");
+  }
+
+  /**
+   * The non-cluster memories of {@code profileId} (and its sub-profiles when a profile scope is
+   * bound) that are visible at the snapshot or not yet started, with their assessments and
+   * corrections.
+   */
+  default List<NowRow> nowRows(String profileId, TemporalSnapshot snapshot) {
+    throw new UnsupportedOperationException("nowRows(...) not implemented");
   }
 
   /**
