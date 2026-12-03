@@ -17,4 +17,8 @@ class EffectiveDatesTests {
     assertNull(EffectiveDates.resolve("next month", null, true));
     assertEquals(Instant.parse("2026-02-09T00:00:00Z"), EffectiveDates.resolve("yesterday", anchor, false).from());
   }
+
+  @Test void writtenDatesStillDoNotSetValidity() {
+    assertNull(EffectiveDates.resolve("15 March 2026", Instant.parse("2026-03-01T00:00:00Z"), false));
+  }
 }

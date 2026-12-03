@@ -3,13 +3,12 @@ package dev.alvo.pieria.ingestion;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.Message;
 import dev.alvo.pieria.ingestion.model.Chunk;
+import dev.alvo.pieria.tools.DatePhrases;
 import dev.alvo.pieria.tools.Hash;
-import dev.alvo.pieria.tools.RelativeDates;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.*;
-import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 /** Ground effective phrases in a referenced source turn before resolving dates in Java. */
@@ -48,29 +47,18 @@ final class EffectiveDates {
 
   record Bounds(Instant from, Instant to) {}
   static Bounds resolve(String phrase, Instant anchor, boolean period) {
-    String text = phrase.trim();
-    if (text.toLowerCase(Locale.ROOT).matches(".*(sometime|some time|around|approximately|maybe).*")) return null;
-    try { return new Bounds(OffsetDateTime.parse(text).toInstant(), null); } catch (RuntimeException ignored) {}
-    try { return new Bounds(LocalDate.parse(text).atStartOfDay(ZoneOffset.UTC).toInstant(), null); } catch (RuntimeException ignored) {}
-    if (anchor != null) {
-      LocalDate date = anchor.atOffset(ZoneOffset.UTC).toLocalDate();
-      int days = switch (text.toLowerCase(Locale.ROOT)) { case "yesterday" -> -1; case "today" -> 0; case "tomorrow" -> 1; default -> Integer.MIN_VALUE; };
-      if (days != Integer.MIN_VALUE) return new Bounds(date.plusDays(days).atStartOfDay(ZoneOffset.UTC).toInstant(), null);
-      var relative = RelativeDates.PERIOD.matcher(text);
-      if (relative.matches()) text = RelativeDates.period(relative.group(1), relative.group(2), date);
-    }
-    // A month-only change date is uncertain. Only explicit applicability for a whole period yields bounds.
-    if (!period) return null;
-    try {
-      YearMonth month = YearMonth.parse(text, DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH));
-      return new Bounds(month.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant(), month.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant());
-    } catch (RuntimeException ignored) {}
-    if (text.startsWith("the week of ") || text.startsWith("the weekend of ")) {
-      try {
-        LocalDate start = LocalDate.parse(text.substring(text.lastIndexOf(' ') + 1));
-        return new Bounds(start.atStartOfDay(ZoneOffset.UTC).toInstant(), start.plusDays(text.startsWith("the week of ") ? 7 : 2).atStartOfDay(ZoneOffset.UTC).toInstant());
-      } catch (RuntimeException ignored) {}
-    }
-    return null;
+    DatePhrases.Resolved resolved = DatePhrases.resolveStrict(phrase, anchor == null ? null : anchor.atOffset(ZoneOffset.UTC).toLocalDate());
+    if (resolved == null) return null;
+    return switch (resolved.precision()) {
+      case DATETIME -> new Bounds(resolved.dateTime().toInstant(), null);
+      case DAY -> new Bounds(startOfDay(resolved.start()), null);
+      // A month-only change date is uncertain. Only explicit applicability for a whole period yields bounds.
+      case WEEK, WEEKEND, MONTH -> period ? new Bounds(startOfDay(resolved.start()), startOfDay(resolved.end().plusDays(1))) : null;
+      case YEAR -> null;
+    };
+  }
+
+  private static Instant startOfDay(LocalDate date) {
+    return date.atStartOfDay(ZoneOffset.UTC).toInstant();
   }
 }
