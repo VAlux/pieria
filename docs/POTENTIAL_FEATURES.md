@@ -1,3 +1,7 @@
+> **Direction since 2026-12-03:** Pieria is being repositioned as a personal knowledge center. The
+> [roadmap](roadmap/README.md) decides what's next; this list stays as the feature backlog and
+> research record it links to.
+
 # Tier 1 — Storage & retrieval quality (moves recall accuracy)
 
 1. Graph / relationship memory layer
