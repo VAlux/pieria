@@ -2,6 +2,8 @@ package dev.alvo.pieria.api;
 
 import dev.alvo.pieria.domain.ContentId;
 import dev.alvo.pieria.domain.graph.Edge;
+import dev.alvo.pieria.domain.importance.Assessment;
+import dev.alvo.pieria.domain.importance.Attention;
 import dev.alvo.pieria.domain.graph.Entity;
 import dev.alvo.pieria.domain.ExportRow;
 import dev.alvo.pieria.domain.graph.GraphCounts;
@@ -32,6 +34,7 @@ import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -115,6 +118,16 @@ class StubMemoryStore implements MemoryStore {
       memories.put(p.id(), new LinkedHashMap<>());
       return p;
     });
+  }
+
+  @Override
+  public Map<String, Assessment> assessments(Collection<String> memoryIds) {
+    return Map.of();
+  }
+
+  @Override
+  public Map<String, Attention> attentions(Collection<String> memoryIds) {
+    return Map.of();
   }
 
   @Override

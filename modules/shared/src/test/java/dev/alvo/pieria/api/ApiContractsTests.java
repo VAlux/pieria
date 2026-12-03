@@ -10,6 +10,7 @@ import dev.alvo.pieria.api.response.CodeIndexResponse;
 import dev.alvo.pieria.api.response.ErrorResponse;
 import dev.alvo.pieria.api.response.ExportLineResponse;
 import dev.alvo.pieria.api.response.MemoryResponse;
+import dev.alvo.pieria.api.response.NowResponse;
 import dev.alvo.pieria.api.response.SleepRunListResponse;
 import dev.alvo.pieria.api.response.SleepRunResponse;
 import dev.alvo.pieria.api.response.SleepStartResponse;
@@ -57,7 +58,13 @@ class ApiContractsTests {
       SleepStartResponse.class,
       SleepStatusResponse.class,
       SleepRunResponse.class,
-      SleepRunListResponse.class);
+      SleepRunListResponse.class,
+      // now
+      NowResponse.class,
+      NowResponse.Group.class,
+      NowResponse.Item.class,
+      NowResponse.AnchorView.class,
+      ExportLineResponse.ExportAttention.class);
   }
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
@@ -100,6 +107,26 @@ class ApiContractsTests {
     JsonNode stamped = MAPPER.valueToTree(line.withSleep("2026-11-30T03:12:00Z", "run-1")).get("memory");
     assertThat(stamped.get("sleptAt").asString()).isEqualTo("2026-11-30T03:12:00Z");
     assertThat(stamped.get("sleepRunId").asString()).isEqualTo("run-1");
+  }
+
+  @Test
+  void exportMemoryCarriesAttentionOnlyWhenJudgedAndKeepsItAcrossCopies() {
+    var anchor = new NowResponse.AnchorView("deadline", "resolved", "2026-12-10", "day", null, "person");
+    var attention = new ExportLineResponse.ExportAttention("high", "person", anchor, "rent", true,
+      "2026-12-01T10:00:00Z", "2026-12-01T09:00:00Z");
+    ExportLineResponse line = new ExportLineResponse("p",
+      new ExportLineResponse.ExportMemory("m1", "fact", "c", null, "s", false, null, "2026-01-01T00:00:00Z"));
+
+    assertThat(MAPPER.valueToTree(line).get("memory").has("attention")).isFalse();
+
+    JsonNode judged = MAPPER.valueToTree(line.withAttention(attention).withSleep("2026-11-30T03:12:00Z", "run-1"))
+      .get("memory");
+    assertThat(judged.get("attention").get("importance").asString()).isEqualTo("high");
+    assertThat(judged.get("attention").get("importanceSetBy").asString()).isEqualTo("person");
+    assertThat(judged.get("attention").get("anchor").get("value").asString()).isEqualTo("2026-12-10");
+    assertThat(judged.get("attention").get("pinned").asBoolean()).isTrue();
+    assertThat(judged.get("sleepRunId").asString()).isEqualTo("run-1");
+    assertThat(line.withSleep("x", "r").withAttention(attention).memory().sleptAt()).isEqualTo("x");
   }
 
   @Test

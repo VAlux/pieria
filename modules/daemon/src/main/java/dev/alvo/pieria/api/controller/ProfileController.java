@@ -8,6 +8,7 @@ import dev.alvo.pieria.api.request.RecallRequest;
 import dev.alvo.pieria.api.request.RememberRequest;
 import dev.alvo.pieria.api.request.RevisionRequest;
 import dev.alvo.pieria.api.response.ExportLineResponse;
+import dev.alvo.pieria.api.response.ExportLineResponse.ExportAttention;
 import dev.alvo.pieria.api.response.FactHistoryResponse;
 import dev.alvo.pieria.api.response.IngestResponse;
 import dev.alvo.pieria.api.response.MemoryListResponse;
@@ -43,6 +44,7 @@ import dev.alvo.pieria.ingestion.ChunkLedgerMode;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
 import dev.alvo.pieria.ingestion.IngestionService;
 import dev.alvo.pieria.ingestion.trace.TraceIngestionService;
+import dev.alvo.pieria.importance.AttentionService;
 import dev.alvo.pieria.ingestion.transcript.TranscriptParserRegistry;
 import dev.alvo.pieria.profile.MemoryCursor;
 import dev.alvo.pieria.profile.ProfileService;
@@ -100,6 +102,7 @@ public class ProfileController {
   private final Converter<Memory, MemoryResponse> memoryResponseConverter;
   private final Converter<ExportRow, ExportLineResponse> exportLineConverter;
   private final TranscriptParserRegistry transcriptParsers;
+  private final AttentionService attentionService;
 
   public ProfileController(IngestionService ingestionService,
                            TraceIngestionService traceIngestionService,
@@ -110,7 +113,8 @@ public class ProfileController {
                            TaskRegistry tasks,
                            Converter<Memory, MemoryResponse> memoryResponseConverter,
                            Converter<ExportRow, ExportLineResponse> exportLineConverter,
-                           TranscriptParserRegistry transcriptParsers) {
+                           TranscriptParserRegistry transcriptParsers,
+                           AttentionService attentionService) {
     this.ingestionService = ingestionService;
     this.traceIngestionService = traceIngestionService;
     this.retrievalService = retrievalService;
@@ -121,6 +125,7 @@ public class ProfileController {
     this.memoryResponseConverter = memoryResponseConverter;
     this.exportLineConverter = exportLineConverter;
     this.transcriptParsers = transcriptParsers;
+    this.attentionService = attentionService;
   }
 
   /**
@@ -560,11 +565,17 @@ public class ProfileController {
   public ResponseEntity<String> export(@PathVariable String name) {
     List<ExportRow> rows = profileService.export(name);
     StringBuilder body = new StringBuilder();
-    Map<String, SleepStamp> stamps = profileService.sleepStamps(name, rows.stream().map(row -> row.memory().id()).toList());
+    List<String> ids = rows.stream().map(row -> row.memory().id()).toList();
+    Map<String, SleepStamp> stamps = profileService.sleepStamps(name, ids);
+    Map<String, ExportAttention> judgements = attentionService.exportAttention(name, ids);
 
     rows.forEach(row -> {
       ExportLineResponse line = exportLineConverter.convert(row).withRevisions(profileService.revisions(name, row.memory().id())).withValidityHistory(profileService.validityHistory(name, row.memory().id()));
       SleepStamp stamp = stamps.get(row.memory().id());
+      ExportAttention judgement = judgements.get(row.memory().id());
+      if (judgement != null) {
+        line = line.withAttention(judgement);
+      }
       body.append(writeLine(stamp == null ? line : line.withSleep(stamp.sleptAt().toString(), stamp.runId()))).append('\n');
     });
 

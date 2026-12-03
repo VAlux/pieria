@@ -53,7 +53,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </ul>
  */
 @WebMvcTest(controllers = {ProfileController.class, GlobalExceptionHandler.class})
-@Import({ApiContractTests.Wiring.class, IngestionService.class, RetrievalService.class,
+@Import({dev.alvo.pieria.importance.AttentionService.class, dev.alvo.pieria.importance.NowService.class,
+  ApiContractTests.Wiring.class, IngestionService.class, RetrievalService.class,
   DeterministicQueryAnalyzer.class,
   TranscriptNormalizer.class, Chunker.class,
   TranscriptParserRegistry.class,

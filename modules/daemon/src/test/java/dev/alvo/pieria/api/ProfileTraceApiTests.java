@@ -39,7 +39,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * parsing at the JSON boundary.
  */
 @WebMvcTest(controllers = {ProfileController.class, ProfilesController.class, GlobalExceptionHandler.class})
-@Import({ProfileTraceApiTests.Wiring.class, IngestionService.class, RetrievalService.class,
+@Import({dev.alvo.pieria.importance.AttentionService.class, dev.alvo.pieria.importance.NowService.class,
+  ProfileTraceApiTests.Wiring.class, IngestionService.class, RetrievalService.class,
   dev.alvo.pieria.retrieval.DeterministicQueryAnalyzer.class,
   TranscriptNormalizer.class, Chunker.class,
   dev.alvo.pieria.ingestion.transcript.TranscriptParserRegistry.class,
