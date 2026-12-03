@@ -4,6 +4,8 @@ import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.domain.graph.GraphFragment;
 import dev.alvo.pieria.domain.temporal.ConflictDecision;
+import dev.alvo.pieria.importance.AssessmentItem;
+import dev.alvo.pieria.importance.ModelJudgement;
 import dev.alvo.pieria.ingestion.model.Chunk;
 import dev.alvo.pieria.ingestion.model.Classification;
 import dev.alvo.pieria.ingestion.model.UnifiedCandidate;
@@ -207,6 +209,17 @@ public interface ModelGateway {
    * silent wrong drop with nothing to signal it happened.
    */
   default List<RerankLabel> rerankCandidates(String query, List<String> contents) {
+    return List.of();
+  }
+
+  /**
+   * Judge how much each memory matters and whether it carries a date that makes it time-sensitive
+   * (small model). {@code priorities} is the person's own statement of what matters, possibly
+   * empty. The answer is either {@code List.of()}, meaning no answer, or aligned 1:1 with
+   * {@code items}, with {@code null} for each item the reply did not answer usably. The default has
+   * no model to ask and so gives no answer.
+   */
+  default List<ModelJudgement> assessImportance(List<String> priorities, List<AssessmentItem> items) {
     return List.of();
   }
 

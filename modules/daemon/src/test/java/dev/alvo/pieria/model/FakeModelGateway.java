@@ -1,5 +1,9 @@
 package dev.alvo.pieria.model;
 
+import dev.alvo.pieria.domain.importance.AnchorKind;
+import dev.alvo.pieria.domain.importance.Importance;
+import dev.alvo.pieria.importance.AssessmentItem;
+import dev.alvo.pieria.importance.ModelJudgement;
 import dev.alvo.pieria.ingestion.model.Chunk;
 import dev.alvo.pieria.ingestion.model.Classification;
 import dev.alvo.pieria.domain.graph.Entity;
@@ -13,8 +17,11 @@ import dev.alvo.pieria.ingestion.model.VerificationResult;
 import dev.alvo.pieria.ingestion.model.VerificationVerdict;
 import dev.alvo.pieria.retrieval.model.TemporalFact;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * Deterministic, network-free {@link ModelGateway} test double, shared across module test suites
@@ -77,6 +84,33 @@ public class FakeModelGateway implements ModelGateway {
    */
   public void setRerankLabels(List<RerankLabel> labels) {
     this.rerankLabels = labels == null ? List.of() : List.copyOf(labels);
+  }
+
+  private final List<Integer> assessBatchSizes = new ArrayList<>();
+  private Function<AssessmentItem, ModelJudgement> importanceJudge =
+    item -> new ModelJudgement(Importance.NORMAL, AnchorKind.NONE, "", "fake");
+  private List<ModelJudgement> importanceReply;
+
+  /**
+   * How {@link #assessImportance} judges each item when no batch reply is scripted. Default:
+   * {@code NORMAL}, no anchor, reason {@code "fake"}. The judge may return {@code null} for an item
+   * to model an unusable answer.
+   */
+  public void setImportanceJudge(Function<AssessmentItem, ModelJudgement> judge) {
+    this.importanceJudge = judge;
+  }
+
+  /**
+   * One scripted batch reply: the next {@link #assessImportance} call returns it as given (it may
+   * contain nulls, or be empty for "no answer"), then the judge takes over again.
+   */
+  public void setImportanceReply(List<ModelJudgement> reply) {
+    this.importanceReply = reply == null ? null : Collections.unmodifiableList(new ArrayList<>(reply));
+  }
+
+  /** The size of each {@link #assessImportance} batch, in call order. */
+  public List<Integer> assessBatchSizes() {
+    return List.copyOf(assessBatchSizes);
   }
 
   /**
@@ -240,6 +274,22 @@ public class FakeModelGateway implements ModelGateway {
     rerankedContents.add(contents == null ? List.of() : List.copyOf(contents));
     failIfUnavailable();
     return rerankLabels;
+  }
+
+  @Override
+  public List<ModelJudgement> assessImportance(List<String> priorities, List<AssessmentItem> items) {
+    assessBatchSizes.add(items == null ? 0 : items.size());
+    failIfUnavailable();
+    if (importanceReply != null) {
+      List<ModelJudgement> reply = importanceReply;
+      importanceReply = null;
+      return reply;
+    }
+    List<ModelJudgement> out = new ArrayList<>();
+    for (AssessmentItem item : items) {
+      out.add(importanceJudge.apply(item));
+    }
+    return Collections.unmodifiableList(out);
   }
 
   @Override

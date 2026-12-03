@@ -11,6 +11,9 @@ import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.temporal.ConflictDecision;
+import dev.alvo.pieria.importance.AssessmentItem;
+import dev.alvo.pieria.importance.AssessmentPrompt;
+import dev.alvo.pieria.importance.ModelJudgement;
 import dev.alvo.pieria.ingestion.model.Chunk;
 import dev.alvo.pieria.ingestion.model.Classification;
 import dev.alvo.pieria.ingestion.model.UnifiedCandidate;
@@ -1147,6 +1150,21 @@ public class OpenAiModelGateway implements ModelGateway {
       // Reranking is a precision improvement, never a requirement. Report "no signal" and let the
       // caller keep the fused order rather than turning a model hiccup into a failed recall.
       LOGGER.warn("rerank model call failed ({}); reporting no signal", e.toString());
+      return List.of();
+    }
+  }
+
+  @Override
+  public List<ModelJudgement> assessImportance(List<String> priorities, List<AssessmentItem> items) {
+    if (items == null || items.isEmpty()) {
+      return List.of();
+    }
+    try {
+      return AssessmentPrompt.parse(
+        callExtractionText(AssessmentPrompt.render(priorities, items), "assessImportance"), items.size());
+    } catch (RuntimeException e) {
+      // Assessment is a background refinement: report "no answer" so the caller retries later.
+      LOGGER.warn("importance assessment model call failed ({}); reporting no answer", e.toString());
       return List.of();
     }
   }

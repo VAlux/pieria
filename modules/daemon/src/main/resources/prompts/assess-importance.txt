@@ -1,0 +1,34 @@
+You are judging which of a person's stored memories matter, and whether each one has a date
+that makes it time-sensitive.
+
+What this person has said matters to them (may be empty):
+{{priorities}}
+
+Memories:
+{{memories}}
+{{sourceGuidance}}
+For each memory, output exactly one line:
+
+<number> <importance> <anchor> "<date phrase>" <reason>
+
+<importance> is one of:
+  high   - health or safety; money owed, paid or at risk; legal, tax, official or contractual
+           obligations; promises the person made or that someone made to them; close family and
+           friends; anything that matches what the person said matters to them
+  low    - routine notifications, marketing, automated messages, tool chatter, trivia
+  normal - everything else, and whenever you are unsure
+
+<anchor> is one of:
+  deadline  - something must be done BY a date
+  scheduled - something HAPPENS AT a date
+  none      - no such date; a date that only says when something happened in the past is none
+
+<date phrase> is copied exactly, character for character, from the memory. Never calculate,
+convert or shorten a date. Use "" when the anchor is none.
+<reason> says why, in at most 12 words.
+
+Output one line per memory, in memory order, and no other text.
+
+Example for two memories:
+1 high deadline "2026-12-10" tax return must be filed by then
+2 low none "" automated newsletter
