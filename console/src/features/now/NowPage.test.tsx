@@ -84,9 +84,10 @@ describe('NowPage', () => {
   });
 
   it('aCorrectionUpdatesTheRow', async () => {
+    let pinned = false;
     const calls = show({
-      '/v1/profiles/p/now': response([{ items: [item('a', 'Sign the lease')] }]),
-      '/v1/profiles/p/memories/a/attention': item('a', 'Sign the lease', { pinned: true })
+      '/v1/profiles/p/now': () => response([{ items: [item('a', 'Sign the lease', { pinned })] }]),
+      '/v1/profiles/p/memories/a/attention': () => { pinned = true; return item('a', 'Sign the lease', { pinned: true }); }
     });
     await userEvent.click(await screen.findByRole('button', { name: /Sign the lease/ }));
     expect(screen.queryByText('pinned')).toBeNull();
@@ -186,5 +187,32 @@ describe('NowPage', () => {
     const page = calls.find(c => c.url.searchParams.get('cursor') === 'c1')!;
     expect(page.url.searchParams.get('group')).toBe('1');
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('aRefetchAfterACorrectionDropsAppendedPagesSoNoRowRepeats', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => item(`m${from + i}`, `Item ${from + i}`));
+    let dismissed = false;
+    const calls = show({
+      '/v1/profiles/p/now': (url: URL) => {
+        if (url.searchParams.get('cursor')) return response([{ items: ids(3, 4), count: 4 }]);
+        // After dismissing m1 the first page shifts up and now includes m3, which the old second page also holds.
+        return dismissed
+          ? response([{ items: ids(2, 3), count: 3, nextCursor: 'c2' }])
+          : response([{ items: ids(1, 2), count: 4, nextCursor: 'c1' }]);
+      },
+      '/v1/profiles/p/memories/m1/attention': () => { dismissed = true; return item('m1', 'Item 1', { dismissed: true }); }
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    await screen.findByText('Item 4');
+
+    await userEvent.click(screen.getByRole('button', { name: /Item 1/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(calls.filter(c => c.url.pathname === '/v1/profiles/p/now').length).toBeGreaterThan(2));
+
+    await waitFor(() => expect(screen.queryByText('Item 4')).toBeNull());
+    expect(screen.getAllByText('Item 3')).toHaveLength(1);
+    expect(screen.getAllByText('Item 2')).toHaveLength(1);
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key|act\(/);
   });
 });

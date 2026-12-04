@@ -29,9 +29,13 @@ export function NowPage() {
 
   const correct = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: AttentionPatch }) => correctAttention(profile, id, patch),
-    onSuccess: updated => {
+    onSuccess: async updated => {
       setCorrected(c => ({ ...c, [updated.memoryId]: updated }));
-      client.invalidateQueries({ queryKey: ['profile', profile, 'now'] });
+      // Once the lists are read again, the first page is the truth: appended pages came from an older cursor
+      // and would repeat or misplace rows, so they and the local snapshots are dropped.
+      await client.invalidateQueries({ queryKey: ['profile', profile, 'now'] });
+      setCorrected({});
+      setMore({});
     },
     onError: error => toast.show('Could not save the correction', errorMessage(error), 'error')
   });
@@ -63,7 +67,8 @@ export function NowPage() {
       {data && data.groups.map(group => {
         const isOpen = opened[group.group] ?? openByDefault(group);
         const extra = more[group.group];
-        const items = [...group.items, ...(extra?.items ?? [])];
+        const seen = new Set<string>();
+        const items = [...group.items, ...(extra?.items ?? [])].filter(i => !seen.has(i.memoryId) && seen.add(i.memoryId));
         const nextCursor = extra ? extra.nextCursor : group.nextCursor;
         return (
           <Card key={group.group} flush as="section" aria-labelledby={`now-g${group.group}`}>
