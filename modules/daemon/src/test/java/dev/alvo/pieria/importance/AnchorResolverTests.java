@@ -51,6 +51,40 @@ class AnchorResolverTests {
   }
 
   @Test
+  void aPhraseInsideALongerNumberOrDateIsNotQuoted() {
+    Memory pay = fact("Pay by 2026-12-05");
+
+    assertThat(AnchorResolver.resolve(j(AnchorKind.DEADLINE, "2026"), pay, STATED, AT).status())
+      .isEqualTo(AnchorStatus.UNRESOLVED);
+    assertThat(AnchorResolver.resolve(j(AnchorKind.DEADLINE, "12-05"), pay, STATED, AT).status())
+      .isEqualTo(AnchorStatus.UNRESOLVED);
+    assertThat(AnchorResolver.resolve(j(AnchorKind.DEADLINE, "026"), fact("Due in 2026"), STATED, AT).status())
+      .isEqualTo(AnchorStatus.UNRESOLVED);
+  }
+
+  @Test
+  void aPhraseBoundedByPunctuationOrTheEndIsQuoted() {
+    Anchor date = AnchorResolver.resolve(j(AnchorKind.DEADLINE, "2026-12-05"), fact("Pay by 2026-12-05."), STATED, AT);
+    Anchor tomorrow = AnchorResolver.resolve(j(AnchorKind.SCHEDULED, "tomorrow"), fact("Do it tomorrow, please"),
+      STATED, AT);
+
+    assertThat(date).isEqualTo(
+      new Anchor(AnchorKind.DEADLINE, AnchorStatus.RESOLVED, "2026-12-05", AnchorPrecision.DAY, "2026-12-05"));
+    assertThat(tomorrow.status()).isEqualTo(AnchorStatus.RESOLVED);
+    assertThat(tomorrow.value()).isEqualTo("2026-12-04");
+  }
+
+  @Test
+  void oneCleanOccurrenceIsEnough() {
+    Anchor a = AnchorResolver.resolve(j(AnchorKind.DEADLINE, "2026"), fact("Pay by 2026-12-05 the 2026 dues"),
+      STATED, AT);
+
+    assertThat(a.status()).isEqualTo(AnchorStatus.RESOLVED);
+    assertThat(a.precision()).isEqualTo(AnchorPrecision.YEAR);
+    assertThat(a.value()).isEqualTo("2026-01-01");
+  }
+
+  @Test
   void phraseMissingFromContentStaysUnresolved() {
     Anchor a = AnchorResolver.resolve(j(AnchorKind.DEADLINE, "by Friday"), fact("Pay the fee by 2026-12-05"), STATED, AT);
 

@@ -100,7 +100,10 @@ The model only quotes a phrase. `AnchorResolver` resolves it with `DatePhrases` 
 resolver `EffectiveDates` also uses) against the day the memory was stated: `stated_at`, else
 `occurred_at`, else store date, in UTC. The anchor is `unresolved` when:
 
-- the phrase is empty, or does not occur in the memory's content (case-insensitive);
+- the phrase is empty, or does not occur in the memory's content (case-insensitive) on its own at
+  least once: an occurrence inside a longer number or date does not count, so "2026" or "12-05" is
+  not quoted from "Pay by 2026-12-05" (the characters just outside the match must not be letters or
+  digits, nor `-`, `/`, `.` or `:` followed by a digit on their far side);
 - the phrase cannot be resolved, which includes fuzzy ones.
 
 An `unresolved` anchor shows as "date unclear" and is never urgent. When the model gave no anchor
@@ -145,18 +148,20 @@ effect next Monday is already there. A not-yet-started memory counts only when i
 by `asOf` (its `stated_at`, else when it was recorded): the shared visibility predicate with its
 `valid_from` bound widened to `valid_from <= asOf OR COALESCE(stated_at, recorded_from) <= asOf`. A
 past `asOf` keeps knowledge time at now, so without that bound every memory stated after it would
-show as upcoming. The owner (`profile`) is filled in only when the scope holds several spaces. The default
-`limit` is 20 per group (maximum 200); `cursor` pages one group and is read only with `group`.
-Memories with no assessment are not placed; the response counts them (`waiting`, and `failed` for
-those given up on). Dismissed memories are left out unless `includeDismissed`. Each item says who
-set the importance and the date: `person` for corrections, `rule` when the assessment came from a
-rule, `model` otherwise.
+show as upcoming. The owner (`profile`) is filled in only when the scope holds several spaces. The
+default `limit` is 20 per group (maximum 200); `cursor` pages one group and is read only with
+`group`. Memories with no assessment are not placed; the response counts them (`waiting`, and
+`failed` for those given up on). Dismissed memories are left out unless `includeDismissed`. Each
+item says who set the importance and the date: `person` for corrections, `rule` when the assessment
+came from a rule, `model` otherwise.
 
 ### Corrections
 
 `PUT /memories/{id}/attention` takes any of `importance`, `anchor` (kind, value, precision),
 `pinned`, `dismissed`; a `null` importance or anchor clears the correction and the model's value
 returns. The memory must be on that space's Now screen (the space or a descendant), or it is a 404.
+The write itself is guarded too: `saveAttention` writes only for a memory that exists and is not
+forgotten, so a correction that lands after a forget writes nothing and is also a 404.
 It is stored under the memory's own space. An unassessed memory keeps its correction and is shown
 from a neutral placeholder that is not stored. Re-assessing replaces only the assessment.
 
@@ -235,7 +240,8 @@ The code settled these where the spec was silent or wrong:
   time only when it has no assessment.
 - The queue has two priorities, so fresh memories never wait behind the backfill, a re-assess or
   code indexing, and rule-only memories get their rule row at store time instead of a queue row.
-- A quoted phrase must occur in the memory's content.
+- A quoted phrase must occur in the memory's content, on its own rather than inside a longer number
+  or date.
 - Re-assess covers the space and its descendants, and cancelling it cleans up its re-queued rows.
 - The priorities chain ends with the global note.
 - The CLI takes `--profile`, not `--space`.

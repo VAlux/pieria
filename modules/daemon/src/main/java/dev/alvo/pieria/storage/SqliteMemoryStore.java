@@ -2029,8 +2029,8 @@ public class SqliteMemoryStore implements MemoryStore {
 
   @Override
   @Transactional
-  public void saveAttention(Attention attention) {
-    new SqliteImportanceStore(jdbc).saveAttention(attention);
+  public boolean saveAttention(Attention attention) {
+    return new SqliteImportanceStore(jdbc).saveAttention(attention);
   }
 
   @Override

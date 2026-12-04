@@ -964,9 +964,12 @@ public interface MemoryStore {
 
   /**
    * Save the person's corrections to a memory. A row that overrides nothing, is not pinned and is not
-   * dismissed is deleted instead.
+   * dismissed is deleted instead. Nothing is written for a memory that does not exist or is
+   * forgotten.
+   *
+   * @return whether the correction was saved: false when the memory is gone or forgotten
    */
-  default void saveAttention(Attention attention) {
+  default boolean saveAttention(Attention attention) {
     throw new UnsupportedOperationException("saveAttention(...) not implemented");
   }
 

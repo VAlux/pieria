@@ -43,7 +43,7 @@ final class SqliteImportanceStore {
     + " anchor_precision, pinned, dismissed_at, updated_at";
   private static final String NOW_COLUMNS = """
     m.id AS id, m.session_id AS session_id, m.type AS type, m.content AS content, m.topic_key AS topic_key,
-    m.supersedes AS supersedes, m.superseded AS superseded, m.payload AS payload, m.embed_text AS embed_text,
+    m.supersedes AS supersedes, m.superseded AS superseded, m.payload AS payload, NULL AS embed_text,
     m.created_at AS created_at, m.profile_id AS owner_id, p.name AS owner_name,
     a.memory_id AS a_memory_id, a.profile_id AS a_profile_id, a.importance AS a_importance,
     a.anchor_kind AS a_anchor_kind, a.anchor_status AS a_anchor_status, a.anchor_phrase AS a_anchor_phrase,
@@ -250,13 +250,24 @@ final class SqliteImportanceStore {
       .optional();
   }
 
-  void saveAttention(Attention a) {
+  /**
+   * Saves the person's corrections, only for a memory that exists and is not forgotten: a correction
+   * that lands after a forget must not leave an orphan row behind. A correction with nothing set
+   * deletes the row.
+   *
+   * @return whether the correction was saved
+   */
+  boolean saveAttention(Attention a) {
     boolean empty = a.importance() == null && a.anchorKind() == null && !a.pinned() && a.dismissedAt() == null;
     if (empty) {
       jdbc.sql("DELETE FROM memory_attention WHERE memory_id = ?").param(a.memoryId()).update();
-      return;
+      return jdbc.sql("SELECT EXISTS (SELECT 1 FROM memories WHERE id = ? AND forgotten = 0)")
+        .param(a.memoryId())
+        .query(Integer.class)
+        .single() == 1;
     }
-    jdbc.sql("INSERT INTO memory_attention (" + ATTENTION_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    return jdbc.sql("INSERT INTO memory_attention (" + ATTENTION_COLUMNS + ") SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?"
+        + " WHERE EXISTS (SELECT 1 FROM memories WHERE id = ? AND forgotten = 0)"
         + " ON CONFLICT (memory_id) DO UPDATE SET profile_id = excluded.profile_id,"
         + " importance = excluded.importance, anchor_kind = excluded.anchor_kind,"
         + " anchor_value = excluded.anchor_value, anchor_precision = excluded.anchor_precision,"
@@ -264,8 +275,8 @@ final class SqliteImportanceStore {
       .params(a.memoryId(), a.profileId(), a.importance() == null ? null : a.importance().wire(),
         a.anchorKind() == null ? null : a.anchorKind().wire(), a.anchorValue(),
         a.anchorPrecision() == null ? null : a.anchorPrecision().wire(), a.pinned() ? 1 : 0,
-        timestamp(a.dismissedAt()), timestamp(a.updatedAt()))
-      .update();
+        timestamp(a.dismissedAt()), timestamp(a.updatedAt()), a.memoryId())
+      .update() > 0;
   }
 
   Map<String, Attention> attentions(Collection<String> memoryIds) {
@@ -337,7 +348,8 @@ final class SqliteImportanceStore {
 
   /**
    * The non-cluster memories of {@code profileId} (widened by a bound profile scope) that are visible
-   * at the snapshot or have not started yet, newest first.
+   * at the snapshot or have not started yet, newest first. The embedding text is not read: the Now
+   * screen never shows it, so each memory's {@code embedText} is null.
    */
   List<NowRow> nowRows(String profileId, TemporalSnapshot snapshot) {
     return jdbc.sql("SELECT " + NOW_COLUMNS + " FROM memories m JOIN profiles p ON p.id = m.profile_id"

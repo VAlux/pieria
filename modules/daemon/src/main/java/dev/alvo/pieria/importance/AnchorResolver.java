@@ -56,9 +56,40 @@ final class AnchorResolver {
     return Anchor.NONE;
   }
 
+  /**
+   * Whether the phrase occurs in the content (ignoring case) at least once on its own: not inside a
+   * longer number or date. So "2026" is not quoted from "Pay by 2026-12-05", nor "12-05".
+   */
   private static boolean quotedFrom(String phrase, String content) {
-    return content != null
-      && content.toLowerCase(Locale.ROOT).contains(phrase.strip().toLowerCase(Locale.ROOT));
+    if (content == null) {
+      return false;
+    }
+    String text = content.toLowerCase(Locale.ROOT);
+    String quoted = phrase.strip().toLowerCase(Locale.ROOT);
+    for (int at = text.indexOf(quoted); at >= 0; at = text.indexOf(quoted, at + 1)) {
+      if (standsAlone(text, at - 1, -1) && standsAlone(text, at + quoted.length(), 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Whether the character at {@code edge}, just outside a match, leaves the match on its own: it is
+   * not a letter or a digit, and not a date or number joiner ({@code - / . :}) with a digit on its
+   * far side ({@code step} points away from the match).
+   */
+  private static boolean standsAlone(String text, int edge, int step) {
+    if (edge < 0 || edge >= text.length()) {
+      return true;
+    }
+    char c = text.charAt(edge);
+    if (Character.isLetterOrDigit(c)) {
+      return false;
+    }
+    int far = edge + step;
+    boolean joiner = c == '-' || c == '/' || c == '.' || c == ':';
+    return !(joiner && far >= 0 && far < text.length() && Character.isDigit(text.charAt(far)));
   }
 
   private static Anchor unresolved(AnchorKind kind, String phrase) {

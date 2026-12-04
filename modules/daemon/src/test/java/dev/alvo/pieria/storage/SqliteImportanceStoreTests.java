@@ -529,6 +529,22 @@ class SqliteImportanceStoreTests {
   }
 
   @Test
+  void saveAttentionWritesOnlyForALiveMemoryAndSaysWhetherItDid() {
+    String live = put(p, MemoryType.FACT, "Rent is due on the 5th", null);
+    String forgotten = put(p, MemoryType.FACT, "Soon forgotten", null);
+    assertThat(store.forgetMemory(p.id(), forgotten)).isTrue();
+
+    assertThat(store.saveAttention(fullAttention(live, p))).isTrue();
+    assertThat(store.saveAttention(fullAttention(forgotten, p))).isFalse();
+    assertThat(store.saveAttention(fullAttention("no-such-memory", p))).isFalse();
+    assertThat(store.saveAttention(new Attention(forgotten, p.id(), null, null, null, null, false, null, T0)))
+      .isFalse();
+
+    assertThat(store.attentions(List.of(live, forgotten, "no-such-memory"))).containsOnlyKeys(live);
+    assertThat(count("memory_attention")).isEqualTo(1);
+  }
+
+  @Test
   void aPinOrADismissalAloneIsStillACorrection() {
     String pinned = put(p, MemoryType.FACT, "pinned", null);
     String dismissed = put(p, MemoryType.FACT, "dismissed", null);
@@ -577,6 +593,18 @@ class SqliteImportanceStoreTests {
     assertThat(childRow.attention()).isEqualTo(fullAttention(childFact, child));
     assertThat(unscoped).extracting(r -> r.memory().id())
       .containsExactlyInAnyOrder(parentFact, parentTask, currentRent);
+  }
+
+  @Test
+  void nowRowsDoNotReadTheEmbeddingText() {
+    String id = store.store(p.id(), new Memory(null, "s", MemoryType.FACT, "Rent is due on the 5th", null, null,
+      false, "{}", "a long text built only for the embedding", null)).stored().id();
+
+    assertThat(store.nowRows(p.id(), store.temporalSnapshot(null, null))).singleElement().satisfies(row -> {
+      assertThat(row.memory().id()).isEqualTo(id);
+      assertThat(row.memory().content()).isEqualTo("Rent is due on the 5th");
+      assertThat(row.memory().embedText()).isNull();
+    });
   }
 
   @Test

@@ -63,7 +63,9 @@ public class AttentionService {
       .orElseThrow(() -> NotFoundException.memory(memoryId));
 
     Attention updated = apply(change, row.attention(), memoryId, row.profileId(), at);
-    store.saveAttention(updated);
+    if (!store.saveAttention(updated)) {
+      throw NotFoundException.memory(memoryId); // forgotten since it was read
+    }
 
     NowRow corrected = new NowRow(row.memory(), row.profileId(), row.profileName(), row.assessment(), updated);
     return now.item(corrected, config.resolve(profile.id()).importance(), snapshot.asOf(), !scope.isSingle());
