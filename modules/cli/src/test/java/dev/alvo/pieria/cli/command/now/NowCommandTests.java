@@ -124,11 +124,12 @@ class NowCommandTests {
   }
 
   @Test
-  void daemonDownExitsOne() {
+  void daemonDownExitsThree() {
     Captured out = runAt(StubDaemon.unreachableUrl(), "--profile", "family");
 
-    assertThat(out.code).isEqualTo(1);
-    assertThat(out.stderr).contains("Pieria daemon is not reachable at");
+    assertThat(out.code).isEqualTo(3);
+    assertThat(out.stderr).contains("Pieria daemon is not reachable at")
+      .contains("Start it with 'pieria start' and re-run 'pieria now'.");
   }
 
   private Captured run(StubDaemon daemon, String... args) {

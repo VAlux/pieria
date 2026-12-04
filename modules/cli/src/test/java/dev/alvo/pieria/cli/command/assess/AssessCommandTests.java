@@ -93,11 +93,14 @@ class AssessCommandTests {
   }
 
   @Test
-  void daemonDownExitsOne() {
-    Captured out = runAt(StubDaemon.unreachableUrl(), "status", "--profile", "p");
+  void daemonDownExitsThree() {
+    for (String sub : new String[]{"status", "reassess"}) {
+      Captured out = runAt(StubDaemon.unreachableUrl(), sub, "--profile", "p");
 
-    assertThat(out.code).isEqualTo(1);
-    assertThat(out.stderr).contains("Pieria daemon is not reachable at");
+      assertThat(out.code).isEqualTo(3);
+      assertThat(out.stderr).contains("Pieria daemon is not reachable at")
+        .contains("Start it with 'pieria start' and re-run 'pieria assess " + sub + "'.");
+    }
   }
 
   private Captured run(StubDaemon daemon, String... args) {
