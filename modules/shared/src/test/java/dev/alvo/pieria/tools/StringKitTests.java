@@ -39,4 +39,11 @@ class StringKitTests {
     assertThat(StringKit.quoteIfSpaced("\"/opt/my pieria/pieria\""))
       .isEqualTo("\"/opt/my pieria/pieria\"");
   }
+
+  @Test
+  void truncateCutsToTheWidthWithAnEllipsis() {
+    assertThat(StringKit.truncate("abcdefghij", 5)).isEqualTo("abcd…");
+    assertThat(StringKit.truncate("abcde", 5)).isEqualTo("abcde");
+    assertThat(StringKit.truncate(null, 5)).isEmpty();
+  }
 }

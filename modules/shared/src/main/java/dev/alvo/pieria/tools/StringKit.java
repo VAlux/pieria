@@ -24,4 +24,12 @@ public final class StringKit {
     boolean quoted = value.startsWith("\"") && value.endsWith("\"");
     return quoted || !value.contains(" ") ? value : "\"" + value + "\"";
   }
+
+  /** Cut {@code value} to at most {@code max} characters, the last one an ellipsis when it was cut; null is empty. */
+  public static String truncate(String value, int max) {
+    if (value == null) {
+      return "";
+    }
+    return value.length() <= max ? value : value.substring(0, max - 1) + "…";
+  }
 }

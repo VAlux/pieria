@@ -1,5 +1,6 @@
 package dev.alvo.pieria.cli;
 
+import dev.alvo.pieria.cli.command.assess.AssessCommand;
 import dev.alvo.pieria.cli.command.config.ConfigCommand;
 import dev.alvo.pieria.cli.command.cluster.ClusterCommand;
 import dev.alvo.pieria.cli.command.daemon.DaemonLogsCommand;
@@ -11,6 +12,7 @@ import dev.alvo.pieria.cli.command.harness.HarnessCommand;
 import dev.alvo.pieria.cli.command.hook.HookCommand;
 import dev.alvo.pieria.cli.command.init.OnboardCommand;
 import dev.alvo.pieria.cli.command.profile.ProfileCommand;
+import dev.alvo.pieria.cli.command.now.NowCommand;
 import dev.alvo.pieria.cli.command.sleep.SleepCommand;
 import dev.alvo.pieria.cli.command.task.TaskCommand;
 import dev.alvo.pieria.cli.command.update.UpdateCommand;
@@ -34,6 +36,8 @@ import picocli.CommandLine.Command;
     ClusterCommand.class,
     OnboardCommand.class,
     SleepCommand.class,
+    NowCommand.class,
+    AssessCommand.class,
     TaskCommand.class,
     DaemonStatusCommand.class,
     DaemonStartCommand.class,
