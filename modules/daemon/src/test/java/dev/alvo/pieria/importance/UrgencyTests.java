@@ -71,11 +71,13 @@ class UrgencyTests {
   }
 
   @Test
-  void monthDeadlineIsDueOnTheLastDayAndMonthScheduledStartsOnTheFirst() {
+  void monthDeadlineIsDueOnTheLastDayAndMonthScheduledIsInProgressUntilIt() {
     var due = Urgency.place(eff(Importance.HIGH, deadline("2026-12-01", AnchorPrecision.MONTH)), NOW, UTC, T); // due 2026-12-31
     assertThat(due.days()).isEqualTo(28);
-    var starts = Urgency.place(eff(Importance.LOW, scheduled("2026-12-01", AnchorPrecision.MONTH)), NOW, UTC, T);
-    assertThat(starts.label()).isEqualTo("past");
+    // "Launch in December 2026", read on 3 December: in progress, not past.
+    var launch = Urgency.place(eff(Importance.HIGH, scheduled("2026-12-01", AnchorPrecision.MONTH)), NOW, UTC, T);
+    assertThat(List.of(launch.days(), launch.urgent(), launch.label())).containsExactly(0, false, "this month");
+    assertThat(launch.group()).isEqualTo(2);
   }
 
   @ParameterizedTest
@@ -86,10 +88,42 @@ class UrgencyTests {
   }
 
   @ParameterizedTest
-  @CsvSource({"WEEK,2026-12-07,4", "WEEKEND,2026-12-12,9", "MONTH,2026-12-01,-2", "YEAR,2026-01-01,-336"})
+  @CsvSource({"WEEK,2026-12-07,4", "WEEKEND,2026-12-12,9", "MONTH,2027-01-01,29", "YEAR,2027-01-01,29"})
   void aScheduledItemStartsOnTheFirstDayOfItsPeriod(AnchorPrecision precision, String value, int days) {
     var p = Urgency.place(eff(Importance.LOW, scheduled(value, precision)), NOW, UTC, T);
     assertThat(p.days()).isEqualTo(days);
+  }
+
+  @ParameterizedTest(name = "{0} {1} read on {2}: {5}")
+  @CsvSource({
+    // before it starts: days to the first day, urgent within scheduled-days, always the period's name
+    "WEEK,2026-12-07,2026-12-03,4,false,the week of 7 December",
+    "WEEK,2026-12-07,2026-12-06,1,true,the week of 7 December",
+    "WEEKEND,2026-12-12,2026-12-03,9,false,the weekend of 12 December",
+    "WEEKEND,2026-12-05,2026-12-03,2,true,the weekend of 5 December",
+    "MONTH,2027-01-01,2026-12-03,29,false,in January 2027",
+    "MONTH,2027-01-01,2026-12-31,1,true,in January 2027",
+    "YEAR,2027-01-01,2026-12-03,29,false,in 2027",
+    "YEAR,2027-01-01,2026-12-30,2,true,in 2027",
+    // in progress: no days left to wait; a week or weekend is urgent, a month or year is not
+    "WEEK,2026-11-30,2026-12-03,0,true,this week",
+    "WEEK,2026-11-30,2026-12-06,0,true,this week",
+    "WEEKEND,2026-12-05,2026-12-05,0,true,this weekend",
+    "WEEKEND,2026-12-05,2026-12-06,0,true,this weekend",
+    "MONTH,2026-12-01,2026-12-01,0,false,this month",
+    "MONTH,2026-12-01,2026-12-31,0,false,this month",
+    "YEAR,2026-01-01,2026-12-03,0,false,this year",
+    // after its last day: past
+    "WEEK,2026-11-23,2026-12-03,-10,false,past",
+    "WEEKEND,2026-11-28,2026-12-03,-5,false,past",
+    "MONTH,2026-11-01,2026-12-03,-32,false,past",
+    "YEAR,2025-01-01,2026-12-03,-701,false,past"})
+  void aScheduledPeriodIsUpcomingInProgressOrPast(AnchorPrecision precision, String value, String today, int days,
+                                                  boolean urgent, String label) {
+    var at = Instant.parse(today + "T10:00:00Z");
+    var p = Urgency.place(eff(Importance.NORMAL, scheduled(value, precision)), at, UTC, T);
+    assertThat(List.of(p.days(), p.urgent(), p.label())).containsExactly(days, urgent, label);
+    assertThat(p.group()).isEqualTo(urgent ? 3 : 4);
   }
 
   @ParameterizedTest

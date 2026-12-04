@@ -104,17 +104,22 @@ day. Precision is `datetime`, `day`, `week`, `weekend`, `month` or `year`.
 ### Urgency rules
 
 Computed in `Urgency` on every read, in calendar days in `importance.zone` (blank is the system
-zone). A deadline counts as due on the last day of its period; a scheduled item starts on the first.
-Defaults are `deadline-days` 3, `scheduled-days` 2, `overdue-days` 7.
+zone). A deadline counts as due on the last day of its period; a scheduled item starts on the first,
+and a scheduled period is in progress until its last day, so "Launch in December 2026" reads "this
+month" all December, not "past" from the 2nd. A period is never labelled with day words ("tomorrow",
+"in 2 days"), even when it is urgent; an in-progress period counts 0 days. Defaults are
+`deadline-days` 3, `scheduled-days` 2, `overdue-days` 7.
 
 | Anchor | Urgent when | Shown as |
 |---|---|---|
 | `deadline` | due within `deadline-days`, or overdue by at most `overdue-days` | "due in 2 days", "due tomorrow", "due today", "overdue by 3 days" |
 | `deadline`, overdue longer | never | "past deadline" |
 | `deadline`, not yet urgent | never | "due in 12 days", or "due the week of 14 December", "due in March 2027", "due in 2027" for a week, weekend, month or year |
-| `scheduled` | starts within `scheduled-days` and has not passed | "today 09:30" (or "today"), "tomorrow", "in 2 days" |
-| `scheduled`, not yet urgent | never | "in 12 days", or "the week of 14 December", "in March 2027", "in 2027" |
-| `scheduled`, passed | never | "past" |
+| `scheduled`, a day or a moment | starts within `scheduled-days` and has not passed | "today 09:30" (or "today"), "tomorrow", "in 2 days" |
+| `scheduled`, a day or a moment, not yet urgent | never | "in 12 days" |
+| `scheduled`, a week, weekend, month or year, before it starts | starts within `scheduled-days` | always the period's name: "the week of 7 December", "the weekend of 12 December", "in January 2027", "in 2027" |
+| `scheduled`, a period in progress (first day to last day) | a week or a weekend; never a month or a year | "this week", "this weekend", "this month", "this year" |
+| `scheduled`, passed (after the last day of a period) | never | "past" |
 | `none`, `unresolved` | never | none, or "date unclear" |
 
 Group is important (effective importance `high`) by urgent: 1 "Important and urgent", 2 "Important,
@@ -210,6 +215,8 @@ The code settled these where the spec was silent or wrong:
 - Code memories are matched by the whole `code:` topic-key namespace, not only `code:summary:*`, and
   trace memories by `trace:`.
 - Precision gains `weekend`, because `RelativeDates.period` produces "the weekend of ...".
+- A scheduled week, weekend, month or year is in progress from its first day to its last ("this
+  week", urgent; "this month", not urgent) rather than past once its first day has gone.
 - `/now` includes not-yet-started memories already stated by `asOf`; a memory is queued at store
   time only when it has no assessment.
 - The queue has two priorities, so fresh memories never wait behind the backfill, a re-assess or

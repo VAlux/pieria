@@ -85,7 +85,8 @@ public final class Urgency {
   /**
    * Where a memory lands.
    *
-   * @param days  the anchor's reference day minus today in the zone; null when there is no resolved anchor
+   * @param days  the anchor's reference day minus today in the zone, 0 while a scheduled period is in
+   *              progress; null when there is no resolved anchor
    * @param label the short phrase shown next to the memory; null when it has no date
    */
   public record Placement(int group, boolean important, boolean urgent, Integer days, String label) {
@@ -180,6 +181,9 @@ public final class Urgency {
 
   private static Placement scheduledPlacement(boolean important, int days, Anchor anchor, Reference reference,
                                               LocalDate today, Thresholds t) {
+    if (isPeriod(anchor.precision())) {
+      return scheduledPeriodPlacement(important, days, anchor.precision(), reference.start(), today, t);
+    }
     if (days < 0) {
       return placement(important, false, days, "past");
     }
@@ -193,7 +197,41 @@ public final class Urgency {
     return placement(important, false, days, period == null ? "in " + days + " days" : period);
   }
 
-  /** How a period that is not urgent is named; null for a day or a moment, which say "in N days". */
+  /**
+   * A scheduled week, weekend, month or year. Before it starts it is named by its period, urgent
+   * within {@code scheduledDays} of its first day; from its first day to its last it is in progress
+   * ({@code days} 0), urgent for a week or a weekend but not for a month or a year; after its last
+   * day it is past.
+   */
+  private static Placement scheduledPeriodPlacement(boolean important, int days, AnchorPrecision precision,
+                                                    LocalDate start, LocalDate today, Thresholds t) {
+    if (today.isBefore(start)) {
+      return placement(important, days <= t.scheduledDays(), days, periodLabel(precision, start, today));
+    }
+    if (!today.isAfter(periodEnd(start, precision))) {
+      var shortPeriod = precision == AnchorPrecision.WEEK || precision == AnchorPrecision.WEEKEND;
+      return placement(important, shortPeriod, 0, currentPeriodLabel(precision));
+    }
+    return placement(important, false, days, "past");
+  }
+
+  private static boolean isPeriod(AnchorPrecision precision) {
+    return precision == AnchorPrecision.WEEK || precision == AnchorPrecision.WEEKEND
+      || precision == AnchorPrecision.MONTH || precision == AnchorPrecision.YEAR;
+  }
+
+  /** How a period in progress is named. */
+  private static String currentPeriodLabel(AnchorPrecision precision) {
+    return switch (precision) {
+      case WEEK -> "this week";
+      case WEEKEND -> "this weekend";
+      case MONTH -> "this month";
+      case YEAR -> "this year";
+      case DATETIME, DAY -> throw new IllegalArgumentException("Not a period: " + precision);
+    };
+  }
+
+  /** How a period is named before it starts; null for a day or a moment, which say "in N days". */
   private static String periodLabel(AnchorPrecision precision, LocalDate start, LocalDate today) {
     if (precision == null) {
       return null;
