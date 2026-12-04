@@ -184,8 +184,10 @@ final class SqliteTemporalStore {
   }
 
   /**
-   * {@link #visible} without the bound on when validity starts: a memory that is visible at the
-   * snapshot, or whose validity begins after it. Superseded and ended memories stay out.
+   * {@link #visible} with its bound on when validity starts widened: a memory that is visible at the
+   * snapshot, or whose validity begins after it but that was already stated (else recorded) by then.
+   * A past snapshot keeps knowledge time at now, so without the stated bound every memory stored
+   * after that instant would read as upcoming. Superseded and ended memories stay out.
    */
   static String visibleOrUpcoming(String memoryAlias, TemporalSnapshot snapshot) {
     return visibility(memoryAlias, snapshot, false);
@@ -195,9 +197,12 @@ final class SqliteTemporalStore {
     String m = memoryAlias.isEmpty() ? "memories" : memoryAlias;
     String world = "'" + timestamp(snapshot.asOf()) + "'";
     String known = "'" + timestamp(snapshot.knownAsOf()) + "'";
+    String start = started
+      ? " AND vs.valid_from <= " + world
+      : " AND (vs.valid_from <= " + world + " OR COALESCE(ar.stated_at, vs.recorded_from) <= " + world + ")";
     return m + ".forgotten = 0 AND EXISTS (SELECT 1 FROM assertion_revisions ar INDEXED BY idx_revision_memory CROSS JOIN validity_segments vs INDEXED BY idx_segment_revision ON ar.id = vs.revision_id "
       + "WHERE ar.memory_id = " + m + ".id AND vs.profile_id = " + m + ".profile_id"
-      + (started ? " AND vs.valid_from <= " + world : "")
+      + start
       + " AND (vs.valid_to IS NULL OR " + world + " < vs.valid_to) AND vs.recorded_from <= " + known
       + " AND vs.from_sequence <= " + snapshot.sequence()
       + " AND (vs.recorded_to IS NULL OR " + known + " < vs.recorded_to OR vs.to_sequence > " + snapshot.sequence() + "))";

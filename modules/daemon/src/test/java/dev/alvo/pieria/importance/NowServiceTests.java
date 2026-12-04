@@ -4,6 +4,8 @@ import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.importance.Anchor;
 import dev.alvo.pieria.domain.importance.Attention;
 import dev.alvo.pieria.domain.importance.Importance;
+import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.profile.Profile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -191,6 +193,23 @@ class NowServiceTests {
     assertThat(today.groups().get(0).items()).isEmpty();
     assertThat(contents(today.groups().get(1))).containsExactly("file the report");
     assertThat(today.groups().get(1).items().getFirst().urgency()).isEqualTo("past deadline");
+  }
+
+  @Test
+  void aPastViewLeavesOutWhatWasStatedAfterIt() {
+    String announced = fx.store.store(p.id(), Memory.of(MemoryType.FACT, "the office moves in March", "s", null,
+        "{\"stated_at\":\"2025-12-01T00:00:00Z\"}").withValidity(Instant.parse("2026-03-01T00:00:00Z"), null, null))
+      .stored().id();
+    String storedToday = fx.fact(p, "a note stored today");
+    fx.assess(p, announced, Importance.NORMAL, Anchor.NONE);
+    fx.assess(p, storedToday, Importance.NORMAL, Anchor.NONE);
+
+    NowView past = fx.now.now("now", "2026-01-05T12:00:00Z", null, 20, null, false);
+
+    assertThat(past.groups()).flatExtracting(NowView.GroupView::items).extracting(NowView.ItemView::content)
+      .containsExactly("the office moves in March");
+    assertThat(contents(read("now").groups().get(3)))
+      .containsExactlyInAnyOrder("the office moves in March", "a note stored today");
   }
 
   @Test

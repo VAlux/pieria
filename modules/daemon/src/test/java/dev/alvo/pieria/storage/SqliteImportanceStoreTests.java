@@ -474,6 +474,32 @@ class SqliteImportanceStoreTests {
   }
 
   @Test
+  void aPastSnapshotShowsOnlyWhatWasAlreadyStatedByThen() {
+    Instant now = Instant.now();
+    Instant past = now.minusSeconds(30L * 86400);
+    // Stated before the past instant, takes effect after today: upcoming at both instants.
+    String announced = statedFact("The office moves next quarter", past.minusSeconds(30L * 86400),
+      now.plusSeconds(30L * 86400));
+    // Stated after the past instant, takes effect after today: upcoming now, unknown back then.
+    String statedLater = statedFact("The team grows next quarter", past.plusSeconds(86400),
+      now.plusSeconds(30L * 86400));
+    // Stored today, with no stated time: current now, unknown back then.
+    String storedToday = put(p, MemoryType.FACT, "stored today", null);
+
+    TemporalSnapshot then = store.temporalSnapshot(past.toString(), null);
+    TemporalSnapshot current = store.temporalSnapshot(null, null);
+
+    assertThat(store.nowRows(p.id(), then)).extracting(r -> r.memory().id()).containsExactly(announced);
+    assertThat(store.nowRows(p.id(), current)).extracting(r -> r.memory().id())
+      .containsExactlyInAnyOrder(announced, statedLater, storedToday);
+  }
+
+  private String statedFact(String content, Instant statedAt, Instant validFrom) {
+    return store.store(p.id(), Memory.of(MemoryType.FACT, content, "s", null, "{\"stated_at\":\"" + statedAt + "\"}")
+      .withValidity(validFrom, null, null)).stored().id();
+  }
+
+  @Test
   void nowRowsRespectTheSnapshotWatermark() {
     String before = put(p, MemoryType.FACT, "stored before the snapshot", null);
     TemporalSnapshot snapshot = store.temporalSnapshot(null, null);

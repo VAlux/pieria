@@ -118,9 +118,12 @@ not urgent", 3 "Urgent, not important", 4 "Neither". Order inside a group:
 
 `GET /v1/profiles/{name}/now?asOf=&group=&limit=&cursor=&includeDismissed=` takes one transaction
 watermark and reads, through the same `ProfileScope` as recall, the memories of the space and its
-descendants that are visible **or not yet started** at `asOf` (the shared visibility predicate
-without its `valid_from` bound), so a fact recorded today that takes effect next Monday is already
-there. The owner (`profile`) is filled in only when the scope holds several spaces. The default
+descendants that are visible **or not yet started** at `asOf`, so a fact recorded today that takes
+effect next Monday is already there. A not-yet-started memory counts only when it was already stated
+by `asOf` (its `stated_at`, else when it was recorded): the shared visibility predicate with its
+`valid_from` bound widened to `valid_from <= asOf OR COALESCE(stated_at, recorded_from) <= asOf`. A
+past `asOf` keeps knowledge time at now, so without that bound every memory stated after it would
+show as upcoming. The owner (`profile`) is filled in only when the scope holds several spaces. The default
 `limit` is 20 per group (maximum 200); `cursor` pages one group and is read only with `group`.
 Memories with no assessment are not placed; the response counts them (`waiting`, and `failed` for
 those given up on). Dismissed memories are left out unless `includeDismissed`. Each item says who

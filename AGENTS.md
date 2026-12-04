@@ -111,8 +111,8 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   computed on every `/now` read from the anchor, the instant and the zone, so the same code answers
   "now" and "as of 1 October". `memory_attention` holds the person's corrections (importance, date,
   pin, dismissal); the model never writes it and it always wins, and a re-assess replaces only the
-  model's columns. `/now` reads memories that are current or not yet started at one watermark. See
-  `docs/phases/phase-19-now.md`.
+  model's columns. `/now` reads memories that are current or not yet started, and already stated by
+  then, at one watermark. See `docs/phases/phase-19-now.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
