@@ -33,6 +33,8 @@ export const qk = {
   globalConfig: ['config', 'global'] as const,
   profileConfig: (p: string) => ['profile', p, 'config'] as const,
   sleep: (p: string) => ['profile', p, 'sleep'] as const,
+  now: (p: string, asOf?: string | null) => ['profile', p, 'now', asOf ?? null] as const,
+  assessment: (p: string) => ['profile', p, 'assessment'] as const,
   wikiStatus: (p: string) => ['profile', p, 'wiki', 'status'] as const,
   wikiDir: (p: string, parent: string | null) => ['profile', p, 'wiki', 'dir', parent] as const,
   wikiPage: (p: string, id: string) => ['profile', p, 'wiki', 'page', id] as const,

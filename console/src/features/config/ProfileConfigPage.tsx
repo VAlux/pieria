@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { errorMessage } from '../../api/client';
 import { configSchema, profileConfig, saveProfileConfig, type ConfigField } from '../../api/config';
+import { assessmentStatus } from '../../api/now';
 import { qk } from '../../api/queries';
 import { integer, plural } from '../../lib/format';
 import { profileUrl } from '../../lib/routes';
@@ -10,6 +11,7 @@ import { Button, SearchField, Segmented, cx } from '../../ui/controls';
 import { Card, ErrorBanner, Page, PageHeader, PageIntro, SkeletonRows } from '../../ui/display';
 import { useToast } from '../../ui/overlay';
 import { useProfile } from '../shell/context';
+import { AssessmentPanel } from './AssessmentPanel';
 import { FieldControl, FieldRow } from './fields';
 import { changedKeys, flatten, summarize, unflatten } from './model';
 import styles from './config.module.css';
@@ -18,6 +20,7 @@ const SECTIONS: { id: string; title: string; note?: string; open: boolean }[] = 
   { id: 'channels', title: 'Retrieval channels', note: 'Weights feed reciprocal-rank fusion. 0 disables a channel.', open: true },
   { id: 'fusion', title: 'Fusion & limits', open: true },
   { id: 'wiki', title: 'Wiki', open: true },
+  { id: 'importance', title: 'Now & importance', open: true },
   { id: 'sleep', title: 'Sleep', open: true },
   { id: 'graph', title: 'Graph traversal', open: false },
   { id: 'code-graph', title: 'Code graph', open: false },
@@ -33,6 +36,7 @@ export function ProfileConfigPage() {
   const toast = useToast();
   const schema = useQuery({ queryKey: qk.configSchema, queryFn: ({ signal }) => configSchema(signal), staleTime: Infinity });
   const detail = useQuery({ queryKey: qk.profileConfig(profile), queryFn: ({ signal }) => profileConfig(profile, signal) });
+  const assessment = useQuery({ queryKey: qk.assessment(profile), queryFn: ({ signal }) => assessmentStatus(profile, signal) });
   const fields = useMemo(() => (schema.data ?? []).filter(f => f.scope === 'profile'), [schema.data]);
   const saved = useMemo(() => flatten(detail.data?.overrides), [detail.data]);
   const globals = useMemo(() => flatten(detail.data?.global), [detail.data]);
@@ -162,6 +166,7 @@ export function ProfileConfigPage() {
                         control={<FieldControl field={f} value={effective(f.key)} inherited={!(f.key in draft)} onChange={v => set(f.key, v)} />} />
                     ))}
                   </div>
+                  {section.id === 'importance' && <AssessmentPanel profile={profile} />}
                   <span className={styles.cardNote}>Inherited values show in grey; typing a value creates an override.</span>
                 </Card>
               );
@@ -174,6 +179,9 @@ export function ProfileConfigPage() {
         <div role="status" className={styles.dirtyBar}>
           <strong>{plural(dirty.length, 'unsaved change')}</strong>
           <span>Applied live to the next recall — no restart.</span>
+          {dirty.includes('importance.priorities') && assessment.data && (
+            <span>Saving re-assesses {integer(assessment.data.assessable)} memories in this space and its sub-spaces.</span>
+          )}
           {apply.error && <span className={styles.fieldError}>{errorMessage(apply.error)}</span>}
           <span className={styles.grow} />
           <Button size="lg" onClick={() => setDraft(saved)}>Discard</Button>

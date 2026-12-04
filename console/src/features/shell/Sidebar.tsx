@@ -86,7 +86,8 @@ export function Sidebar() {
 
       <div id="console-menu" className={styles.menu}>
       <Group>
-        <NavItem to={url('')} icon="overview" label="Overview" active={section === ''} />
+        <NavItem to={url('')} icon="now" label="Now" active={section === '' || section === 'now'} />
+        <NavItem to={url('overview')} icon="overview" label="Overview" active={section === 'overview'} />
       </Group>
 
       <Group label="Knowledge">

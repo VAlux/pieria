@@ -5,6 +5,7 @@ import { lastProfile } from './lib/storage';
 import { legacyTarget, profileUrl } from './lib/routes';
 import { AppShell } from './features/shell/AppShell';
 import { MemoriesPage } from './features/memories/MemoriesPage';
+import { NowPage } from './features/now/NowPage';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { RecallPage } from './features/recall/RecallPage';
 import { CreateProfileDialog } from './features/profiles/CreateProfileDialog';
@@ -52,7 +53,9 @@ export const routes = [
     element: <AppShell />,
     hydrateFallbackElement: <Page><SkeletonRows rows={4} /></Page>,
     children: [
-      { index: true, element: <OverviewPage /> },
+      { index: true, element: <NowPage /> },
+      { path: 'now', element: <NowPage /> },
+      { path: 'overview', element: <OverviewPage /> },
       { path: 'memories', element: <MemoriesPage /> },
       { path: 'memories/new', element: <MemoriesPage adding /> },
       { path: 'memories/:memoryId', element: <MemoriesPage /> },

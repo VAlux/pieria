@@ -34,6 +34,7 @@ const MODEL_ROWS = [
 ] as const;
 
 const INHERITED_GROUPS = [
+  { section: 'importance', title: 'Now & importance', note: 'priorities note, urgency thresholds, zone and assessment worker' },
   { section: 'rerank', title: 'Reranking', note: 'retrieval defaults · profiles may override any of them' },
   { section: 'wiki', title: 'Wiki', note: 'disabled by default · queue, batch and inference deadlines' },
   { section: 'sleep', title: 'Sleep', note: 'automatic sleep, budget, idle and graph batching' },

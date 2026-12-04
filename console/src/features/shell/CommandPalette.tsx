@@ -34,7 +34,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const commands = useMemo<Command[]>(() => {
     const go = (sub: string) => () => { onClose(); navigate(profileUrl(profile, sub)); };
     const views: [string, string, IconName][] = [
-      ['Overview', '', 'overview'], ['Memories', 'memories', 'memories'], ['Wiki', 'wiki', 'wiki'],
+      ['Now', '', 'now'], ['Overview', 'overview', 'overview'], ['Memories', 'memories', 'memories'], ['Wiki', 'wiki', 'wiki'],
       ['Entity graph', 'graph', 'graph'], ['Recall', 'recall', 'recall'], ['Activity', 'activity', 'activity'],
       ['Background tasks', 'tasks', 'tasks'], ['Sources', 'sources', 'download'], ['Profiles', 'profiles', 'tree'],
       ['Profile config', 'config', 'config'], ['Global config', 'settings', 'global']
