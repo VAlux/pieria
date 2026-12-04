@@ -1,5 +1,8 @@
 package dev.alvo.pieria.config;
 
+import dev.alvo.pieria.api.response.AssessmentStatusResponse;
+import dev.alvo.pieria.api.response.ReassessResponse;
+import dev.alvo.pieria.api.response.ReassessResult;
 import dev.alvo.pieria.api.response.SleepResult;
 import dev.alvo.pieria.api.response.SleepRunListResponse;
 import dev.alvo.pieria.api.response.SleepRunResponse;
@@ -104,7 +107,10 @@ public class DaemonNativeHints implements RuntimeHintsRegistrar {
       SleepStartResponse.class,
       SleepStatusResponse.class,
       SleepRunResponse.class,
-      SleepRunListResponse.class
+      SleepRunListResponse.class,
+      ReassessResult.class,
+      ReassessResponse.class,
+      AssessmentStatusResponse.class
     };
   }
 

@@ -8,6 +8,7 @@ import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -22,12 +23,17 @@ public class ProfileConfigService {
 
   private static final Logger log = LoggerFactory.getLogger(ProfileConfigService.class);
 
+  private static final DaemonOverrides EMPTY = new DaemonOverrides(null, null);
+
   private final MemoryStore store;
   private final EffectiveConfigResolver configResolver;
+  private final ApplicationEventPublisher events;
 
-  public ProfileConfigService(MemoryStore store, EffectiveConfigResolver configResolver) {
+  public ProfileConfigService(MemoryStore store, EffectiveConfigResolver configResolver,
+                              ApplicationEventPublisher events) {
     this.store = store;
     this.configResolver = configResolver;
+    this.events = events;
   }
 
   /**
@@ -88,12 +94,14 @@ public class ProfileConfigService {
     configResolver.global().sleep().overlay(overrides.sleep());
     configResolver.global().importance().overlay(overrides.importance());
     Profile profile = store.getOrCreateProfile(profileName);
+    DaemonOverrides before = storedOverrides(profile.id());
     if (overrides.isEmpty()) {
       store.clearProfileConfig(profile.id());
     } else {
       store.putProfileConfig(profile.id(), ConfigCodec.toJson(overrides));
     }
     configResolver.invalidate(profile.id());
+    events.publishEvent(new ProfileConfigChanged(profile.id(), before, overrides.isEmpty() ? EMPTY : overrides));
 
     return effectiveFor(profile.id());
   }
@@ -113,8 +121,10 @@ public class ProfileConfigService {
    */
   public void delete(String profileName) {
     store.findProfile(profileName).ifPresent(profile -> {
+      DaemonOverrides before = storedOverrides(profile.id());
       store.clearProfileConfig(profile.id());
       configResolver.invalidate(profile.id());
+      events.publishEvent(new ProfileConfigChanged(profile.id(), before, EMPTY));
     });
   }
 

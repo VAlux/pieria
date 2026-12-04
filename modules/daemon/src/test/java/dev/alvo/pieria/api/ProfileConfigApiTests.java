@@ -69,7 +69,7 @@ class ProfileConfigApiTests {
 
     store = new SqliteMemoryStore(JdbcClient.create(dataSource));
     resolver = new EffectiveConfigResolver(globalProps(), store);
-    controller = new ProfileConfigController(new ProfileConfigService(store, resolver));
+    controller = new ProfileConfigController(new ProfileConfigService(store, resolver, _ -> { }));
     retrieval = new RetrievalService(store, new FakeModelGateway(), new DeterministicQueryAnalyzer(),
       new NoOpCodeIndexStore(), resolver, TraceProperties.defaults());
   }
@@ -154,7 +154,7 @@ class ProfileConfigApiTests {
     // Fresh resolver over the same store simulates a daemon restart.
     EffectiveConfigResolver restarted = new EffectiveConfigResolver(globalProps(), store);
     ProfileConfigController restartedController =
-      new ProfileConfigController(new ProfileConfigService(store, restarted));
+      new ProfileConfigController(new ProfileConfigService(store, restarted, _ -> { }));
     assertThat(restartedController.get("p").at("/ingestion/chunk-size-chars").asInt()).isEqualTo(8000);
   }
 

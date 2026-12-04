@@ -53,7 +53,7 @@ class ProfileConfigDetailTests {
     SqliteMemoryStore store = new SqliteMemoryStore(JdbcClient.create(dataSource));
     PieriaProperties props = globalProps();
     EffectiveConfigResolver resolver = new EffectiveConfigResolver(props, store);
-    controller = new ProfileConfigController(new ProfileConfigService(store, resolver));
+    controller = new ProfileConfigController(new ProfileConfigService(store, resolver, _ -> { }));
   }
 
   @AfterEach
