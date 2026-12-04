@@ -215,9 +215,9 @@ public interface ModelGateway {
   /**
    * Judge how much each memory matters and whether it carries a date that makes it time-sensitive
    * (small model). {@code priorities} is the person's own statement of what matters, possibly
-   * empty. The answer is either {@code List.of()}, meaning no answer, or aligned 1:1 with
-   * {@code items}, with {@code null} for each item the reply did not answer usably. The default has
-   * no model to ask and so gives no answer.
+   * empty. The answer is either {@code List.of()}, meaning no answer: the call failed, which says
+   * nothing about the memories; or aligned 1:1 with {@code items}, with {@code null} for each item
+   * the reply did not answer usably. The default has no model to ask and so gives no answer.
    */
   default List<ModelJudgement> assessImportance(List<String> priorities, List<AssessmentItem> items) {
     return List.of();

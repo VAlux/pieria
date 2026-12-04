@@ -202,14 +202,93 @@ class AssessmentWorkerTests {
   }
 
   @Test
-  void anEmptyReplyRetriesEveryMemoryOneByOne() {
-    fact("one");
-    fact("two");
+  void anEmptyBatchReplyIsAFailedCallAndChargesNoAttempt() {
+    String one = fact("one");
+    String two = fact("two");
     gateway.setImportanceReply(List.of());
 
-    assertThat(worker().drainOnce()).isEqualTo(2);
+    assertThat(worker().drainOnce()).isZero();
 
-    assertThat(gateway.assessBatchSizes()).containsExactly(2, 1, 1);
+    assertThat(gateway.assessBatchSizes()).containsExactly(2);
+    assertThat(store.drainAssessmentQueue(10)).containsExactly(
+      new AssessmentQueueEntry(one, 0), new AssessmentQueueEntry(two, 0));
+  }
+
+  @Test
+  void aFailedBatchCallLeavesTheOtherSpacesQueuedAndEndsTheTick() {
+    Profile b = store.getOrCreateProfile("b");
+    String a1 = fact("a1");
+    String b1 = put(b, MemoryType.FACT, "b1", null, null);
+    ScriptedClassifier scripted = new ScriptedClassifier((List<ModelJudgement>) null);
+
+    assertThat(worker(20, 3, "", scripted).drainOnce()).isZero();
+
+    assertThat(scripted.sizes).containsExactly(1);
+    assertThat(store.drainAssessmentQueue(10)).containsExactly(
+      new AssessmentQueueEntry(a1, 0), new AssessmentQueueEntry(b1, 0));
+  }
+
+  @Test
+  void anEmptySingleRetryEndsTheTickWithoutChargingAnAttempt() {
+    Profile b = store.getOrCreateProfile("b");
+    String first = fact("one");
+    String second = fact("two");
+    String third = fact("three");
+    String other = put(b, MemoryType.FACT, "b1", null, null);
+    ScriptedClassifier scripted = new ScriptedClassifier(Arrays.asList(NORMAL, null, NORMAL), List.of());
+
+    assertThat(worker(20, 3, "", scripted).drainOnce()).isEqualTo(2);
+
+    // The lines the batch answered are kept; the retry that failed stops every further call.
+    assertThat(scripted.sizes).containsExactly(3, 1);
+    assertThat(assessmentOf(first)).isNotNull();
+    assertThat(assessmentOf(third)).isNotNull();
+    assertThat(store.drainAssessmentQueue(10)).containsExactly(
+      new AssessmentQueueEntry(second, 0), new AssessmentQueueEntry(other, 0));
+  }
+
+  @Test
+  void aSingleRetryAnsweringNothingUsableChargesAnAttempt() {
+    String first = fact("one");
+    String second = fact("two");
+    ScriptedClassifier scripted = new ScriptedClassifier(Arrays.asList(NORMAL, null), Arrays.asList((ModelJudgement) null));
+
+    assertThat(worker(20, 3, "", scripted).drainOnce()).isEqualTo(1);
+
+    assertThat(scripted.sizes).containsExactly(2, 1);
+    assertThat(assessmentOf(first)).isNotNull();
+    assertThat(store.drainAssessmentQueue(10)).containsExactly(new AssessmentQueueEntry(second, 1));
+  }
+
+  /** Answers each call with the next scripted reply (null allowed), then with NORMAL for every item. */
+  private static final class ScriptedClassifier implements ImportanceClassifier {
+    private final List<List<ModelJudgement>> replies;
+    private int next;
+    final List<Integer> sizes = new ArrayList<>();
+
+    @SafeVarargs
+    ScriptedClassifier(List<ModelJudgement>... replies) {
+      this.replies = Arrays.asList(replies);
+    }
+
+    @Override
+    public List<ModelJudgement> classify(List<String> priorities, List<AssessmentItem> items) {
+      sizes.add(items.size());
+      if (next < replies.size()) {
+        return replies.get(next++);
+      }
+      return items.stream().map(_ -> NORMAL).toList();
+    }
+
+    @Override
+    public String name() {
+      return "scripted";
+    }
+
+    @Override
+    public String model() {
+      return null;
+    }
   }
 
   @Test

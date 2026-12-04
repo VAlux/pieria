@@ -23,8 +23,8 @@ import java.util.Map;
 /**
  * Judges the memories waiting in the assessment queue. Rule-only kinds that still arrive through the
  * queue (the backfill) get a rule row without a model call; the rest go to the classifier, one call
- * per space, with a single-memory retry for each line the batch left unanswered. Every store write
- * happens on the calling thread.
+ * per space, with a single-memory retry for each line the batch left unanswered. A failed call (an
+ * empty reply) ends the tick and charges no attempt. Every store write happens on the calling thread.
  */
 @Component
 public class AssessmentWorker {
@@ -95,7 +95,14 @@ public class AssessmentWorker {
     }
     int written = 0;
     for (Map.Entry<String, List<Pending>> space : bySpace.entrySet()) {
-      written += assessSpace(space.getKey(), space.getValue(), now);
+      SpaceOutcome outcome = assessSpace(space.getKey(), space.getValue(), now);
+      written += outcome.written();
+      if (outcome.callFailed()) {
+        // A failed call (often a timeout) would fail again for every row behind it, each costing a
+        // full timeout on the shared scheduler thread; leave the rest queued for the next tick.
+        log.warn("importance assessment model call gave no answer; the remaining memories stay queued for the next pass");
+        break;
+      }
     }
     return written;
   }
@@ -129,20 +136,38 @@ public class AssessmentWorker {
     return live;
   }
 
-  private int assessSpace(String profileId, List<Pending> space, Instant now) {
+  /**
+   * One space's batch. An empty (or null) reply is a failed call: no attempt is charged and nothing
+   * is retried. A reply of the wrong size, and each line it left unanswered, is retried one memory at
+   * a time; a retry that fails the same way stops further calls and leaves its memory queued, while a
+   * retry that answers nothing usable charges the memory an attempt.
+   */
+  private SpaceOutcome assessSpace(String profileId, List<Pending> space, Instant now) {
     List<String> chain = priorities.forProfile(profileId);
     String hash = PrioritiesChain.hash(chain);
     List<AssessmentItem> items = space.stream().map(AssessmentWorker::item).toList();
 
     List<ModelJudgement> reply = classifier.classify(chain, items);
-    boolean aligned = reply != null && reply.size() == items.size();
+    if (noAnswer(reply)) {
+      return new SpaceOutcome(0, true);
+    }
+    boolean aligned = reply.size() == items.size();
+    boolean callFailed = false;
     int written = 0;
     for (int i = 0; i < space.size(); i++) {
+      Memory memory = space.get(i).memory();
       ModelJudgement judgement = aligned ? reply.get(i) : null;
       if (judgement == null) {
-        judgement = classifyOne(chain, items.get(i));
+        if (callFailed) {
+          continue; // a call has failed this tick: leave the memory queued, uncharged
+        }
+        List<ModelJudgement> one = classifier.classify(chain, List.of(items.get(i)));
+        if (noAnswer(one)) {
+          callFailed = true;
+          continue;
+        }
+        judgement = one.size() == 1 ? one.getFirst() : null;
       }
-      Memory memory = space.get(i).memory();
       if (judgement == null) {
         store.recordAssessmentFailure(memory.id());
         continue;
@@ -152,12 +177,16 @@ public class AssessmentWorker {
         classifier.name(), classifier.model(), hash, now));
       written++;
     }
-    return written;
+    return new SpaceOutcome(written, callFailed);
   }
 
-  private ModelJudgement classifyOne(List<String> chain, AssessmentItem item) {
-    List<ModelJudgement> one = classifier.classify(chain, List.of(item));
-    return one != null && one.size() == 1 ? one.getFirst() : null;
+  /** An empty or null reply: the call failed, so it says nothing about the memories asked about. */
+  private static boolean noAnswer(List<ModelJudgement> reply) {
+    return reply == null || reply.isEmpty();
+  }
+
+  /** What one space's batch wrote, and whether a model call failed so the tick should end. */
+  private record SpaceOutcome(int written, boolean callFailed) {
   }
 
   private static AssessmentItem item(Pending pending) {

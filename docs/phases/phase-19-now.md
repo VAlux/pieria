@@ -54,9 +54,15 @@ urgent, important and not urgent, urgent and not important, neither.
 - If the extraction model is not usable, the worker leaves the model-bound rows queued and writes
   nothing. It asks only when model work is pending, so an idle daemon never probes the provider.
 - **Failures:** when a reply misses some lines, only those memories are retried one per call. A reply
-  with nothing parseable retries every memory singly. A memory that still fails gets `attempts + 1`;
-  at `max-attempts` its queue row is dropped and it stays unassessed (counted as failed). A queue row
-  of a memory that is gone or forgotten is dropped.
+  with nothing parseable, or of the wrong size, retries every memory singly. A memory that still
+  fails gets `attempts + 1`; at `max-attempts` its queue row is dropped and it stays unassessed
+  (counted as failed). A queue row of a memory that is gone or forgotten is dropped.
+- **A failed call is not a failed memory.** `assessImportance` returns an empty list only when the
+  call itself failed (a timeout, an unreachable model). The worker then logs one WARN, charges no
+  attempt, retries nothing, leaves that space's rows and every other space's rows queued, and ends
+  the tick. A single-memory retry that fails the same way also ends the tick without an attempt; one
+  that answers but not usably charges the attempt. So a timing-out local model costs one timeout per
+  tick on the shared scheduler thread, and the backfill cannot burn every row's attempts.
 - `saveAssessment` writes nothing for a memory forgotten while it was being assessed. Forgetting
   deletes the queue, assessment and attention rows. SQLite foreign keys are not enforced here, so the
   deletes are explicit, and so is the cleanup on profile deletion.
