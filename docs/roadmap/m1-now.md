@@ -1,6 +1,6 @@
 # M1 — Now: importance and urgency
 
-- **Status:** design approved by the owner on 2026-12-03; implementation plan written, not started.
+- **Status:** implemented on branch `m1-now`; awaiting the owner's deploy and manual quality check (spec §6). What shipped is in [phase 19](../phases/phase-19-now.md).
 - **Depends on:** nothing
 - **Unblocks:**
   - [M3 Space overview](m3-space-overview.md), which shows a Now summary;
@@ -93,10 +93,10 @@ These are listed in the design's §8:
 | Sub-plan | Status | Link |
 |---|---|---|
 | Importance, urgency and the Now screen (design) | approved | [2026-12-03-importance-urgency-now-design.md](../superpowers/specs/2026-12-03-importance-urgency-now-design.md) |
-| Implementation plan | written, not started | [2026-12-03-importance-urgency-now.md](../superpowers/plans/2026-12-03-importance-urgency-now.md) |
+| Implementation plan | implemented | [2026-12-03-importance-urgency-now.md](../superpowers/plans/2026-12-03-importance-urgency-now.md) |
 | Jev classifier (follow-up) | not started | design §5.12 |
 
 ## Open questions
 
 The design records nine decisions made without the owner, in its §1 "Calls made in this design".
-They're open until the owner approves the design.
+The owner approved them with the design on 2026-12-03.

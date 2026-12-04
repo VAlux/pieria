@@ -128,6 +128,12 @@ Endpoints added for the console (all under `/v1`):
   recall over sub-profiles names each memory's owning `profile`. The console's
   Profiles page (`/p/{name}/profiles`) creates, moves (drag and drop, or a
   "Move to…" menu) and deletes profiles
+- Now (importance and urgency): `profiles/{name}/now` (four groups at one instant, paged by
+  group), `PUT profiles/{name}/memories/{id}/attention`, `assessment/status` and
+  `POST assessment/reassess` (an `assessment` task). The Now screen is the space's landing page
+  (`/p/{profile}` and `/p/{profile}/now`); Overview moved to `/p/{profile}/overview`. The profile
+  Config page gets the priorities note and the thresholds, and the global Config page a
+  "Now & importance" group for `pieria.importance.*`
 
 Console checks: `npm ci && npm run typecheck && npm test && npm run build` in
 `console/`. `PIERIA_DAEMON_URL=http://127.0.0.1:8078 npm run dev` points the dev

@@ -48,6 +48,10 @@ the durable memory that survives compaction and restarts:
   recall can traverse from a first-wave hit to what it's connected to.
 - **Sleep** — while the daemon is idle it goes back over new memories, adds missing graph links,
   re-checks contradictions without ingest's time limit, and refreshes clusters.
+- **Now** — a background worker judges every memory's importance and finds any deadline or
+  scheduled date in it. The console opens on Now, which groups memories as important and urgent,
+  important, urgent, and neither, and `pieria now` prints the same view. Urgency is worked out
+  from the date every time you look, so it never goes stale, and your corrections always win.
 - **Code intelligence** — `pieria onboard --source-code` builds a tree-sitter symbol and
   call graph over Java, Kotlin, Scala, JavaScript/TypeScript, SCSS, Python, Go, Rust, Ruby, PHP,
   C#, C/C++, and Swift, making the codebase itself a
@@ -550,6 +554,8 @@ pieria status | start | stop | restart | logs      # daemon lifecycle
 pieria harness install | uninstall | list          # wire an agent harness
 pieria onboard [TARGET...]                         # seed a profile from docs / PDFs / URLs / code
 pieria sleep                                        # consolidate never-slept memories
+pieria now [--as-of DATE]                           # what matters now, in four groups
+pieria assess status | reassess [--wait]           # importance assessment progress; re-assess a space
 pieria task [<id>] | task list | task kill <id>    # inspect and control daemon tasks
 pieria config show | config sync                   # inspect / push layered configuration
 pieria update                                      # self-update binaries and restart
@@ -610,6 +616,10 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | POST   | `/v1/profiles/{name}/code/async`      | Index as a background task, optional summarization. |
 | GET    | `/v1/profiles/{name}/code/status`     | Code-index counts.                          |
 | POST   | `/v1/profiles/{name}/onboard/async`   | Onboard an ordered source plan; graph enrichment becomes a child task. |
+| GET    | `/v1/profiles/{name}/now`             | What matters now in four groups (`asOf`, `group`, `limit`, `cursor`, `includeDismissed`), over the profile and its sub-profiles. |
+| PUT    | `/v1/profiles/{name}/memories/{id}/attention` | Correct importance, date, pin or dismissal. |
+| GET    | `/v1/profiles/{name}/assessment/status` | Assessment queue depth, failures and last assessment. |
+| POST   | `/v1/profiles/{name}/assessment/reassess` | Re-queue the profile and its sub-profiles for assessment, as a task. |
 | POST   | `/v1/profiles/{name}/sleep/async`     | Start an on-demand sleep (`?limit=N`); `409` with the running task id if one is running. |
 | GET    | `/v1/profiles/{name}/sleep`           | Never-slept count, effective settings, last run, whether auto is due (no model call). |
 | GET    | `/v1/profiles/{name}/sleep/runs`      | Sleep run history, newest first.            |

@@ -1,6 +1,6 @@
 # Pieria roadmap: from agent memory to a personal knowledge center
 
-- **Updated:** 2026-12-03
+- **Updated:** 2026-12-04
 - **Status:** direction agreed with the owner. Milestone contents are a mix of owner decisions and
   proposals; each milestone page says which is which.
 
@@ -87,7 +87,7 @@ New with this direction:
 | | Milestone | Goal in one line | Status | Depends on |
 |---|---|---|---|---|
 | [M0](m0-direction-and-groundwork.md) | Direction and groundwork | Docs, console navigation and plain language say what Pieria now is; developer features become an optional pack | Proposed | — |
-| [M1](m1-now.md) | Now: importance and urgency | Every memory classified on the Eisenhower matrix; a Now screen and API | **Design approved, plan written** | — |
+| [M1](m1-now.md) | Now: importance and urgency | Every memory classified on the Eisenhower matrix; a Now screen and API | **Implemented, awaiting verification** | — |
 | [M2](m2-drop-in-ingestion.md) | Drop-in ingestion and original documents | Throw in a link, PDF, Word or Excel file; keep the original and cite it | Agreed, not designed | — |
 | [M3](m3-space-overview.md) | Space overview | The whole picture of a space: topics, people, sources, changes, and what matters now | Agreed, not designed | M1 |
 | [M4](m4-privacy-controls.md) | Privacy controls | Per-space model policy and encryption at rest, before the most sensitive sources arrive | Proposed | — |
@@ -176,3 +176,4 @@ Phase numbers continue from [phase 18](../phases/phase-18-sleep.md).
 | 2026-12-03 | Importance comes from the model's general sense, refined by the person's corrections, plus optional priorities per space | [M1 design](../superpowers/specs/2026-12-03-importance-urgency-now-design.md) |
 | 2026-12-03 | Classification runs on a separate queue and worker (not in extraction, not in sleep) | [M1 design §4](../superpowers/specs/2026-12-03-importance-urgency-now-design.md) |
 | 2026-12-03 | M1 design approved, including its own calls (§1); implementation plan written | [M1 plan](../superpowers/plans/2026-12-03-importance-urgency-now.md) |
+| 2026-12-04 | M1 implemented on branch m1-now (Tasks 1–11) | [Phase 19](../phases/phase-19-now.md) |

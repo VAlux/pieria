@@ -1,8 +1,9 @@
 # Importance, urgency and the Now screen — Design
 
 - **Date:** 2026-12-03
-- **Status:** approved by the owner on 2026-12-03, including the calls in §1; implemented by
-  [the plan](../plans/2026-12-03-importance-urgency-now.md)
+- **Status:** approved by the owner on 2026-12-03, including the calls in §1; implemented on branch
+  `m1-now` by [the plan](../plans/2026-12-03-importance-urgency-now.md); see
+  [phase 19](../../phases/phase-19-now.md)
 - **Part of:** milestone [M1 — Now: importance and urgency](../../roadmap/m1-now.md) of the
   [roadmap](../../roadmap/README.md), which repositions Pieria from agent memory to a personal
   knowledge center for any person.

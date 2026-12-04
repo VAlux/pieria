@@ -75,7 +75,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   and filters read from it. Every path with no origin must keep byte-identical prompts, so harvesting
   cannot regress conversation extraction or synthesis. See
   `docs/phases/phase-16-knowledge-harvesters.md`.
-- **Profiles form a tree; only recall reads across it**: `profiles.parent_id` links a profile to its
+- **Profiles form a tree; only recall and Now read across it**: `profiles.parent_id` links a profile to its
   parent, and names stay flat. Writes always land in one profile, and supersession, conflict
   detection, clusters and the wiki stay per profile. A recall resolves the requested profile's
   subtree once, next to the transaction watermark, and binds it as a `ProfileScope` the way it binds
@@ -84,7 +84,8 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   with no children must run exactly the SQL and prompts it did before, so the owner label
   (`[profile: …]`) and its synthesis guidance appear only when the scope holds several profiles.
   Competing keyed facts from different children are both returned, each labelled with its owner.
-  A child's cluster is judged in the child. The parent's config and usage counters apply. Deleting a
+  A child's cluster is judged in the child. The parent's config and usage counters apply. `/now` reads
+  the subtree the same way, through the same `ProfileScope`. Deleting a
   profile moves its children up to its parent. See `docs/phases/phase-17-hierarchical-profiles.md`.
 - **Sleep stamps what it looked at, and only once**: a `sleep` run covers memories that have never
   slept, through graph, then contradictions, then clusters. Each memory gets `slept_at` = the run's
@@ -102,6 +103,16 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   boundary; on-demand runs never yield. `graph_adopted_at` stays the graph stage's own idempotence
   mark, which onboarding and harvest still set through `GraphAdoptionService`. See
   `docs/phases/phase-18-sleep.md`.
+- **Urgency is computed at read time, never stored**: the assessment worker stores only an importance
+  label and a time anchor per memory. The model quotes a date phrase, and Java resolves it with
+  `DatePhrases` against the day the memory was stated; a phrase that is not in the memory's content,
+  or cannot be resolved, leaves the anchor `unresolved` ("date unclear", never urgent), because
+  guessing a date is how a stale "overdue" gets onto the screen. Urgency and the four groups are
+  computed on every `/now` read from the anchor, the instant and the zone, so the same code answers
+  "now" and "as of 1 October". `memory_attention` holds the person's corrections (importance, date,
+  pin, dismissal); the model never writes it and it always wins, and a re-assess replaces only the
+  model's columns. `/now` reads memories that are current or not yet started at one watermark. See
+  `docs/phases/phase-19-now.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
@@ -120,6 +131,9 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | PUT / PATCH / DELETE | `/` (the profile itself) | Create (optional parent), move under a parent, delete (children move up) |
 | GET | `/export` | Export all memories (NDJSON) |
 | POST / GET | `/sleep/async`, `/sleep`, `/sleep/runs` | Start an on-demand sleep, read its status, list run history |
+| GET | `/now` | What matters now in four groups, as of an instant, over the profile and its children |
+| PUT | `/memories/{id}/attention` | Correct importance, date, pin or dismissal; the person's value always wins |
+| GET / POST | `/assessment/status`, `/assessment/reassess` | Assessment queue progress; re-queue the space as a task |
 | various | `/sources`, `/v1/harvesters` | Harvest sources and installed harvesters; see `docs/phases/phase-16-knowledge-harvesters.md` |
 
 The web console uses further read/control endpoints (memory search and paging, sessions, topic keys,
