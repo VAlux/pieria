@@ -316,10 +316,131 @@ class SqliteImportanceStoreTests {
 
     int added = store.backfillAssessmentQueue(Instant.now().plusSeconds(60));
 
+    // e was queued when it was stored, so it stays ahead of the bulk rows the backfill adds.
     assertThat(added).isEqualTo(2);
     assertThat(queued()).containsExactly(e, a, b);
     assertThat(store.drainAssessmentQueue(10).getFirst().attempts()).isEqualTo(1);
     assertThat(store.backfillAssessmentQueue(Instant.now().plusSeconds(120))).isZero();
+  }
+
+  @Test
+  void backfillReadsVisibilityAtTheInstantItIsGiven() {
+    Instant t = Instant.parse("2026-11-01T00:00:00Z");
+    String current = putAt(p, "current", t);
+    String later = store.store(p.id(), new Memory(null, "s", MemoryType.FACT, "starts next month", null, null, false,
+      "{}", null, t.plusSeconds(1)).withValidity(Instant.now().plusSeconds(30L * 86400), null, null)).stored().id();
+    clearQueue();
+
+    // Read now, only the current memory is visible, so it would go first; read at an instant after
+    // the second one starts, both are, and the newest goes first.
+    store.backfillAssessmentQueue(Instant.now().plusSeconds(60L * 86400));
+
+    assertThat(queued()).containsExactly(later, current);
+  }
+
+  @Test
+  void backfillGroupsRowsBySpaceNewestFirst() {
+    Profile other = store.getOrCreateProfile("importance-other");
+    Instant t = Instant.parse("2026-11-01T00:00:00Z");
+    String a1 = putAt(p, "a1", t);
+    String b1 = putAt(other, "b1", t.plusSeconds(1));
+    String a2 = putAt(p, "a2", t.plusSeconds(2));
+    String b2 = putAt(other, "b2", t.plusSeconds(3));
+    clearQueue();
+
+    store.backfillAssessmentQueue(Instant.now());
+
+    List<String> order = queued();
+    List<String> first = p.id().compareTo(other.id()) < 0 ? List.of(a2, a1) : List.of(b2, b1);
+    List<String> second = p.id().compareTo(other.id()) < 0 ? List.of(b2, b1) : List.of(a2, a1);
+    assertThat(order).containsExactly(first.get(0), first.get(1), second.get(0), second.get(1));
+  }
+
+  private String putAt(Profile profile, String content, Instant createdAt) {
+    return store.store(profile.id(), new Memory(null, "s", MemoryType.FACT, content, null, null, false, "{}", null,
+      createdAt)).stored().id();
+  }
+
+  @Test
+  void aStoredOrRevisedMemoryDrainsBeforeEarlierBulkRows() {
+    List<String> bulk = new java.util.ArrayList<>();
+    for (int i = 0; i < 50; i++) {
+      bulk.add(put(p, MemoryType.FACT, "bulk " + i, null));
+    }
+    clearQueue();
+    assertThat(store.backfillAssessmentQueue(Instant.now())).isEqualTo(50);
+
+    String stored = put(p, MemoryType.FACT, "just stored", null);
+    var revision = store.revisions(p.id(), bulk.getFirst()).getLast();
+    String revised = store.revise(p.id(), bulk.getFirst(), new RevisionRequest(revision.assertionId(),
+      revision.revisionId(), "bulk 0, corrected", null, null, null)).memoryId();
+
+    assertThat(store.drainAssessmentQueue(2)).extracting(AssessmentQueueEntry::memoryId)
+      .containsExactly(stored, revised);
+    assertThat(queued()).hasSize(52);
+  }
+
+  @Test
+  void restoringABackfilledMemoryRaisesItsRowToTheFront() {
+    Instant t = Instant.parse("2026-11-01T00:00:00Z");
+    String again = putAt(p, "stored again", t);
+    for (int i = 1; i <= 5; i++) {
+      putAt(p, "bulk " + i, t.plusSeconds(i));
+    }
+    clearQueue();
+    store.backfillAssessmentQueue(Instant.now());
+    assertThat(queued()).hasSize(6).last().isEqualTo(again);
+
+    assertThat(putAt(p, "stored again", t)).isEqualTo(again);
+
+    assertThat(store.drainAssessmentQueue(1)).extracting(AssessmentQueueEntry::memoryId).containsExactly(again);
+    assertThat(queued()).hasSize(6);
+  }
+
+  @Test
+  void storingRuleOnlyMemoriesWritesTheirRuleRowsAndQueuesNothing() {
+    String cluster = put(p, MemoryType.CLUSTER, "A cluster of memories", null);
+    String code = put(p, MemoryType.FACT, "Entry point of the build", "code:file:src/a.java");
+    String trace = store.store(p.id(), Memory.of(MemoryType.EVENT, "gradle test failed", "s",
+      "trace:outcome:gradle test", null)).stored().id();
+
+    assertThat(queued()).isEmpty();
+    assertThat(store.assessments(List.of(cluster, code, trace))).hasSize(3).allSatisfy((id, a) -> {
+      assertThat(a.classifier()).isEqualTo("rule");
+      assertThat(a.importance()).isEqualTo(Importance.LOW);
+      assertThat(a.anchor()).isEqualTo(Anchor.NONE);
+      assertThat(a.profileId()).isEqualTo(p.id());
+      assertThat(a.model()).isNull();
+    });
+  }
+
+  @Test
+  void aRuleRowIsWrittenOnlyWhenTheMemoryHasNoAssessmentAndRevisionsGetTheirOwn() {
+    String code = put(p, MemoryType.FACT, "Entry point of the build", "code:file:src/a.java");
+    store.saveAssessment(assessment(code, Importance.HIGH));
+
+    put(p, MemoryType.FACT, "Entry point of the build", "code:file:src/a.java");
+    var revision = store.revisions(p.id(), code).getLast();
+    String revised = store.revise(p.id(), code, new RevisionRequest(revision.assertionId(), revision.revisionId(),
+      "Entry point of the build moved", null, null, null)).memoryId();
+
+    assertThat(store.assessments(List.of(code)).get(code)).isEqualTo(assessment(code, Importance.HIGH));
+    assertThat(store.assessments(List.of(revised)).get(revised).classifier()).isEqualTo("rule");
+    assertThat(queued()).isEmpty();
+  }
+
+  @Test
+  void requeueSkipsRuleAssessedMemoriesButRequeuesModelAssessedOnes() {
+    String code = put(p, MemoryType.FACT, "Entry point of the build", "code:file:src/a.java");
+    String cluster = put(p, MemoryType.CLUSTER, "A cluster of memories", null);
+    String modelAssessed = put(p, MemoryType.FACT, "Rent is due on the 5th", null);
+    store.saveAssessment(assessment(modelAssessed, Importance.HIGH));
+
+    assertThat(store.requeueAssessments(List.of(p.id()), T0)).isEqualTo(1);
+
+    assertThat(queued()).containsExactly(modelAssessed);
+    assertThat(store.assessments(List.of(code, cluster)).values())
+      .extracting(Assessment::classifier).containsOnly("rule");
   }
 
   @Test

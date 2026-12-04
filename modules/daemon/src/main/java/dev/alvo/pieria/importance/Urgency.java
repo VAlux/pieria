@@ -8,6 +8,7 @@ import dev.alvo.pieria.domain.importance.AnchorStatus;
 import dev.alvo.pieria.domain.importance.Assessment;
 import dev.alvo.pieria.domain.importance.Attention;
 import dev.alvo.pieria.domain.importance.Importance;
+import dev.alvo.pieria.domain.importance.RuleAssessments;
 
 import java.time.DateTimeException;
 import java.time.Instant;
@@ -36,7 +37,7 @@ public final class Urgency {
   public static final int NEITHER = 4;
 
   private static final String MODEL = "model";
-  private static final String RULE = "rule";
+  private static final String RULE = RuleAssessments.CLASSIFIER;
   private static final String PERSON = "person";
 
   private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);

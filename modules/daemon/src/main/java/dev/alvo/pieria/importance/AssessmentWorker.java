@@ -3,6 +3,7 @@ package dev.alvo.pieria.importance;
 import dev.alvo.pieria.config.ImportanceProperties;
 import dev.alvo.pieria.domain.importance.Assessment;
 import dev.alvo.pieria.domain.importance.AssessmentQueueEntry;
+import dev.alvo.pieria.domain.importance.RuleAssessments;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.profile.Profile;
@@ -20,14 +21,18 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Judges the memories waiting in the assessment queue. Excluded kinds get a rule row without a model
- * call; the rest go to the classifier, one call per space, with a single-memory retry for each line
- * the batch left unanswered. Every store write happens on the calling thread.
+ * Judges the memories waiting in the assessment queue. Rule-only kinds that still arrive through the
+ * queue (the backfill) get a rule row without a model call; the rest go to the classifier, one call
+ * per space, with a single-memory retry for each line the batch left unanswered. Every store write
+ * happens on the calling thread.
  */
 @Component
 public class AssessmentWorker {
 
   private static final Logger log = LoggerFactory.getLogger(AssessmentWorker.class);
+
+  /** How many pages without model work one tick clears before it yields. */
+  static final int MAX_PAGES_PER_TICK = 50;
 
   /** A queued memory that needs the model, with the space that owns it. */
   private record Pending(AssessmentQueueEntry entry, Memory memory, String profileId) {
@@ -48,35 +53,47 @@ public class AssessmentWorker {
     this.properties = properties;
   }
 
-  /** Handles one batch of the queue; returns how many assessments were written. */
+  /**
+   * Handles one batch of the queue; returns how many assessments were written. A page that holds no
+   * model work (only rule-only and dropped rows) is cleared and the next page is read in the same
+   * tick, up to {@link #MAX_PAGES_PER_TICK}, so a backlog of rule-only rows does not hold up the
+   * memories behind it. A page with model work ends the tick.
+   */
   public int drainOnce() {
-    List<AssessmentQueueEntry> entries = store.drainAssessmentQueue(properties.batchSize());
-    if (entries.isEmpty()) {
-      return 0;
-    }
-    Instant now = Instant.now();
     int written = 0;
-    List<Pending> modelWork = new ArrayList<>();
-    for (Pending pending : livePending(entries)) {
-      if (AssessmentRules.ruleOnly(pending.memory())) {
-        store.saveAssessment(AssessmentRules.ruleAssessment(pending.memory(), pending.profileId(), now));
-        written++;
-      } else {
-        modelWork.add(pending);
+    for (int page = 0; page < MAX_PAGES_PER_TICK; page++) {
+      List<AssessmentQueueEntry> entries = store.drainAssessmentQueue(properties.batchSize());
+      if (entries.isEmpty()) {
+        return written;
+      }
+      Instant now = Instant.now();
+      List<Pending> modelWork = new ArrayList<>();
+      for (Pending pending : livePending(entries)) {
+        if (RuleAssessments.ruleOnly(pending.memory())) {
+          store.saveAssessment(RuleAssessments.ruleAssessment(pending.memory(), pending.profileId(), now));
+          written++;
+        } else {
+          modelWork.add(pending);
+        }
+      }
+      if (!modelWork.isEmpty()) {
+        return written + assessWithModel(modelWork, now);
       }
     }
-    if (modelWork.isEmpty()) {
-      return written;
-    }
+    return written;
+  }
+
+  private int assessWithModel(List<Pending> modelWork, Instant now) {
     if (!modelGateway.isExtractionModelUsable()) {
       log.debug("importance assessment waiting: extraction model is not usable, {} memories stay queued",
         modelWork.size());
-      return written;
+      return 0;
     }
     Map<String, List<Pending>> bySpace = new LinkedHashMap<>();
     for (Pending pending : modelWork) {
       bySpace.computeIfAbsent(pending.profileId(), _ -> new ArrayList<>()).add(pending);
     }
+    int written = 0;
     for (Map.Entry<String, List<Pending>> space : bySpace.entrySet()) {
       written += assessSpace(space.getKey(), space.getValue(), now);
     }

@@ -402,7 +402,7 @@ public class SqliteMemoryStore implements MemoryStore {
           .params(corrected.id(), tx.at().toString()).update();
       var importance = new SqliteImportanceStore(jdbc);
       importance.copyAttention(original.id(), corrected.id());
-      importance.enqueueUnassessed(corrected.id(), tx.at());
+      importance.assessOrEnqueue(corrected, profileId, tx.at());
     }
     String revision = UUID.randomUUID().toString();
     temporal.insertRevision(revision, current.assertionId(), corrected.id(), from, to, current.statedAt(), tx, current.revisionId(), invalidated);
@@ -1181,12 +1181,13 @@ public class SqliteMemoryStore implements MemoryStore {
     Memory stored = insert.stored();
     new SqliteTemporalStore(jdbc).append(profileId, stored, memory, memory.validFrom(), memory.validTo(), memory.sourceOccurrence(), supersededId);
 
-    // Every kept memory, tasks included, waits for an importance assessment unless it has one. The
-    // person's importance override and pin follow a subject to the memory that supersedes it.
+    // Every kept memory, tasks included, waits for an importance assessment unless it has one; a
+    // rule-only memory gets its rule row here instead. The person's importance override and pin
+    // follow a subject to the memory that supersedes it.
     if (!isForgotten(stored.id())) {
       var importance = new SqliteImportanceStore(jdbc);
       Instant now = Instant.now();
-      importance.enqueueUnassessed(stored.id(), now);
+      importance.assessOrEnqueue(stored, profileId, now);
       if (supersededId != null) {
         importance.carryAttentionToSuccessor(supersededId, stored.id(), now);
       }

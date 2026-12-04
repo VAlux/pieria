@@ -30,17 +30,27 @@ urgent, important and not urgent, urgent and not important, neither.
 
 ### The queue and the worker
 
-- `assessment_queue (memory_id, enqueued_at, attempts)`, filled in the same transaction that stores
-  or revises a memory, like `vectorization_outbox`. A memory is queued only when it has no
-  assessment yet, so re-storing identical content does not re-assess it. Unlike vectorization,
+- `assessment_queue (memory_id, enqueued_at, attempts, priority)`, filled in the same transaction
+  that stores or revises a memory, like `vectorization_outbox`. A memory is queued only when it has
+  no assessment yet, so re-storing identical content does not re-assess it. Unlike vectorization,
   `task` memories are queued too.
+- **Priority:** a row queued by `store` or `revise` has priority 0; a row queued by the backfill or a
+  re-assess has priority 1. The worker drains by priority, then queue time, so a memory stored a
+  moment ago is judged within about a minute however much bulk work is waiting. Storing a memory
+  that already waits in a bulk row raises that row to priority 0.
 - **Backfill** at daemon start (`ApplicationReadyEvent`): every non-forgotten memory with no
-  assessment and no queue row is queued, currently visible ones first, then historical ones.
+  assessment and no queue row is queued, memories visible at the start instant first, then
+  historical ones; each part by space, then newest first, so consecutive rows belong to one space
+  and a batch is one model call. A re-assess queues by space, then newest first, too.
 - `AssessmentWorker`, run by `AssessmentScheduler` every `poll-ms`, takes up to `batch-size` queue
   rows, groups them by space (priorities differ per space) and makes one small-tier call per space.
-- **Clusters, `code:*` and `trace:*` memories** are queued but never reach the model. They get a
-  rule row: importance `low`, no date, classifier `rule`. So "unassessed" always means "still
-  waiting". Rule rows are written even while the model is unusable.
+- **Clusters, `code:*` and `trace:*` memories** never reach the model. They get a rule row
+  (importance `low`, no date, classifier `rule`) in the transaction that stores or revises them,
+  when they have no assessment yet, and are never queued. So "unassessed" always means "still
+  waiting", and code indexing (one `code:` memory per file) never holds up the queue. Rule-only rows
+  that still arrive through the backfill get their rule row from the worker, even while the model is
+  unusable; a page that holds no model work is cleared and the worker reads the next page in the same
+  tick, up to 50 pages, so such a backlog clears quickly. A page with model work ends the tick.
 - If the extraction model is not usable, the worker leaves the model-bound rows queued and writes
   nothing. It asks only when model work is pending, so an idle daemon never probes the provider.
 - **Failures:** when a reply misses some lines, only those memories are retried one per call. A reply
@@ -51,8 +61,9 @@ urgent, important and not urgent, urgent and not important, neither.
   deletes the queue, assessment and attention rows. SQLite foreign keys are not enforced here, so the
   deletes are explicit, and so is the cleanup on profile deletion.
 - **Re-queueing:** saving a changed priorities note on a space re-queues that space and its
-  descendants. A change to the global note applies from the next daemon start and needs a Re-assess
-  to reach memories already assessed.
+  descendants, as bulk work. Memories judged by a rule are skipped, because a rule row cannot change.
+  A change to the global note applies from the next daemon start and needs a Re-assess to reach
+  memories already assessed.
 
 ### The prompt contract
 
@@ -199,8 +210,10 @@ The code settled these where the spec was silent or wrong:
 - Code memories are matched by the whole `code:` topic-key namespace, not only `code:summary:*`, and
   trace memories by `trace:`.
 - Precision gains `weekend`, because `RelativeDates.period` produces "the weekend of ...".
-- `/now` includes not-yet-started memories; a memory is queued at store time only when it has no
-  assessment.
+- `/now` includes not-yet-started memories already stated by `asOf`; a memory is queued at store
+  time only when it has no assessment.
+- The queue has two priorities, so fresh memories never wait behind the backfill, a re-assess or
+  code indexing, and rule-only memories get their rule row at store time instead of a queue row.
 - A quoted phrase must occur in the memory's content.
 - Re-assess covers the space and its descendants, and cancelling it cleans up its re-queued rows.
 - The priorities chain ends with the global note.

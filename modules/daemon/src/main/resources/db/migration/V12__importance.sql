@@ -5,9 +5,10 @@
 CREATE TABLE assessment_queue (
   memory_id   TEXT PRIMARY KEY REFERENCES memories (id),
   enqueued_at TEXT    NOT NULL,
-  attempts    INTEGER NOT NULL DEFAULT 0
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  priority    INTEGER NOT NULL            -- 0: stored or revised; 1: backfill or re-assess, drained after
 );
-CREATE INDEX idx_assessment_queue_order ON assessment_queue (enqueued_at);
+CREATE INDEX idx_assessment_queue_order ON assessment_queue (priority, enqueued_at);
 
 CREATE TABLE memory_assessments (
   memory_id        TEXT PRIMARY KEY REFERENCES memories (id),

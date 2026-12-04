@@ -10,6 +10,8 @@ import dev.alvo.pieria.domain.importance.AssessmentQueueEntry;
 import dev.alvo.pieria.domain.importance.Attention;
 import dev.alvo.pieria.domain.importance.Importance;
 import dev.alvo.pieria.domain.importance.NowRow;
+import dev.alvo.pieria.domain.importance.RuleAssessments;
+import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -17,6 +19,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,6 +54,11 @@ final class SqliteImportanceStore {
     t.anchor_kind AS t_anchor_kind, t.anchor_value AS t_anchor_value, t.anchor_precision AS t_anchor_precision,
     t.pinned AS t_pinned, t.dismissed_at AS t_dismissed_at, t.updated_at AS t_updated_at""";
 
+  /** Queue priority of a memory just stored or revised. */
+  private static final int PRIORITY_FRESH = 0;
+  /** Queue priority of the startup backfill and of a re-assess, drained after fresh rows. */
+  private static final int PRIORITY_BULK = 1;
+
   private final JdbcClient jdbc;
 
   SqliteImportanceStore(JdbcClient jdbc) {
@@ -59,19 +67,47 @@ final class SqliteImportanceStore {
 
   // Queue
 
-  /** Queues a memory unless it is already queued or already has an assessment. */
+  /**
+   * What a just-stored or just-revised memory needs: a rule-only memory gets its rule row now and
+   * never waits in the queue; any other memory is queued ahead of bulk work.
+   */
+  void assessOrEnqueue(Memory memory, String profileId, Instant at) {
+    if (RuleAssessments.ruleOnly(memory)) {
+      saveRuleAssessmentIfAbsent(RuleAssessments.ruleAssessment(memory, profileId, at));
+    } else {
+      enqueueUnassessed(memory.id(), at);
+    }
+  }
+
+  /**
+   * Queues a memory ahead of bulk work unless it already has an assessment. A bulk row already
+   * waiting for the same memory is raised to the front instead.
+   */
   void enqueueUnassessed(String memoryId, Instant at) {
-    jdbc.sql("INSERT OR IGNORE INTO assessment_queue (memory_id, enqueued_at, attempts)"
-        + " SELECT ?, ?, 0 WHERE NOT EXISTS (SELECT 1 FROM memory_assessments WHERE memory_id = ?)")
+    jdbc.sql("INSERT INTO assessment_queue (memory_id, enqueued_at, attempts, priority)"
+        + " SELECT ?, ?, 0, " + PRIORITY_FRESH
+        + " WHERE NOT EXISTS (SELECT 1 FROM memory_assessments WHERE memory_id = ?)"
+        + " ON CONFLICT (memory_id) DO UPDATE SET priority = " + PRIORITY_FRESH)
       .params(memoryId, timestamp(at), memoryId)
       .update();
   }
 
+  /** A rule row for a live memory that has no assessment yet; the memory leaves the queue either way. */
+  private void saveRuleAssessmentIfAbsent(Assessment a) {
+    jdbc.sql("INSERT OR IGNORE INTO memory_assessments (" + ASSESSMENT_COLUMNS + ")"
+        + " SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+        + " WHERE EXISTS (SELECT 1 FROM memories WHERE id = ? AND forgotten = 0)")
+      .params(assessmentParams(a, a.memoryId()))
+      .update();
+    dropAssessmentQueueRow(a.memoryId());
+  }
+
+  /** Fresh rows first, then bulk rows; each in the order they were queued. */
   List<AssessmentQueueEntry> drainAssessmentQueue(int limit) {
     if (limit <= 0) {
       return List.of();
     }
-    return jdbc.sql("SELECT memory_id, attempts FROM assessment_queue ORDER BY enqueued_at, rowid LIMIT ?")
+    return jdbc.sql("SELECT memory_id, attempts FROM assessment_queue ORDER BY priority, enqueued_at, rowid LIMIT ?")
       .param(limit)
       .query((rs, _) -> new AssessmentQueueEntry(rs.getString("memory_id"), rs.getInt("attempts")))
       .list();
@@ -85,28 +121,38 @@ final class SqliteImportanceStore {
     jdbc.sql("DELETE FROM assessment_queue WHERE memory_id = ?").param(memoryId).update();
   }
 
-  /** Queues every non-forgotten memory with neither an assessment nor a queue row; visible ones first. */
+  /**
+   * Queues, as bulk work, every non-forgotten memory with neither an assessment nor a queue row:
+   * memories visible at {@code at} first, then historical ones; each part by space, newest first,
+   * so consecutive rows belong to one space and a batch is one model call.
+   */
   int backfillAssessmentQueue(Instant at) {
-    Instant now = Instant.now();
-    String visible = SqliteTemporalStore.visible("m", new TemporalSnapshot(now, now, Long.MAX_VALUE, false));
-    String insert = "INSERT OR IGNORE INTO assessment_queue (memory_id, enqueued_at, attempts)"
-      + " SELECT m.id, ?, 0 FROM memories m WHERE m.forgotten = 0"
+    String visible = SqliteTemporalStore.visible("m", new TemporalSnapshot(at, at, Long.MAX_VALUE, false));
+    String insert = "INSERT OR IGNORE INTO assessment_queue (memory_id, enqueued_at, attempts, priority)"
+      + " SELECT m.id, ?, 0, " + PRIORITY_BULK + " FROM memories m WHERE m.forgotten = 0"
       + " AND NOT EXISTS (SELECT 1 FROM memory_assessments a WHERE a.memory_id = m.id)"
       + " AND NOT EXISTS (SELECT 1 FROM assessment_queue q WHERE q.memory_id = m.id)";
-    String order = " ORDER BY m.created_at DESC, m.id";
+    String order = " ORDER BY m.profile_id, m.created_at DESC, m.id";
     int added = jdbc.sql(insert + " AND " + visible + order).param(timestamp(at)).update();
     return added + jdbc.sql(insert + order).param(timestamp(at)).update();
   }
 
+  /**
+   * Queues, as bulk work, every non-forgotten memory of the profiles, by space, newest first. A
+   * memory judged by a rule is skipped: its row cannot change on a re-assess.
+   */
   int requeueAssessments(Collection<String> profileIds, Instant at) {
     int added = 0;
     for (List<String> chunk : chunks(profileIds)) {
       List<Object> params = new ArrayList<>();
       params.add(timestamp(at));
       params.addAll(chunk);
-      added += jdbc.sql("INSERT OR IGNORE INTO assessment_queue (memory_id, enqueued_at, attempts)"
-          + " SELECT id, ?, 0 FROM memories WHERE forgotten = 0 AND profile_id IN (" + placeholders(chunk) + ")"
-          + " ORDER BY created_at DESC, id")
+      params.add(RuleAssessments.CLASSIFIER);
+      added += jdbc.sql("INSERT OR IGNORE INTO assessment_queue (memory_id, enqueued_at, attempts, priority)"
+          + " SELECT m.id, ?, 0, " + PRIORITY_BULK + " FROM memories m WHERE m.forgotten = 0"
+          + " AND m.profile_id IN (" + placeholders(chunk) + ")"
+          + " AND NOT EXISTS (SELECT 1 FROM memory_assessments a WHERE a.memory_id = m.id AND a.classifier = ?)"
+          + " ORDER BY m.profile_id, m.created_at DESC, m.id")
         .params(params)
         .update();
     }
@@ -155,7 +201,6 @@ final class SqliteImportanceStore {
   // Assessments
 
   void saveAssessment(Assessment a) {
-    Anchor anchor = a.anchor() == null ? Anchor.NONE : a.anchor();
     // Written only for a memory that still exists: the worker drains an id, a concurrent forget can
     // delete the memory's rows, and the late save must not leave an orphan assessment behind.
     jdbc.sql("INSERT INTO memory_assessments (" + ASSESSMENT_COLUMNS + ")"
@@ -167,11 +212,20 @@ final class SqliteImportanceStore {
         + " anchor_value = excluded.anchor_value, anchor_precision = excluded.anchor_precision,"
         + " reason = excluded.reason, classifier = excluded.classifier, model = excluded.model,"
         + " priorities_hash = excluded.priorities_hash, assessed_at = excluded.assessed_at")
-      .params(a.memoryId(), a.profileId(), a.importance().wire(), anchor.kind().wire(), anchor.status().wire(),
-        anchor.phrase(), anchor.value(), anchor.precision() == null ? null : anchor.precision().wire(),
-        a.reason(), a.classifier(), a.model(), a.prioritiesHash(), timestamp(a.assessedAt()), a.memoryId())
+      .params(assessmentParams(a, a.memoryId()))
       .update();
     dropAssessmentQueueRow(a.memoryId());
+  }
+
+  /** The assessment's columns in {@link #ASSESSMENT_COLUMNS} order, then {@code extra}. */
+  private static List<Object> assessmentParams(Assessment a, Object... extra) {
+    Anchor anchor = a.anchor() == null ? Anchor.NONE : a.anchor();
+    List<Object> params = new ArrayList<>(Arrays.asList(a.memoryId(), a.profileId(), a.importance().wire(),
+      anchor.kind().wire(), anchor.status().wire(), anchor.phrase(), anchor.value(),
+      anchor.precision() == null ? null : anchor.precision().wire(), a.reason(), a.classifier(), a.model(),
+      a.prioritiesHash(), timestamp(a.assessedAt())));
+    params.addAll(Arrays.asList(extra));
+    return params;
   }
 
   Map<String, Assessment> assessments(Collection<String> memoryIds) {

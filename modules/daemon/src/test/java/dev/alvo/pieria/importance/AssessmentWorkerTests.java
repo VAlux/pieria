@@ -124,11 +124,20 @@ class AssessmentWorkerTests {
     assertThat(queued()).isEmpty();
   }
 
+  /** Takes every assessment and queue row away and runs the startup backfill, as an upgrade would. */
+  private void backfillFromScratch() {
+    jdbc.sql("DELETE FROM memory_assessments").update();
+    jdbc.sql("DELETE FROM assessment_queue").update();
+    store.backfillAssessmentQueue(Instant.now());
+  }
+
   @Test
-  void excludedKindsGetRuleRowsWithoutAModelCall() {
+  void excludedKindsArrivingThroughTheBackfillGetRuleRowsWithoutAModelCall() {
     String cluster = put(a, MemoryType.CLUSTER, "A cluster of memories", null, null);
     String code = put(a, MemoryType.FACT, "Entry point of the build", "code:src/a.java", null);
     String trace = put(a, MemoryType.EVENT, "gradle test failed", "trace:outcome:gradle test", null);
+    backfillFromScratch();
+    assertThat(queued()).hasSize(3);
 
     assertThat(worker().drainOnce()).isEqualTo(3);
 
@@ -239,6 +248,7 @@ class AssessmentWorkerTests {
   void unusableModelLeavesTheQueueAndStillWritesRuleRows() {
     String fact = fact("Rent is due on the 5th");
     String cluster = put(a, MemoryType.CLUSTER, "A cluster", null, null);
+    backfillFromScratch();
     gateway.setUnavailable(true);
 
     assertThat(worker().drainOnce()).isEqualTo(1);
@@ -257,9 +267,59 @@ class AssessmentWorkerTests {
 
     put(a, MemoryType.CLUSTER, "A cluster", null, null);
     put(a, MemoryType.FACT, "Entry point", "code:src/a.java", null);
+    assertThat(worker.drainOnce()).isZero(); // their rule rows were written when they were stored
+    backfillFromScratch();
     assertThat(worker.drainOnce()).isEqualTo(2);
 
     assertThat(gateway.extractionModelChecks.get()).isZero();
+  }
+
+  @Test
+  void aBacklogOfRuleOnlyRowsClearsInOneTick() {
+    String fact = put(a, MemoryType.FACT, "Rent is due on the 5th", null, null);
+    List<String> code = new ArrayList<>();
+    for (int i = 0; i < 60; i++) {
+      code.add(put(a, MemoryType.FACT, "Source file " + i, "code:file:src/F" + i + ".java", null));
+    }
+    jdbc.sql("DELETE FROM memory_assessments").update();
+    jdbc.sql("DELETE FROM assessment_queue").update();
+    // Sixty backfilled rule-only rows ahead of one fact, all bulk rows.
+    String enqueuedAt = "2026-12-03T10:00:00.000000000Z";
+    for (String id : code) {
+      jdbc.sql("INSERT INTO assessment_queue (memory_id, enqueued_at, attempts, priority) VALUES (?, ?, 0, 1)")
+        .params(id, enqueuedAt).update();
+    }
+    jdbc.sql("INSERT INTO assessment_queue (memory_id, enqueued_at, attempts, priority) VALUES (?, ?, 0, 1)")
+      .params(fact, "2026-12-03T10:00:01.000000000Z").update();
+
+    assertThat(worker(20, 3, "", new LocalImportanceClassifier(gateway)).drainOnce()).isEqualTo(61);
+
+    assertThat(queued()).isEmpty();
+    assertThat(assessmentOf(fact).classifier()).isEqualTo("local");
+    assertThat(code).allSatisfy(id -> assertThat(assessmentOf(id).classifier()).isEqualTo("rule"));
+    assertThat(gateway.assessBatchSizes()).containsExactly(1);
+  }
+
+  @Test
+  void aBackfillOverTwoSpacesYieldsOneBatchPerSpace() {
+    Profile b = store.getOrCreateProfile("b");
+    Instant t = Instant.parse("2026-11-01T00:00:00Z");
+    for (int i = 0; i < 3; i++) {
+      putAt(a, "a" + i, t.plusSeconds(2L * i));
+      putAt(b, "b" + i, t.plusSeconds(2L * i + 1));
+    }
+    backfillFromScratch();
+    AssessmentWorker worker = worker(3, 3, "", new LocalImportanceClassifier(gateway));
+
+    assertThat(worker.drainOnce()).isEqualTo(3);
+    assertThat(worker.drainOnce()).isEqualTo(3);
+
+    assertThat(gateway.assessBatchSizes()).containsExactly(3, 3);
+  }
+
+  private String putAt(Profile profile, String content, Instant createdAt) {
+    return store.store(profile.id(), new Memory(null, "s", MemoryType.FACT, content, null, null, false, "{}", null,
+      createdAt)).stored().id();
   }
 
   @Test
@@ -268,7 +328,7 @@ class AssessmentWorkerTests {
     assertThat(store.forgetMemory(a.id(), forgotten)).isTrue();
     String enqueuedAt = "2026-12-03T10:00:00.000000000Z";
     for (String id : List.of(forgotten, "ghost")) {
-      jdbc.sql("INSERT INTO assessment_queue (memory_id, enqueued_at, attempts) VALUES (?, ?, 0)")
+      jdbc.sql("INSERT INTO assessment_queue (memory_id, enqueued_at, attempts, priority) VALUES (?, ?, 0, 1)")
         .params(id, enqueuedAt).update();
     }
     assertThat(queued()).containsExactlyInAnyOrder(forgotten, "ghost");
