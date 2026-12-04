@@ -27,6 +27,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Assessment progress of a space and its sub-spaces, the Re-assess action, and the re-queue that
@@ -55,11 +56,22 @@ public class AssessmentService {
   public record ReassessStart(UUID taskId, boolean alreadyRunning, int requeued) {
   }
 
+  /**
+   * A space's re-assess, held from its start until its work has left, clean-up included. The registry
+   * reports a cancelled task at once, while its clean-up is still to come, so the claim, not the task
+   * status, says whether a re-assess is in progress.
+   */
+  private static final class Claim {
+    volatile UUID taskId;
+    /** Set once the task's work runs; a task cancelled before that never releases its claim itself. */
+    final AtomicBoolean entered = new AtomicBoolean();
+  }
+
   private final MemoryStore store;
   private final TaskRegistry tasks;
   private final ModelGateway model;
   private final ObjectMapper mapper;
-  private final ConcurrentHashMap<String, UUID> running = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<String, Claim> running = new ConcurrentHashMap<>();
 
   public AssessmentService(MemoryStore store, TaskRegistry tasks, ModelGateway model, ObjectMapper mapper) {
     this.store = store;
@@ -89,13 +101,16 @@ public class AssessmentService {
     String profileId = profileId(profileName);
     CompletableFuture<Integer> queued = new CompletableFuture<>();
     boolean[] started = {false};
-    UUID taskId = running.compute(profileId, (_, current) -> {
-      if (current != null && isRunning(current)) {
+    Claim claim = running.compute(profileId, (_, current) -> {
+      if (current != null && !stale(current)) {
         return current;
       }
+      Claim fresh = new Claim();
       started[0] = true;
-      return tasks.submit(KIND, profileName, progress -> reassess(profileId, progress, queued));
+      fresh.taskId = tasks.submit(KIND, profileName, progress -> reassess(profileId, progress, queued, fresh));
+      return fresh;
     });
+    UUID taskId = claim.taskId;
     if (!started[0]) {
       return new ReassessStart(taskId, true, 0);
     }
@@ -120,12 +135,14 @@ public class AssessmentService {
     return overrides.importance().priorities().strip();
   }
 
-  private JsonNode reassess(String profileId, TaskProgress progress, CompletableFuture<Integer> queued) {
+  private JsonNode reassess(String profileId, TaskProgress progress, CompletableFuture<Integer> queued,
+                            Claim claim) {
+    claim.entered.set(true);
     try {
       return reassess(profileId, progress, queued, store.profileSubtree(profileId));
     } finally {
       queued.complete(0);
-      running.remove(profileId, progress.taskId());
+      running.remove(profileId, claim);
     }
   }
 
@@ -158,10 +175,23 @@ public class AssessmentService {
         }
         pause(progress);
       }
-    } catch (TaskCancelledException e) {
-      int removed = store.unqueueAssessed(subtree);
-      log.info("re-assess of {} cancelled; {} re-queued memories taken off the queue", profileId, removed);
+    } catch (RuntimeException e) {
+      // A cancel interrupts the thread, which can surface as a store failure instead of a cancellation.
+      if (cancelled(progress)) {
+        Thread.interrupted();
+        int removed = store.unqueueAssessed(subtree);
+        log.info("re-assess of {} cancelled; {} re-queued memories taken off the queue", profileId, removed);
+      }
       throw e;
+    }
+  }
+
+  private static boolean cancelled(TaskProgress progress) {
+    try {
+      progress.checkCancelled();
+      return false;
+    } catch (TaskCancelledException e) {
+      return true;
     }
   }
 
@@ -178,9 +208,14 @@ public class AssessmentService {
     return tasks.find(taskId).map(snapshot -> snapshot.status() == TaskStatus.RUNNING).orElse(false);
   }
 
+  /** A claim whose task ended before its work ran: nothing will release it. */
+  private boolean stale(Claim claim) {
+    return !claim.entered.get() && !isRunning(claim.taskId);
+  }
+
   private UUID runningTask(String profileId) {
-    UUID taskId = running.get(profileId);
-    return taskId != null && isRunning(taskId) ? taskId : null;
+    Claim claim = running.get(profileId);
+    return claim != null && !stale(claim) ? claim.taskId : null;
   }
 
   private String profileId(String profileName) {

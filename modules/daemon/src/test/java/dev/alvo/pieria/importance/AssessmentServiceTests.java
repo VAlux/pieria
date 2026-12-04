@@ -178,6 +178,35 @@ class AssessmentServiceTests {
   }
 
   @Test
+  void reassessAfterCancelWaitsForCleanUpSoItsRowsSurvive() throws Exception {
+    String assessed = assessedFact(parent, "assessed");
+    AssessmentService.ReassessStart first = service.reassess("parent");
+    tasks.cancel(first.taskId());
+
+    // The registry says CANCELLED already; the claim holds until the old task's clean-up is done.
+    AssessmentService.ReassessStart next = service.reassess("parent");
+    if (next.alreadyRunning()) {
+      assertThat(next.taskId()).isEqualTo(first.taskId());
+      assertThat(next.requeued()).isZero();
+      long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+      while (service.status("parent").runningTaskId() != null && System.nanoTime() < deadline) {
+        Thread.sleep(10);
+      }
+      assertThat(service.status("parent").runningTaskId()).isNull();
+      next = service.reassess("parent");
+    }
+
+    assertThat(next.alreadyRunning()).isFalse();
+    assertThat(next.taskId()).isNotEqualTo(first.taskId());
+    assertThat(next.requeued()).isEqualTo(1);
+    TaskSnapshot done = drainUntilDone(next.taskId());
+    assertThat(done.status()).isEqualTo(TaskStatus.SUCCEEDED);
+    // Re-assessed afresh, so the old task's clean-up did not delete the new task's rows.
+    assertThat(fx.store.assessments(java.util.List.of(assessed)).get(assessed).assessedAt())
+      .isAfter(java.time.Instant.parse("2026-12-02T00:00:00Z"));
+  }
+
+  @Test
   void unusableModelFailsTheTaskBeforeRequeueing() throws Exception {
     assessedFact(parent, "parent fact");
     gateway.setExtractionModelMissing(true);
