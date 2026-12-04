@@ -78,6 +78,26 @@ public class GlobalConfigService {
         // string, text and secret accept any value, including the empty string.
       }
     }
+    validateValue(field.key(), value);
+  }
+
+  /**
+   * Rules a key has beyond its kind, for values the daemon would otherwise only discover when it
+   * binds them at the next start.
+   */
+  private static void validateValue(String key, String value) {
+    switch (key) {
+      case "pieria.importance.zone" -> ImportanceProperties.requireKnownZone(key, value);
+      case "pieria.importance.priorities" -> ImportanceProperties.requirePrioritiesFit(key, value);
+      case "pieria.importance.poll-ms", "pieria.importance.batch-size", "pieria.importance.max-attempts" -> {
+        if (Long.parseLong(value.trim()) < 1) {
+          throw new IllegalArgumentException("'" + key + "' must be at least 1, got '" + value + "'");
+        }
+      }
+      default -> {
+        // no further rule
+      }
+    }
   }
 
   private static void parseOrThrow(ConfigField field, String value, Runnable parse) {

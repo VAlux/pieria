@@ -2,9 +2,12 @@ package dev.alvo.pieria.config;
 
 import dev.alvo.pieria.config.model.DaemonOverrides;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,13 +54,45 @@ class ImportancePropertiesTests {
   }
 
   @Test
-  void rejectsAnOverlongNoteAndAnUnknownZone() {
+  void overlayRejectsAnOverlongNoteAndAnUnknownZone() {
     assertThatThrownBy(() -> ImportanceProperties.DEFAULT.overlay(
       new DaemonOverrides.Importance("x".repeat(2001), null, null, null, null)))
       .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("2000");
     assertThatThrownBy(() -> ImportanceProperties.DEFAULT.overlay(
       new DaemonOverrides.Importance(null, null, null, null, "Mars/Base")))
       .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("zone");
+  }
+
+  @Test
+  void bindingABadZoneFallsBackToTheSystemZoneInsteadOfFailing() {
+    var bound = bind(Map.of("pieria.importance.zone", "Europe/Kyev", "pieria.importance.deadline-days", "5"));
+
+    assertThat(bound.zone()).isEmpty();
+    assertThat(bound.zoneId()).isEqualTo(ZoneId.systemDefault());
+    assertThat(bound.deadlineDays()).isEqualTo(5);
+  }
+
+  @Test
+  void bindingAnOverlongNoteCutsItToTheLimitInsteadOfFailing() {
+    var bound = bind(Map.of("pieria.importance.priorities", "x".repeat(2001)));
+
+    assertThat(bound.priorities()).hasSize(ImportanceProperties.MAX_PRIORITIES_CHARS);
+  }
+
+  @Test
+  void theHelpersHoldTheRulesBothPlacesUse() {
+    assertThat(ImportanceProperties.knownZone("")).isTrue();
+    assertThat(ImportanceProperties.knownZone(" Europe/Kyiv ")).isTrue();
+    assertThat(ImportanceProperties.knownZone("Europe/Kyev")).isFalse();
+    assertThat(ImportanceProperties.prioritiesFit("x".repeat(2000))).isTrue();
+    assertThat(ImportanceProperties.prioritiesFit(" " + "x".repeat(2000) + " ")).isTrue();
+    assertThat(ImportanceProperties.prioritiesFit("x".repeat(2001))).isFalse();
+  }
+
+  private static ImportanceProperties bind(Map<String, String> properties) {
+    return new Binder(new MapConfigurationPropertySource(properties))
+      .bind("pieria.importance", ImportanceProperties.class)
+      .get();
   }
 
   @Test

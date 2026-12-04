@@ -1,6 +1,8 @@
 package dev.alvo.pieria.config;
 
 import dev.alvo.pieria.config.model.DaemonOverrides;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -40,24 +42,32 @@ public record ImportanceProperties(
   @DefaultValue("5000") long pollMs,
   @DefaultValue("true") boolean schedulerEnabled) {
 
+  private static final Logger log = LoggerFactory.getLogger(ImportanceProperties.class);
+
   public static final int MAX_PRIORITIES_CHARS = 2000;
 
   public static final ImportanceProperties DEFAULT =
     new ImportanceProperties("", 3, 2, 7, "", 20, 3, 5000L, true);
 
+  /**
+   * Never throws: these are bound from {@code pieria.properties} at startup, and a bad value there
+   * must not stop the daemon. An unknown zone falls back to the system zone and an overlong note is
+   * cut to {@link #MAX_PRIORITIES_CHARS}, each with a warning; the global config surface and
+   * {@link #overlay} reject both before they are saved.
+   */
   public ImportanceProperties {
     priorities = priorities == null ? "" : priorities.strip();
-    if (priorities.length() > MAX_PRIORITIES_CHARS) {
-      throw new IllegalArgumentException(
-        "importance.priorities must be at most " + MAX_PRIORITIES_CHARS + " characters");
+    if (!prioritiesFit(priorities)) {
+      log.warn("pieria.importance.priorities is longer than {} characters; using its first {}",
+        MAX_PRIORITIES_CHARS, MAX_PRIORITIES_CHARS);
+      int end = Character.isHighSurrogate(priorities.charAt(MAX_PRIORITIES_CHARS - 1))
+        ? MAX_PRIORITIES_CHARS - 1 : MAX_PRIORITIES_CHARS;
+      priorities = priorities.substring(0, end);
     }
     zone = zone == null ? "" : zone.strip();
-    if (!zone.isEmpty()) {
-      try {
-        ZoneId.of(zone);
-      } catch (DateTimeException e) {
-        throw new IllegalArgumentException("importance.zone is not a known time zone: " + zone, e);
-      }
+    if (!knownZone(zone)) {
+      log.warn("pieria.importance.zone '{}' is not a known time zone; using the system zone", zone);
+      zone = "";
     }
     deadlineDays = Math.max(0, deadlineDays);
     scheduledDays = Math.max(0, scheduledDays);
@@ -65,6 +75,44 @@ public record ImportanceProperties(
     batchSize = Math.max(1, batchSize);
     maxAttempts = Math.max(1, maxAttempts);
     pollMs = Math.max(1, pollMs);
+  }
+
+  /** Whether {@code zone} is blank (the system zone) or names a time zone Java knows. */
+  public static boolean knownZone(String zone) {
+    if (zone == null || zone.isBlank()) {
+      return true;
+    }
+    try {
+      ZoneId.of(zone.strip());
+      return true;
+    } catch (DateTimeException e) {
+      return false;
+    }
+  }
+
+  /** Whether a priorities note fits in {@link #MAX_PRIORITIES_CHARS}, measured as stored: stripped. */
+  public static boolean prioritiesFit(String priorities) {
+    return priorities == null || priorities.strip().length() <= MAX_PRIORITIES_CHARS;
+  }
+
+  /**
+   * @param key how the setting is named in the message
+   * @throws IllegalArgumentException when {@code zone} is not {@link #knownZone known}
+   */
+  public static void requireKnownZone(String key, String zone) {
+    if (!knownZone(zone)) {
+      throw new IllegalArgumentException(key + " is not a known time zone: " + zone.strip());
+    }
+  }
+
+  /**
+   * @param key how the setting is named in the message
+   * @throws IllegalArgumentException when {@code priorities} does not {@link #prioritiesFit fit}
+   */
+  public static void requirePrioritiesFit(String key, String priorities) {
+    if (!prioritiesFit(priorities)) {
+      throw new IllegalArgumentException(key + " must be at most " + MAX_PRIORITIES_CHARS + " characters");
+    }
   }
 
   /** The zone dates are read in: the configured one, or the system zone when blank. */
@@ -76,11 +124,17 @@ public record ImportanceProperties(
     return override == null ? base : override;
   }
 
-  /** These properties with every non-null override applied; a null field inherits. */
+  /**
+   * These properties with every non-null override applied; a null field inherits.
+   *
+   * @throws IllegalArgumentException when the override's note is too long or its zone is unknown
+   */
   public ImportanceProperties overlay(DaemonOverrides.Importance o) {
     if (o == null) {
       return this;
     }
+    requirePrioritiesFit("importance.priorities", o.priorities());
+    requireKnownZone("importance.zone", o.zone());
     return new ImportanceProperties(value(o.priorities(), priorities), value(o.deadlineDays(), deadlineDays),
       value(o.scheduledDays(), scheduledDays), value(o.overdueDays(), overdueDays), value(o.zone(), zone),
       batchSize, maxAttempts, pollMs, schedulerEnabled);

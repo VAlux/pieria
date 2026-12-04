@@ -190,6 +190,14 @@ assessable counts, the last assessment time and the running task id.
 Per-space keys are `importance.*`, defaults are `pieria.importance.*`, and a profile overrides the
 first five through `EffectiveConfigResolver`.
 
+A bad value must not stop the daemon, because `pieria.properties` is bound at startup. So the
+global Config page (`GlobalConfigService`) rejects with a 400 an unknown `pieria.importance.zone`
+(blank is allowed), a `pieria.importance.priorities` over 2,000 characters, and a `poll-ms`,
+`batch-size` or `max-attempts` below 1. A value that reaches binding anyway (a hand-edited file)
+never throws: an unknown zone becomes the system zone and an overlong note is cut to 2,000
+characters, each with a WARN naming the key. The per-space `PUT` still rejects an overlong note or
+an unknown zone with a 400. The zone and length rules live once, in `ImportanceProperties`.
+
 | Key | Default | Per space | Meaning |
 |---|---|---|---|
 | `priorities` | empty | yes | Free text, at most 2,000 characters; the config kind `text` (a text area) |

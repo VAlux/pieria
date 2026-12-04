@@ -139,6 +139,38 @@ class GlobalConfigServiceTests {
   }
 
   @Test
+  void importanceSettingsTheDaemonCouldNotStartWithAreRejected() {
+    assertThatThrownBy(() -> service.apply(Map.of("pieria.importance.zone", "Europe/Kyev"), false))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("pieria.importance.zone");
+    assertThatThrownBy(() -> service.apply(Map.of("pieria.importance.priorities", "x".repeat(2001)), false))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("2000");
+    for (String key : List.of("pieria.importance.poll-ms", "pieria.importance.batch-size",
+      "pieria.importance.max-attempts")) {
+      assertThatThrownBy(() -> service.apply(Map.of(key, "0"), false))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(key);
+    }
+
+    assertThat(Files.exists(propertiesFile)).isFalse();
+  }
+
+  @Test
+  void validImportanceSettingsAreWritten() {
+    Map<String, String> updates = new HashMap<>();
+    updates.put("pieria.importance.zone", "Europe/Kyiv");
+    updates.put("pieria.importance.priorities", "x".repeat(2000));
+    updates.put("pieria.importance.poll-ms", "1");
+    updates.put("pieria.importance.batch-size", "1");
+    updates.put("pieria.importance.max-attempts", "1");
+
+    assertThat(service.apply(updates, false).written()).hasSize(5);
+    assertThat(service.apply(Map.of("pieria.importance.zone", ""), false).written())
+      .containsExactly("pieria.importance.zone");
+  }
+
+  @Test
   void aNullValueClearsTheKeyBackToTheShippedDefault() throws IOException {
     service.apply(Map.of("pieria.sleep.parallelism", "16"), false);
     assertThat(entry("pieria.sleep.parallelism").provenance()).isEqualTo("set");
