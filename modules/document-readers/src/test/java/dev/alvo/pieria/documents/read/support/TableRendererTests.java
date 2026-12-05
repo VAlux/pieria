@@ -178,4 +178,70 @@ class TableRendererTests {
     String overview = TableRenderer.render("S", rows, ReadLimits.standard()).get(0).text();
     assertThat(overview).contains("Columns: Name, Note").doesNotContain("Unused");
   }
+
+  private static ReadLimits tiny(long maxChars) {
+    ReadLimits standard = ReadLimits.standard();
+    return new ReadLimits(
+        standard.maxZipEntries(),
+        standard.maxEntryBytes(),
+        maxChars,
+        standard.maxRepeat(),
+        standard.maxCells(),
+        standard.maxPartChars(),
+        standard.rowsPerPart());
+  }
+
+  @Test
+  void headerNamesRepeatedInEveryRowLineAreBudgeted() {
+    String header = "H".repeat(7_000);
+    var rows = new ArrayList<Row>();
+    rows.add(row(1, header, "b"));
+    for (int i = 2; i < 200; i++) {
+      rows.add(row(i, "v", "w"));
+    }
+    assertThatThrownBy(() -> TableRenderer.render("S", rows, tiny(100_000)))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessageContaining("too large");
+    assertThat(TableRenderer.render("S", rows, ReadLimits.standard())).isNotEmpty();
+  }
+
+  @Test
+  void aGiantHeaderIsRefusedBeforeAnythingLargeIsBuilt() {
+    var rows = List.of(row(1, "H".repeat(1_000_000), "b"), row(2, "v", "w"));
+    assertThatThrownBy(() -> TableRenderer.render("S", rows, tiny(10_000)))
+        .isInstanceOf(UnreadableDocumentException.class);
+  }
+
+  @Test
+  void aWideTableWithManyRowsIsDescribedQuickly() {
+    int columns = 2_000;
+    int count = 500;
+    var rows = new ArrayList<Row>();
+    String[] header = new String[columns];
+    for (int c = 0; c < columns; c++) {
+      header[c] = "c" + c;
+    }
+    rows.add(new Row(1, List.of(header)));
+    for (int r = 2; r <= count; r++) {
+      String[] cells = new String[columns];
+      java.util.Arrays.fill(cells, "");
+      cells[r % columns] = String.valueOf(r);
+      rows.add(new Row(r, List.of(cells)));
+    }
+    long start = System.nanoTime();
+    var parts = TableRenderer.render("S", rows, ReadLimits.standard());
+    assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(5_000);
+    assertThat(parts.get(0).text()).contains("c2 — numbers from 2 to 2");
+  }
+
+  @Test
+  void distinctValueTrackingIsBounded() {
+    var rows = new ArrayList<Row>();
+    rows.add(row(1, "Id"));
+    for (int i = 2; i < 10_100; i++) {
+      rows.add(row(i, "v" + i));
+    }
+    String overview = TableRenderer.render("S", rows, ReadLimits.standard()).get(0).text();
+    assertThat(overview).contains("Id — more than 10000 distinct values");
+  }
 }

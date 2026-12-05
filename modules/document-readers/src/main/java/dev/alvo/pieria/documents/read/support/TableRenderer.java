@@ -6,8 +6,8 @@ import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,6 +27,86 @@ public final class TableRenderer {
   public record Row(int number, List<String> cells) {}
 
   private TableRenderer() {}
+
+  /** Counts every character the renderer writes, refusing the table once it passes the limit. */
+  private static final class Output {
+    private final long max;
+    private long written;
+
+    Output(long max) {
+      this.max = max;
+    }
+
+    void add(long chars) {
+      written += chars;
+      if (written > max) {
+        throw new UnreadableDocumentException("the file is too large to read safely");
+      }
+    }
+  }
+
+  /** What the overview says about one column, gathered in a single pass over the rows. */
+  private static final class ColumnStats {
+    static final int MAX_DISTINCT = 10_000;
+    int count;
+    boolean allNumbers = true;
+    boolean allDates = true;
+    String minNumber;
+    String maxNumber;
+    BigDecimal minValue;
+    BigDecimal maxValue;
+    String minDate;
+    String maxDate;
+    final Set<String> distinct = new HashSet<>();
+    boolean manyDistinct;
+
+    void add(String value) {
+      count++;
+      if (!manyDistinct && distinct.add(value) && distinct.size() > MAX_DISTINCT) {
+        manyDistinct = true;
+        distinct.clear();
+      }
+      if (allNumbers) {
+        BigDecimal number = number(value);
+        if (number == null) {
+          allNumbers = false;
+        } else {
+          if (minValue == null || number.compareTo(minValue) < 0) {
+            minValue = number;
+            minNumber = value;
+          }
+          if (maxValue == null || number.compareTo(maxValue) > 0) {
+            maxValue = number;
+            maxNumber = value;
+          }
+        }
+      }
+      if (allDates) {
+        if (!DATE.matcher(value).matches()) {
+          allDates = false;
+        } else {
+          if (minDate == null || value.compareTo(minDate) < 0) {
+            minDate = value;
+          }
+          if (maxDate == null || value.compareTo(maxDate) > 0) {
+            maxDate = value;
+          }
+        }
+      }
+    }
+
+    String describe(String header) {
+      if (allNumbers) {
+        return header + " — numbers from " + minNumber + " to " + maxNumber;
+      }
+      if (allDates) {
+        return header + " — dates from " + minDate + " to " + maxDate;
+      }
+      return manyDistinct
+          ? header + " — more than " + MAX_DISTINCT + " distinct values"
+          : header + " — " + distinct.size() + " distinct values";
+    }
+  }
 
   /**
    * Render {@code rows}; {@code sheetName} is null for CSV/TSV. Empty rows are dropped and the first
@@ -49,15 +129,16 @@ public final class TableRenderer {
     if (kept.isEmpty()) {
       return List.of();
     }
-    List<String> headers = headers(kept.getFirst().cells());
+    Output output = new Output(limits.maxTotalBytes());
+    List<String> headers = headers(kept.getFirst().cells(), output);
     List<Row> data = kept.subList(1, kept.size());
     List<ReadPart> parts = new ArrayList<>();
-    parts.addAll(overview(sheetName, headers, kept.getFirst().cells(), data, limits));
-    groups(sheetName, headers, data, limits, parts);
+    parts.addAll(overview(sheetName, headers, kept.getFirst().cells(), data, limits, output));
+    groups(sheetName, headers, data, limits, parts, output);
     return parts;
   }
 
-  private static List<String> headers(List<String> raw) {
+  private static List<String> headers(List<String> raw, Output output) {
     List<String> headers = new ArrayList<>();
     Map<String, Integer> seen = new HashMap<>();
     for (int i = 0; i < raw.size(); i++) {
@@ -66,7 +147,9 @@ public final class TableRenderer {
         name = "Column " + columnLetters(i);
       }
       int count = seen.merge(name, 1, Integer::sum);
-      headers.add(count == 1 ? name : name + " (" + count + ")");
+      String header = count == 1 ? name : name + " (" + count + ")";
+      output.add(header.length());
+      headers.add(header);
     }
     return headers;
   }
@@ -84,22 +167,46 @@ public final class TableRenderer {
       List<String> headers,
       List<String> rawHeader,
       List<Row> data,
-      ReadLimits limits) {
+      ReadLimits limits,
+      Output output) {
+    ColumnStats[] stats = new ColumnStats[headers.size()];
+    for (int c = 0; c < stats.length; c++) {
+      stats[c] = new ColumnStats();
+    }
+    for (Row row : data) {
+      List<String> cells = row.cells();
+      for (int c = 0; c < Math.min(cells.size(), stats.length); c++) {
+        String value = cells.get(c);
+        if (!value.isBlank()) {
+          stats[c].add(value.strip());
+        }
+      }
+    }
     var text = new StringBuilder();
     if (sheetName != null) {
+      output.add(sheetName.length() + 8);
       text.append("Sheet: ").append(sheetName).append('\n');
     }
     text.append("Rows: ").append(data.size()).append('\n');
     List<Integer> shown = new ArrayList<>();
     for (int c = 0; c < headers.size(); c++) {
       boolean named = c < rawHeader.size() && !rawHeader.get(c).isBlank();
-      if (data.isEmpty() ? named : !column(data, c).isEmpty()) { // a column with no value says nothing
+      if (data.isEmpty() ? named : stats[c].count > 0) { // a column with no value says nothing
         shown.add(c);
       }
     }
-    text.append("Columns: ").append(shown.stream().map(headers::get).collect(Collectors.joining(", ")));
+    text.append("Columns: ");
+    for (int i = 0; i < shown.size(); i++) {
+      String header = headers.get(shown.get(i));
+      output.add(header.length() + 2);
+      text.append(i == 0 ? "" : ", ").append(header);
+    }
     for (int c : shown) {
-      text.append('\n').append(describe(headers.get(c), column(data, c)));
+      String description = stats[c].count == 0
+          ? headers.get(c) + " — 0 distinct values"
+          : stats[c].describe(headers.get(c));
+      output.add(description.length() + 1);
+      text.append('\n').append(description);
     }
     List<ReadPart> parts = new ArrayList<>();
     for (String piece : SectionSplitter.pack(text.toString(), limits.maxPartChars())) {
@@ -113,56 +220,22 @@ public final class TableRenderer {
     return parts;
   }
 
-  private static List<String> column(List<Row> data, int index) {
-    List<String> values = new ArrayList<>();
-    for (Row row : data) {
-      if (index < row.cells().size() && !row.cells().get(index).isBlank()) {
-        values.add(row.cells().get(index).strip());
-      }
-    }
-    return values;
-  }
-
-  private static String describe(String header, List<String> values) {
-    if (!values.isEmpty() && values.stream().allMatch(TableRenderer::isNumber)) {
-      String min = values.getFirst();
-      String max = values.getFirst();
-      for (String v : values) {
-        if (new BigDecimal(v).compareTo(new BigDecimal(min)) < 0) {
-          min = v;
-        }
-        if (new BigDecimal(v).compareTo(new BigDecimal(max)) > 0) {
-          max = v;
-        }
-      }
-      return header + " — numbers from " + min + " to " + max;
-    }
-    if (!values.isEmpty() && values.stream().allMatch(v -> DATE.matcher(v).matches())) {
-      String min = values.stream().min(String::compareTo).orElseThrow();
-      String max = values.stream().max(String::compareTo).orElseThrow();
-      return header + " — dates from " + min + " to " + max;
-    }
-    Set<String> distinct = new LinkedHashSet<>(values);
-    return header + " — " + distinct.size() + " distinct values";
-  }
-
-  private static boolean isNumber(String value) {
+  private static BigDecimal number(String value) {
     try {
-      new BigDecimal(value);
-      return true;
+      return new BigDecimal(value);
     } catch (NumberFormatException e) {
-      return false;
+      return null;
     }
   }
 
   private static void groups(
-      String sheetName, List<String> headers, List<Row> data, ReadLimits limits, List<ReadPart> out) {
+      String sheetName, List<String> headers, List<Row> data, ReadLimits limits, List<ReadPart> out, Output output) {
     var text = new StringBuilder();
     int first = 0;
     int last = 0;
     int count = 0;
     for (Row row : data) {
-      String line = line(row, headers);
+      String line = line(row, headers, output);
       if (line.length() > limits.maxPartChars()) {
         if (count > 0) {
           out.add(group(sheetName, first, last, text));
@@ -226,8 +299,9 @@ public final class TableRenderer {
     return new ReadPart(locator, label(sheetName, "rows " + first + DASH + last), text.toString());
   }
 
-  private static String line(Row row, List<String> headers) {
+  private static String line(Row row, List<String> headers, Output output) {
     var line = new StringBuilder("Row ").append(row.number()).append(" —");
+    output.add(line.length() + 1);
     boolean firstCell = true;
     for (int c = 0; c < row.cells().size(); c++) {
       String value = row.cells().get(c).strip();
@@ -235,6 +309,7 @@ public final class TableRenderer {
         continue;
       }
       String header = c < headers.size() ? headers.get(c) : "Column " + columnLetters(c);
+      output.add(header.length() + value.length() + 3);
       line.append(firstCell ? " " : "; ").append(header).append(": ").append(value);
       firstCell = false;
     }
