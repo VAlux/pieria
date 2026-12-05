@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Turns table rows into parts: one overview part describing the columns, then groups of rows
@@ -85,8 +86,14 @@ public final class TableRenderer {
       text.append("Sheet: ").append(sheetName).append('\n');
     }
     text.append("Rows: ").append(data.size()).append('\n');
-    text.append("Columns: ").append(String.join(", ", headers));
+    List<Integer> shown = new ArrayList<>();
     for (int c = 0; c < headers.size(); c++) {
+      if (data.isEmpty() || !column(data, c).isEmpty()) { // a column with no value says nothing
+        shown.add(c);
+      }
+    }
+    text.append("Columns: ").append(shown.stream().map(headers::get).collect(Collectors.joining(", ")));
+    for (int c : shown) {
       text.append('\n').append(describe(headers.get(c), column(data, c)));
     }
     List<ReadPart> parts = new ArrayList<>();

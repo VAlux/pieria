@@ -171,4 +171,11 @@ class TableRendererTests {
     String all = String.join("\n", overview.stream().map(ReadPart::text).toList());
     assertThat(all).contains("Column-number-399 — 1 distinct values");
   }
+
+  @Test
+  void columnsWithNoValuesAreLeftOutOfTheOverview() {
+    var rows = List.of(row(1, "Name", "Unused", "Note"), row(2, "Acme", "", "x"), row(3, "Bolt", " ", "y"));
+    String overview = TableRenderer.render("S", rows, ReadLimits.standard()).get(0).text();
+    assertThat(overview).contains("Columns: Name, Note").doesNotContain("Unused");
+  }
 }

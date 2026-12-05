@@ -13,6 +13,7 @@ import dev.alvo.pieria.documents.read.support.SafeXml;
 import dev.alvo.pieria.documents.read.support.SafeZip;
 import dev.alvo.pieria.documents.read.support.TableRenderer;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -79,14 +80,21 @@ public final class XlsxReader implements DocumentReader {
 
   private record Workbook(boolean date1904, List<SheetRef> sheets) {}
 
-  /** Counts non-empty cells, and allocated row slots, across the whole workbook. */
+  /** Counts non-empty cells and characters across the workbook, and row slots within a sheet. */
   private static final class Budget {
     final long max;
+    final long maxChars;
     long nonEmpty;
+    long chars;
     long slots;
 
-    Budget(long max) {
-      this.max = max;
+    Budget(ReadLimits limits) {
+      this.max = limits.maxCells();
+      this.maxChars = limits.maxTotalBytes();
+    }
+
+    void newSheet() {
+      slots = 0;
     }
 
     void nonEmpty() {
@@ -98,6 +106,13 @@ public final class XlsxReader implements DocumentReader {
     void slots(int count) {
       slots += count;
       if (slots > max) {
+        throw new UnreadableDocumentException(TOO_LARGE);
+      }
+    }
+
+    void chars(int count) {
+      chars += count;
+      if (chars > maxChars) {
         throw new UnreadableDocumentException(TOO_LARGE);
       }
     }
@@ -114,15 +129,16 @@ public final class XlsxReader implements DocumentReader {
     OoxmlPackage pkg = OoxmlPackage.open(zip);
     try {
       Workbook workbook = workbook(workbookXml, pkg.relationships(WORKBOOK));
-      List<String> shared = sharedStrings(zip.bytes(SHARED_STRINGS));
+      Budget budget = new Budget(limits);
+      List<String> shared = sharedStrings(zip.bytes(SHARED_STRINGS), budget);
       Styles styles = styles(zip.bytes(STYLES));
-      Budget budget = new Budget(limits.maxCells());
       List<ReadPart> parts = new ArrayList<>();
       for (SheetRef sheet : workbook.sheets()) {
         byte[] xml = zip.bytes(sheet.path());
         if (xml == null) {
           continue;
         }
+        budget.newSheet();
         List<TableRenderer.Row> rows = rows(xml, shared, styles, workbook.date1904(), budget);
         parts.addAll(TableRenderer.render(sheet.name(), rows, limits));
       }
@@ -167,7 +183,7 @@ public final class XlsxReader implements DocumentReader {
     return null;
   }
 
-  private static List<String> sharedStrings(byte[] xml) throws XMLStreamException {
+  private static List<String> sharedStrings(byte[] xml, Budget budget) throws XMLStreamException {
     List<String> strings = new ArrayList<>();
     if (xml == null) {
       return strings;
@@ -175,7 +191,9 @@ public final class XlsxReader implements DocumentReader {
     XMLStreamReader r = SafeXml.open(xml);
     while (r.hasNext()) {
       if (r.next() == XMLStreamConstants.START_ELEMENT && r.getLocalName().equals("si")) {
-        strings.add(stringItem(r, "si"));
+        String item = stringItem(r, "si");
+        budget.chars(item.length());
+        strings.add(item);
       }
     }
     return strings;
@@ -305,6 +323,7 @@ public final class XlsxReader implements DocumentReader {
         String value = cell(r, shared, styles, date1904);
         if (!value.isBlank()) {
           budget.nonEmpty();
+          budget.chars(value.length());
           if (column >= current.size()) {
             budget.slots(column + 1 - current.size());
             while (current.size() <= column) {
@@ -390,23 +409,41 @@ public final class XlsxReader implements DocumentReader {
   }
 
   private static String number(String text, boolean date, boolean date1904) {
-    BigDecimal value;
+    double value;
     try {
-      value = new BigDecimal(text.strip());
+      value = Double.parseDouble(text.strip());
     } catch (NumberFormatException notANumber) {
       return text;
     }
-    if (date && value.signum() >= 0 && value.doubleValue() < MAX_SERIAL) {
+    if (Double.isNaN(value) || Double.isInfinite(value)) {
+      return text;
+    }
+    if (date && value >= 0 && value < MAX_SERIAL) {
       return isoDate(value, date1904);
     }
-    return value.signum() == 0 ? "0" : value.stripTrailingZeros().toPlainString();
+    return general(value);
+  }
+
+  /** Like Excel's General format: 15 significant digits, plain notation in [1e-9, 1e15). */
+  private static String general(double value) {
+    if (value == 0) {
+      return "0";
+    }
+    BigDecimal rounded = new BigDecimal(value).round(new MathContext(15)).stripTrailingZeros();
+    double magnitude = Math.abs(value);
+    if (magnitude >= 1e-9 && magnitude < 1e15) {
+      return rounded.toPlainString();
+    }
+    String digits = rounded.unscaledValue().abs().toString();
+    int exponent = digits.length() - rounded.scale() - 1;
+    String mantissa = digits.length() == 1 ? digits : digits.charAt(0) + "." + digits.substring(1);
+    return (value < 0 ? "-" : "") + mantissa + "E" + (exponent < 0 ? "-" : "+") + Math.abs(exponent);
   }
 
   /** Serial day count to {@code yyyy-MM-dd}, or {@code yyyy-MM-ddTHH:mm} when it has a time of day. */
-  private static String isoDate(BigDecimal serial, boolean date1904) {
+  private static String isoDate(double serial, boolean date1904) {
     LocalDate epoch = date1904 ? LocalDate.of(1904, 1, 1) : LocalDate.of(1899, 12, 30);
-    long minutes = serial.multiply(BigDecimal.valueOf(1440)).setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
-    LocalDateTime moment = epoch.atStartOfDay().plusMinutes(minutes);
+    LocalDateTime moment = epoch.atStartOfDay().plusMinutes(Math.round(serial * 1440));
     return moment.toLocalTime().equals(java.time.LocalTime.MIDNIGHT)
         ? moment.toLocalDate().toString()
         : DATE_TIME.format(moment);

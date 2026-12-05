@@ -239,4 +239,37 @@ class XlsxReaderTests extends DocumentReaderContractTests {
     assertThat(reader().format().extensions()).containsExactly("xlsx", "xlsm");
     assertThat(reader().signatureOnly()).isTrue();
   }
+
+  private String numberRow(String value) {
+    var doc = read(Fixtures.xlsx("S", row(1, h("A1", "N")) + row(2, n("A2", value))));
+    return doc.parts().getLast().text();
+  }
+
+  @Test
+  void numbersRenderLikeExcelGeneralAndHostileExponentsAreHarmless() {
+    assertThat(numberRow("1.50")).isEqualTo("Row 2 — N: 1.5");
+    assertThat(numberRow("0.30000000000000004")).isEqualTo("Row 2 — N: 0.3");
+    assertThat(numberRow("1.5E+20")).isEqualTo("Row 2 — N: 1.5E+20");
+    assertThat(numberRow("1E999999999")).isEqualTo("Row 2 — N: 1E999999999");
+    assertThat(numberRow("1E-999999999")).isEqualTo("Row 2 — N: 0");
+  }
+
+  @Test
+  void aBigSharedStringReferencedManyTimesIsRefused() {
+    var rows = new StringBuilder(row(1, h("A1", "Head")));
+    for (int i = 2; i <= 200; i++) {
+      rows.append(row(i, s("A" + i, 0)));
+    }
+    byte[] book =
+        Fixtures.xlsx(
+            List.of(new Sheet("S", null, "sheet1.xml", Fixtures.sheetXml(rows.toString()))),
+            strings(t("x".repeat(1000))),
+            null,
+            false,
+            Fixtures.XLSX_MAIN);
+    ReadLimits tight = new ReadLimits(10_000, 100L << 20, 50_000, 1_000, 2_000_000L, 7_000, 50);
+    assertThatThrownBy(() -> read(book, tight))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file is too large to read safely");
+  }
 }
