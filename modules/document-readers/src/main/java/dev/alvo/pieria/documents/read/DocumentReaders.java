@@ -1,0 +1,123 @@
+package dev.alvo.pieria.documents.read;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Locale;
+
+/** The registry: chooses the reader for a dropped file, a fetched link or pasted text. */
+public final class DocumentReaders {
+
+  static final String LEGACY_OFFICE_MESSAGE =
+      "old Office files (.doc, .xls, .ppt) and password-protected Office files aren't supported yet";
+  private static final byte[] OLE = {
+    (byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1
+  };
+
+  private final List<DocumentReader> readers;
+
+  public DocumentReaders(List<DocumentReader> readers) {
+    this.readers = List.copyOf(readers);
+  }
+
+  /** The built-in readers in detection order; each format's task adds its line here. */
+  public static DocumentReaders standard() {
+    return new DocumentReaders(List.of());
+  }
+
+  public List<DocumentFormat> formats() {
+    return readers.stream().map(DocumentReader::format).toList();
+  }
+
+  public DocumentReader byId(String formatId) {
+    return readers.stream()
+        .filter(r -> r.format().id().equals(formatId))
+        .findFirst()
+        .orElseThrow(() -> new UnsupportedFormatException("unknown document format: " + formatId));
+  }
+
+  /** A dropped file: the extension proposes readers and the bytes must agree; else signatures. */
+  public DocumentReader forFile(String fileName, byte[] bytes) {
+    return choose(Probe.of(bytes, fileName, ReadLimits.standard()));
+  }
+
+  /**
+   * A link: the media type proposes a reader; {@code application/octet-stream} or none falls back to
+   * the URL path's extension, then to signatures.
+   */
+  public DocumentReader forLink(String contentType, String url, byte[] bytes) {
+    String mediaType = mediaTypeOf(contentType);
+    String pathName = pathNameOf(url);
+    Probe probe = Probe.of(bytes, pathName, ReadLimits.standard());
+    if (!mediaType.isEmpty() && !mediaType.equals("application/octet-stream")) {
+      for (DocumentReader reader : readers) {
+        if (reader.format().mediaTypes().contains(mediaType) && reader.recognizes(probe)) {
+          return reader;
+        }
+      }
+      throw unsupported(probe);
+    }
+    return choose(probe);
+  }
+
+  /** Pasted text is always Markdown. */
+  public DocumentReader forPastedText() {
+    return byId("md");
+  }
+
+  private DocumentReader choose(Probe probe) {
+    String ext = probe.extension();
+    boolean proposed = false;
+    if (!ext.isEmpty()) {
+      for (DocumentReader reader : readers) {
+        if (reader.format().extensions().contains(ext)) {
+          proposed = true;
+          if (reader.recognizes(probe)) {
+            return reader;
+          }
+        }
+      }
+    }
+    if (!proposed) {
+      for (DocumentReader reader : readers) {
+        if (reader.signatureOnly() && reader.recognizes(probe)) {
+          return reader;
+        }
+      }
+    }
+    throw unsupported(probe);
+  }
+
+  private UnsupportedFormatException unsupported(Probe probe) {
+    if (probe.startsWith(OLE)) {
+      return new UnsupportedFormatException(LEGACY_OFFICE_MESSAGE);
+    }
+    String supported =
+        readers.stream()
+            .flatMap(r -> r.format().extensions().stream())
+            .distinct()
+            .reduce((a, b) -> a + ", " + b)
+            .orElse("none");
+    return new UnsupportedFormatException(
+        "this file type isn't supported; supported: " + supported);
+  }
+
+  private static String mediaTypeOf(String contentType) {
+    if (contentType == null) {
+      return "";
+    }
+    int semi = contentType.indexOf(';');
+    String base = semi < 0 ? contentType : contentType.substring(0, semi);
+    return base.trim().toLowerCase(Locale.ROOT);
+  }
+
+  private static String pathNameOf(String url) {
+    if (url == null || url.isBlank()) {
+      return null;
+    }
+    try {
+      return URI.create(url.trim()).getPath();
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
+  }
+}
