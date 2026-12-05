@@ -94,13 +94,31 @@ class EpubReaderTests extends DocumentReaderContractTests {
   }
 
   @Test
-  void ncxEntityDeclarationsAreNeverFetchedOrExpanded() {
-    String ncx =
-        "<!DOCTYPE ncx [<!ENTITY x SYSTEM \"http://127.0.0.1:1/x\">]>"
-            + "<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\"><navMap><navPoint id=\"n1\">"
-            + "<navLabel><text>Harbour &x; end</text></navLabel><content src=\"ch1.xhtml\"/></navPoint></navMap></ncx>";
-    ReadDocument doc = read(Fixtures.epub(chapters(), null, ncx, null));
-    assertThat(doc.parts().get(0).label()).startsWith("chapter 1").doesNotContain("root:");
+  void ncxEntityDeclarationsAreNeverFetchedOrExpanded() throws Exception {
+    var requests = new java.util.concurrent.atomic.AtomicInteger();
+    var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          requests.incrementAndGet();
+          exchange.sendResponseHeaders(200, -1);
+          exchange.close();
+        });
+    server.start();
+    try {
+      String ncx =
+          "<!DOCTYPE ncx [<!ENTITY x SYSTEM \"http://127.0.0.1:" + server.getAddress().getPort()
+              + "/x\"><!ENTITY y \"EXPANDED\">]>"
+              + "<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\"><navMap><navPoint id=\"n1\">"
+              + "<navLabel><text>Harbour &x; &y; end</text></navLabel><content src=\"ch1.xhtml\"/></navPoint></navMap></ncx>";
+      ReadDocument doc = read(Fixtures.epub(chapters(), null, ncx, null));
+      assertThat(requests).hasValue(0);
+      assertThat(doc.parts().get(0).label())
+          .isEqualTo("chapter 1 — Harbour &x; &y; end")
+          .doesNotContain("EXPANDED");
+    } finally {
+      server.stop(0);
+    }
   }
 
   @Test
