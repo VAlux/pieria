@@ -95,4 +95,40 @@ describe('DocumentsPage', () => {
     });
     expect(await screen.findByText('2 / 4 · 50%')).toBeInTheDocument();
   });
+
+  function many(from: number, count: number) {
+    return Array.from({ length: count }, (_, i) => doc({ id: `d${from + i}`, title: `Doc ${from + i}` }));
+  }
+
+  it('pagerMovesBetweenPagesAndShowsTheRange', async () => {
+    show({
+      '/v1/profiles/p/documents': (url: URL) => {
+        const offset = Number(url.searchParams.get('offset'));
+        return { items: offset === 0 ? many(0, 50) : many(50, 5), total: 55 };
+      }
+    });
+    expect(await screen.findByText('1–50 of 55')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('51–55 of 55')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByText('1–50 of 55')).toBeInTheDocument();
+  });
+
+  it('forgettingTheOnlyRowOnALaterPageMovesBackToTheLastPage', async () => {
+    let forgotten = false;
+    show({
+      '/v1/profiles/p/documents': (url: URL) => {
+        const offset = Number(url.searchParams.get('offset'));
+        if (forgotten) return { items: offset === 0 ? many(0, 50) : [], total: 50 };
+        return { items: offset === 0 ? many(0, 50) : many(50, 1), total: 51 };
+      },
+      '/v1/profiles/p/documents/d50': (_u: URL, init?: RequestInit) => { if (init?.method === 'DELETE') forgotten = true; return null; }
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Forget' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Forget' }));
+    expect(await screen.findByRole('link', { name: 'Doc 0' })).toBeInTheDocument();
+  });
 });

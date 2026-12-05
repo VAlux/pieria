@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { documentUrl, forgetDocument, listDocuments, originalUrl, retryDocument, type DocumentSummary } from '../../api/documents';
@@ -116,12 +116,18 @@ export function DocumentsPage() {
     refetchInterval: tracking ? 2000 : false
   });
   const total = documents.data?.total ?? 0;
+  // Forgetting the last row of a later page leaves it empty: step back to the last page that has rows.
+  useEffect(() => {
+    if (documents.data && documents.data.items.length === 0 && offset > 0) {
+      setOffset(Math.max(0, (Math.ceil(documents.data.total / PAGE_SIZE) - 1) * PAGE_SIZE));
+    }
+  }, [documents.data, offset]);
 
   return (
     <Page>
       <PageHeader crumb="Knowledge" title="Documents" />
       {documents.isError && <ErrorBanner error={documents.error} />}
-      {documents.isPending ? <SkeletonRows rows={3} /> : items.length === 0 && offset === 0 ? (
+      {documents.isPending ? <SkeletonRows rows={3} /> : items.length === 0 && total === 0 ? (
         <EmptyState title="No documents yet">
           Drop files, paste a link or add text from the Add button; what they say becomes memories you can recall.
         </EmptyState>
