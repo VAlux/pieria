@@ -101,7 +101,7 @@ public final class XlsxReader implements DocumentReader {
         }
         budget.newSheet();
         List<TableRenderer.Row> rows = rows(xml, shared, styles, workbook.date1904(), budget);
-        parts.addAll(TableRenderer.render(sheet.name(), rows, limits));
+        parts.addAll(TableRenderer.render(sheet.name(), rows, limits, budget));
       }
       return new ReadDocument(pkg.title(), pkg.modified(), parts);
     } catch (XMLStreamException broken) {

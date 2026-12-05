@@ -28,23 +28,6 @@ public final class TableRenderer {
 
   private TableRenderer() {}
 
-  /** Counts every character the renderer writes, refusing the table once it passes the limit. */
-  private static final class Output {
-    private final long max;
-    private long written;
-
-    Output(long max) {
-      this.max = max;
-    }
-
-    void add(long chars) {
-      written += chars;
-      if (written > max) {
-        throw new UnreadableDocumentException("the file is too large to read safely");
-      }
-    }
-  }
-
   /** What the overview says about one column, gathered in a single pass over the rows. */
   private static final class ColumnStats {
     static final int MAX_DISTINCT = 10_000;
@@ -113,6 +96,15 @@ public final class TableRenderer {
    * remaining row is the header.
    */
   public static List<ReadPart> render(String sheetName, List<Row> rows, ReadLimits limits) {
+    return render(sheetName, rows, limits, new CellBudget(limits));
+  }
+
+  /**
+   * As {@link #render(String, List, ReadLimits)}, counting what is rendered against a budget
+   * shared with the other sheets of the same document.
+   */
+  public static List<ReadPart> render(
+      String sheetName, List<Row> rows, ReadLimits limits, CellBudget budget) {
     List<Row> kept = new ArrayList<>();
     long cells = 0;
     for (Row row : rows) {
@@ -129,16 +121,15 @@ public final class TableRenderer {
     if (kept.isEmpty()) {
       return List.of();
     }
-    Output output = new Output(limits.maxTotalBytes());
-    List<String> headers = headers(kept.getFirst().cells(), output);
+    List<String> headers = headers(kept.getFirst().cells(), budget);
     List<Row> data = kept.subList(1, kept.size());
     List<ReadPart> parts = new ArrayList<>();
-    parts.addAll(overview(sheetName, headers, kept.getFirst().cells(), data, limits, output));
-    groups(sheetName, headers, data, limits, parts, output);
+    parts.addAll(overview(sheetName, headers, kept.getFirst().cells(), data, limits, budget));
+    groups(sheetName, headers, data, limits, parts, budget);
     return parts;
   }
 
-  private static List<String> headers(List<String> raw, Output output) {
+  private static List<String> headers(List<String> raw, CellBudget output) {
     List<String> headers = new ArrayList<>();
     Map<String, Integer> seen = new HashMap<>();
     for (int i = 0; i < raw.size(); i++) {
@@ -148,7 +139,7 @@ public final class TableRenderer {
       }
       int count = seen.merge(name, 1, Integer::sum);
       String header = count == 1 ? name : name + " (" + count + ")";
-      output.add(header.length());
+      output.chars(header.length());
       headers.add(header);
     }
     return headers;
@@ -168,7 +159,7 @@ public final class TableRenderer {
       List<String> rawHeader,
       List<Row> data,
       ReadLimits limits,
-      Output output) {
+      CellBudget output) {
     ColumnStats[] stats = new ColumnStats[headers.size()];
     for (int c = 0; c < stats.length; c++) {
       stats[c] = new ColumnStats();
@@ -184,7 +175,7 @@ public final class TableRenderer {
     }
     var text = new StringBuilder();
     if (sheetName != null) {
-      output.add(sheetName.length() + 8);
+      output.chars(sheetName.length() + 8);
       text.append("Sheet: ").append(sheetName).append('\n');
     }
     text.append("Rows: ").append(data.size()).append('\n');
@@ -198,14 +189,14 @@ public final class TableRenderer {
     text.append("Columns: ");
     for (int i = 0; i < shown.size(); i++) {
       String header = headers.get(shown.get(i));
-      output.add(header.length() + 2);
+      output.chars(header.length() + 2);
       text.append(i == 0 ? "" : ", ").append(header);
     }
     for (int c : shown) {
       String description = stats[c].count == 0
           ? headers.get(c) + " — 0 distinct values"
           : stats[c].describe(headers.get(c));
-      output.add(description.length() + 1);
+      output.chars(description.length() + 1);
       text.append('\n').append(description);
     }
     List<ReadPart> parts = new ArrayList<>();
@@ -229,7 +220,7 @@ public final class TableRenderer {
   }
 
   private static void groups(
-      String sheetName, List<String> headers, List<Row> data, ReadLimits limits, List<ReadPart> out, Output output) {
+      String sheetName, List<String> headers, List<Row> data, ReadLimits limits, List<ReadPart> out, CellBudget output) {
     var text = new StringBuilder();
     int first = 0;
     int last = 0;
@@ -299,9 +290,9 @@ public final class TableRenderer {
     return new ReadPart(locator, label(sheetName, "rows " + first + DASH + last), text.toString());
   }
 
-  private static String line(Row row, List<String> headers, Output output) {
+  private static String line(Row row, List<String> headers, CellBudget output) {
     var line = new StringBuilder("Row ").append(row.number()).append(" —");
-    output.add(line.length() + 1);
+    output.chars(line.length() + 1);
     boolean firstCell = true;
     for (int c = 0; c < row.cells().size(); c++) {
       String value = row.cells().get(c).strip();
@@ -309,7 +300,7 @@ public final class TableRenderer {
         continue;
       }
       String header = c < headers.size() ? headers.get(c) : "Column " + columnLetters(c);
-      output.add(header.length() + value.length() + 3);
+      output.chars(header.length() + value.length() + 3);
       line.append(firstCell ? " " : "; ").append(header).append(": ").append(value);
       firstCell = false;
     }

@@ -187,7 +187,7 @@ public final class OdsReader implements DocumentReader {
                 header.add("");
               }
             }
-            parts.addAll(TableRenderer.render(sheetName == null ? "" : sheetName, rows, limits));
+            parts.addAll(TableRenderer.render(sheetName == null ? "" : sheetName, rows, limits, budget));
           }
         } else if (tableDepth != 1 || hidden) {
           continue;

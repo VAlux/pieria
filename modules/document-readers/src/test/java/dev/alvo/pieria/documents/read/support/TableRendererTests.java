@@ -244,4 +244,24 @@ class TableRendererTests {
     String overview = TableRenderer.render("S", rows, ReadLimits.standard()).get(0).text();
     assertThat(overview).contains("Id — more than 10000 distinct values");
   }
+
+  @Test
+  void renderedTextIsCountedAcrossSheetsSharingABudget() {
+    var rows = new ArrayList<Row>();
+    rows.add(row(1, "Name", "Value"));
+    for (int i = 2; i < 60; i++) {
+      rows.add(row(i, "item" + i, "value" + i));
+    }
+    ReadLimits limits = tiny(10_000);
+    assertThat(TableRenderer.render("One", rows, limits)).isNotEmpty(); // each sheet alone fits
+    CellBudget workbook = new CellBudget(limits);
+    assertThatThrownBy(
+            () -> {
+              for (String sheet : List.of("One", "Two", "Three", "Four", "Five")) {
+                TableRenderer.render(sheet, rows, limits, workbook);
+              }
+            })
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessageContaining("too large");
+  }
 }
