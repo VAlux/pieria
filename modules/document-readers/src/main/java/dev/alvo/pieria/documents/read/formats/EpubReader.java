@@ -29,6 +29,7 @@ import javax.xml.stream.XMLStreamReader;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.parser.Parser;
 
 /**
  * E-books ({@code .epub}): the package's spine gives the chapter order, each chapter is a web page
@@ -294,37 +295,21 @@ public final class EpubReader implements DocumentReader {
     }
   }
 
-  private static void ncxNames(byte[] xml, String folder, Map<String, String> names) {
-    try {
-      XMLStreamReader r = SafeXml.open(xml);
-      List<String> labels = new ArrayList<>();
-      while (r.hasNext()) {
-        int event = r.next();
-        if (event == XMLStreamConstants.START_ELEMENT) {
-          switch (r.getLocalName()) {
-            case "navPoint" -> labels.add(null);
-            case "text" -> {
-              if (!labels.isEmpty()) {
-                labels.set(labels.size() - 1, r.getElementText().strip());
-              }
-            }
-            case "content" -> {
-              String label = labels.isEmpty() ? null : labels.get(labels.size() - 1);
-              String path = resolve(folder, r.getAttributeValue(null, "src"));
-              if (label != null && !label.isEmpty() && path != null) {
-                names.putIfAbsent(path, label);
-              }
-            }
-            default -> {}
-          }
-        } else if (event == XMLStreamConstants.END_ELEMENT
-            && "navPoint".equals(r.getLocalName())
-            && !labels.isEmpty()) {
-          labels.remove(labels.size() - 1);
-        }
+  /**
+   * The NCX is read with jsoup's XML parser, like the nav document and unlike package XML: real EPUB 2
+   * tables of contents nearly always declare a DOCTYPE, which SafeXml refuses. jsoup resolves no DTD
+   * and no external entity, so this still touches no network or file; the NCX only supplies names.
+   */
+  private static void ncxNames(byte[] bytes, String folder, Map<String, String> names) {
+    Document ncx = Jsoup.parse(HtmlReader.decode(bytes), "", Parser.xmlParser());
+    for (Element point : ncx.select("navPoint")) {
+      Element label = point.selectFirst("> navLabel > text");
+      Element content = point.selectFirst("> content");
+      String name = label == null ? "" : label.text().strip();
+      String path = content == null ? null : resolve(folder, content.attr("src"));
+      if (path != null && !name.isEmpty()) {
+        names.putIfAbsent(path, name);
       }
-    } catch (XMLStreamException | UnreadableDocumentException brokenToc) {
-      // Names only refine labels; the chapter's own heading or number still names it.
     }
   }
 

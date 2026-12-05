@@ -128,6 +128,16 @@ class HtmlReaderTests extends DocumentReaderContractTests {
   }
 
   @Test
+  void deeplyNestedMarkupNeverOverflowsTheStack() {
+    String html = "<html><body>" + "<div>".repeat(5_000) + "deep text" + "</div>".repeat(5_000) + "</body></html>";
+    try {
+      assertThat(read(utf8(html)).parts()).isNotEmpty();
+    } catch (dev.alvo.pieria.documents.read.UnreadableDocumentException acceptable) {
+      // refusing is allowed; an escaping StackOverflowError is not
+    }
+  }
+
+  @Test
   void sectionsHelperAddsPrefixAndLocator() {
     List<ReadPart> parts =
         HtmlReader.sections(

@@ -84,6 +84,26 @@ class EpubReaderTests extends DocumentReaderContractTests {
   }
 
   @Test
+  void ncxWithAStandardDoctypeNamesChapters() {
+    String ncx =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE ncx PUBLIC \"-//NISO//DTD ncx 2005-1//EN\" "
+            + "\"http://www.daisy.org/z3986/2005/ncx-2005-1.dtd\">" + NCX;
+    ReadDocument doc = read(Fixtures.epub(chapters(), null, ncx, null));
+    assertThat(doc.parts().get(0).label()).isEqualTo("chapter 1 — The Harbour");
+    assertThat(doc.parts().get(2).label()).isEqualTo("chapter 2 — Inland · section Plains");
+  }
+
+  @Test
+  void ncxEntityDeclarationsAreNeverFetchedOrExpanded() {
+    String ncx =
+        "<!DOCTYPE ncx [<!ENTITY x SYSTEM \"http://127.0.0.1:1/x\">]>"
+            + "<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\"><navMap><navPoint id=\"n1\">"
+            + "<navLabel><text>Harbour &x; end</text></navLabel><content src=\"ch1.xhtml\"/></navPoint></navMap></ncx>";
+    ReadDocument doc = read(Fixtures.epub(chapters(), null, ncx, null));
+    assertThat(doc.parts().get(0).label()).startsWith("chapter 1").doesNotContain("root:");
+  }
+
+  @Test
   void firstHeadingWhenNoToc() {
     ReadDocument doc = read(Fixtures.epub(chapters(), null, null, null));
     assertThat(doc.parts().get(0).label()).isEqualTo("chapter 1 — Arrival");
