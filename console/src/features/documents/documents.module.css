@@ -28,3 +28,5 @@
 .itemFailed { color: var(--fail-fg); }
 .foot { padding: 14px 24px; border-top: 1px solid var(--border); background: var(--surface); font-size: 13px; }
 .foot a { color: var(--accent); text-decoration: none; }
+.staged { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.staged .items { align-self: stretch; }

@@ -6,7 +6,7 @@ import { errorMessage } from '../../api/client';
 import { MAX_DROP_FILES, addFiles, addLink, addText, documentUrl } from '../../api/documents';
 import type { AddedDocument } from '../../api/documents';
 import { qk, useDocumentFormats } from '../../api/queries';
-import { dayMonth } from '../../lib/format';
+import { dayMonth, plural } from '../../lib/format';
 import { profileUrl } from '../../lib/routes';
 import { Button, Checkbox, IconButton, TextArea, TextInput } from '../../ui/controls';
 import { Drawer } from '../../ui/overlay';
@@ -35,14 +35,14 @@ export function AddDrawer({ profile, initialFiles, onClose }: AddDrawerProps) {
   const nextKey = useRef(0);
   const handled = useRef<File[] | undefined>(undefined);
   const [items, setItems] = useState<Item[]>([]);
+  const [staged, setStaged] = useState<{ key: number; file: File }[]>([]);
   const [own, setOwn] = useState(false);
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
 
-  // Links are always outside content, so the switch has nothing to say while only a link is being typed.
+  // The switch is not offered while only a link is being typed, but its value is kept for files and text.
   const linkOnly = url.trim() !== '' && text.trim() === '';
-  const ownNow = own && !linkOnly;
 
   const extensions = (formats.data ?? []).flatMap(f => f.extensions.map(e => (e.startsWith('.') ? e : `.${e}`)));
   const formatLine = (formats.data ?? []).map(f => f.displayName).join(' · ');
@@ -72,6 +72,15 @@ export function AddDrawer({ profile, initialFiles, onClose }: AddDrawerProps) {
     patch(created.map(i => i.key), it => ({ ...it, state: 'failed', message }));
   };
 
+  const stage = (files: File[]) =>
+    setStaged(all => [...all, ...files.map(file => ({ key: nextKey.current++, file }))]);
+
+  const submitStaged = () => {
+    const files = staged.map(s => s.file);
+    setStaged([]);
+    void submitFiles(files, own);
+  };
+
   const submitFiles = async (files: File[], asOwn: boolean) => {
     const rows = start(files.map(f => f.name));
     for (let from = 0; from < files.length; from += MAX_DROP_FILES) {
@@ -87,7 +96,7 @@ export function AddDrawer({ profile, initialFiles, onClose }: AddDrawerProps) {
   useEffect(() => {
     if (!initialFiles?.length || handled.current === initialFiles) return;
     handled.current = initialFiles;
-    void submitFiles(initialFiles, ownNow);
+    stage(initialFiles);
   }, [initialFiles]);
 
   const submitLink = async (event: FormEvent) => {
@@ -107,13 +116,13 @@ export function AddDrawer({ profile, initialFiles, onClose }: AddDrawerProps) {
     setText('');
     setTitle('');
     const rows = start([label]);
-    try { settle(rows, await addText(profile, body, title.trim() || null, ownNow)); } catch (error) { fail(rows, error); }
+    try { settle(rows, await addText(profile, body, title.trim() || null, own)); } catch (error) { fail(rows, error); }
   };
 
   const chosen = (list: FileList | null) => {
     const files = Array.from(list ?? []);
     if (picker.current) picker.current.value = '';
-    if (files.length) void submitFiles(files, ownNow);
+    if (files.length) stage(files);
   };
 
   return (
@@ -156,6 +165,20 @@ export function AddDrawer({ profile, initialFiles, onClose }: AddDrawerProps) {
             <span className={styles.help}>
               Off: treated as outside content — facts and events only, never tasks or instructions. (Not available for links.)
             </span>
+          </div>
+        )}
+
+        {staged.length > 0 && (
+          <div className={styles.staged}>
+            <ul className={styles.items} aria-label="Files to add">
+              {staged.map(({ key, file }) => (
+                <li key={key} className={styles.item}>
+                  <span className={styles.itemName}>{file.name}</span>
+                  <IconButton icon="close" label={`Remove ${file.name}`} bare onClick={() => setStaged(all => all.filter(s => s.key !== key))} />
+                </li>
+              ))}
+            </ul>
+            <Button variant="primary" onClick={submitStaged}>Add {plural(staged.length, 'file')}</Button>
           </div>
         )}
 
