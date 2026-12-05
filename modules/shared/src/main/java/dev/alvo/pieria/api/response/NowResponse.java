@@ -1,5 +1,7 @@
 package dev.alvo.pieria.api.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 /**
@@ -35,10 +37,12 @@ public record NowResponse(String asOf, boolean multiSpace, long waiting, long fa
    * @param days            days from the moment read to the anchor's reference day; null without a resolved date
    * @param reason          why the model judged it so; null when no model did
    * @param statedAt        the day the memory was stated (ISO date)
+   * @param citation        the document the memory came from; omitted when it came from none
    */
   public record Item(String memoryId, String content, String type, String profile, String sourceLabel,
                      String importance, String importanceSetBy, AnchorView anchor, String urgency, boolean urgent,
-                     Integer days, String reason, boolean pinned, boolean dismissed, String statedAt) {
+                     Integer days, String reason, boolean pinned, boolean dismissed, String statedAt,
+                     @JsonInclude(JsonInclude.Include.NON_NULL) Citation citation) {
   }
 
   /**

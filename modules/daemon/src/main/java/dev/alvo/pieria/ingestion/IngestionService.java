@@ -4,8 +4,10 @@ import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.VerifyMode;
 import dev.alvo.pieria.domain.graph.GraphFragment;
+import dev.alvo.pieria.domain.memory.IngestCitations;
 import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryCitations;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.Message;
@@ -403,6 +405,22 @@ public class IngestionService {
                                         Integer extractionSamplesOverride, GraphMode graphMode,
                                         ChunkLedgerMode chunkLedgerMode, IngestProgressListener progress,
                                         IngestOrigin origin, Integer maxConcurrencyOverride) {
+    return ingestDetailed(profileName, sessionId, messages, extractionSamplesOverride, graphMode, chunkLedgerMode,
+      progress, origin, maxConcurrencyOverride, null);
+  }
+
+  /**
+   * As above, for messages read from a document when {@code citations} is non-null: each stored memory
+   * cites the document and, when its {@code source_message_index} names a message of its chunk, that
+   * message's part. Message {@code i} of the normalized ingest is part {@code i}, so the two must have
+   * the same length; a mismatch fails before any message is stored or any model is called. A null
+   * {@code citations} stores no citation.
+   */
+  public IngestionResult ingestDetailed(String profileName, String sessionId, List<Message> messages,
+                                        Integer extractionSamplesOverride, GraphMode graphMode,
+                                        ChunkLedgerMode chunkLedgerMode, IngestProgressListener progress,
+                                        IngestOrigin origin, Integer maxConcurrencyOverride,
+                                        IngestCitations citations) {
     long totalStart = System.nanoTime();
     int inputMessages = messages == null ? 0 : messages.size();
     log.info("ingest start profile={} session={} inputMessages={}", profileName, sessionId, inputMessages);
@@ -414,6 +432,10 @@ public class IngestionService {
     List<Message> normalized = normalize.value();
     log.debug("ingest normalized profile={} session={} inputMessages={} normalizedMessages={} normalizeMs={}",
       profileName, sessionId, inputMessages, normalized.size(), normalize.millis());
+    if (citations != null && normalized.size() != citations.parts().size()) {
+      throw new IllegalStateException("document parts and messages disagree: " + citations.parts().size()
+        + " parts, " + normalized.size() + " messages after normalization");
+    }
 
     // Store raw messages first so ingest is inspectable even when nothing is extracted.
     Timed<Void> messageStore =
@@ -483,7 +505,7 @@ public class IngestionService {
     Timed<VerifyStoreResult> verifyStore = Timed.measure(() -> verifyStore(
       extraction.merged(), chunks, plan, profile.id(), sessionId, tuning.verifyMode(),
       maxConcurrency, inferenceUsage,
-      graphMode == null ? GraphMode.SYNCHRONOUS : graphMode, progress, origin, unparseable));
+      graphMode == null ? GraphMode.SYNCHRONOUS : graphMode, progress, origin, citations, unparseable));
     VerifyStoreResult result = verifyStore.value();
     log.info("ingest verified profile={} session={} passed={} autoPassed={} corrected={} dropped={} stored={} verifyStoreMs={}",
       profileName, sessionId, result.passed(), result.autoPassed(), result.corrected(),
@@ -720,7 +742,8 @@ public class IngestionService {
                                         String profileId, String sessionId, VerifyMode verifyMode,
                                         int maxConcurrency,
                                         InferenceUsageAccumulator usage, GraphMode graphMode,
-                                        IngestProgressListener progress, IngestOrigin origin, Set<Integer> unparseable) {
+                                        IngestProgressListener progress, IngestOrigin origin, IngestCitations citations,
+                                        Set<Integer> unparseable) {
     int total = merged.size();
     if (total == 0) {
       // Extraction ran and produced nothing to store, so every pending chunk is finished. Ledger
@@ -926,7 +949,7 @@ public class IngestionService {
             StoredOne s = storeMemory(profileId, sessionId, survivor.content(), survivor.classification(),
               graph, graphOutcome, perMemorySourceTokens, statedAtByChunk.get(chunkIndex),
               chunks.stream().filter(c -> c.index() == chunkIndex).findFirst().orElse(null),
-              k + 1, survivors.size(), origin);
+              k + 1, survivors.size(), origin, citations);
             sqliteStoreNanos += System.nanoTime() - storeStart;
             stored.add(s.stored());
             if (s.superseded()) {
@@ -997,11 +1020,15 @@ public class IngestionService {
    * <p>{@code sourceTokens} is this memory's proportional slice of its source chunk's raw turns —
    * the re-read cost the impact panel reports against. {@code statedAt} is when the source chunk was
    * spoken, stamped into the payload as the anchor for any relative reference in the content.
+   *
+   * <p>After the origin, the payload's {@code citation} is set from {@code citations} and the
+   * extractor's {@code source_message_index} within {@code sourceChunk}; any citation the model wrote
+   * is removed, with or without a document.
    */
   private StoredOne storeMemory(String profileId, String sessionId, String content,
                                 Classification classification, GraphFragment graph, GraphOutcome graphOutcome,
                                 long sourceTokens, Instant statedAt, Chunk sourceChunk, int index, int total,
-                                IngestOrigin origin) {
+                                IngestOrigin origin, IngestCitations citations) {
     log.debug("ingest classified candidate={}/{} type={} hasTopicKey={} interrogativeQueries={} graph={}",
       index, total, classification.type(), classification.topicKey() != null,
       classification.interrogativeQueries() == null ? 0 : classification.interrogativeQueries().size(),
@@ -1010,7 +1037,8 @@ public class IngestionService {
     String embedText = buildEmbedText(classification.interrogativeQueries(), content);
     String statedPayload = MemoryPayloads.withStatedAt(
       classification.payload() == null ? "{}" : classification.payload(), statedAt);
-    String payload = origin == null ? statedPayload : MemoryOrigins.withOrigin(statedPayload, origin);
+    String originPayload = origin == null ? statedPayload : MemoryOrigins.withOrigin(statedPayload, origin);
+    String payload = MemoryCitations.withCitation(originPayload, citations, sourceChunk);
     Memory candidate = new Memory(
       null, sessionId, classification.type(), content, classification.topicKey(),
       null, false, payload, embedText, null);

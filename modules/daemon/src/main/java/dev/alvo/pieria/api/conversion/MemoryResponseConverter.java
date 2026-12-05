@@ -2,6 +2,7 @@ package dev.alvo.pieria.api.conversion;
 
 import dev.alvo.pieria.api.response.MemoryResponse;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryCitations;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.stereotype.Component;
@@ -27,6 +28,7 @@ public final class MemoryResponseConverter implements Converter<Memory, MemoryRe
       memory.superseded(),
       memory.payload(),
       memory.createdAt())
-      .withOrigin(MemoryOrigins.parse(memory.payload()).orElse(null));
+      .withOrigin(MemoryOrigins.parse(memory.payload()).orElse(null))
+      .withCitation(MemoryCitations.parse(memory.payload()).orElse(null));
   }
 }

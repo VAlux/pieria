@@ -8,6 +8,8 @@ import dev.alvo.pieria.api.conversion.NowResponseConverter;
 import dev.alvo.pieria.api.error.GlobalExceptionHandler;
 import dev.alvo.pieria.domain.importance.Anchor;
 import dev.alvo.pieria.domain.importance.Importance;
+import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.harvest.HarvestSourceService;
 import dev.alvo.pieria.importance.NowFixture;
@@ -107,6 +109,28 @@ class NowApiTests {
       .andExpect(jsonPath("$.groups[0].items[0].reason", is("because")))
       .andExpect(jsonPath("$.groups[0].items[0].pinned", is(false)))
       .andExpect(jsonPath("$.groups[0].items[0].dismissed", is(false)));
+  }
+
+  @Test
+  void anItemFromADocumentCarriesItsCitation() throws Exception {
+    String payload = "{\"citation\":{\"document_id\":\"doc-1\",\"format\":\"pdf\",\"title\":\"Q3 report.pdf\","
+      + "\"part\":2,\"label\":\"page 3\",\"locator\":{\"page\":3},\"url\":null}}";
+    String cited = fx.store.store(p.id(), Memory.of(MemoryType.FACT, "the figure is 14", "doc:doc-1", null, payload))
+      .stored().id();
+    fx.assess(p, cited, Importance.HIGH, Anchor.NONE);
+    fx.assess(p, fx.fact(p, "tea is nice"), Importance.LOW, Anchor.NONE);
+
+    mvc.perform(get("/v1/profiles/x/now").param("asOf", AS_OF))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.groups[1].items[0].citation.documentId", is("doc-1")))
+      .andExpect(jsonPath("$.groups[1].items[0].citation.format", is("pdf")))
+      .andExpect(jsonPath("$.groups[1].items[0].citation.title", is("Q3 report.pdf")))
+      .andExpect(jsonPath("$.groups[1].items[0].citation.part", is(2)))
+      .andExpect(jsonPath("$.groups[1].items[0].citation.label", is("page 3")))
+      .andExpect(jsonPath("$.groups[1].items[0].citation.locator.page", is(3)))
+      .andExpect(jsonPath("$.groups[1].items[0].citation.url").doesNotExist())
+      .andExpect(jsonPath("$.groups[3].items[0].content", is("tea is nice")))
+      .andExpect(jsonPath("$.groups[3].items[0].citation").doesNotExist());
   }
 
   @Test
