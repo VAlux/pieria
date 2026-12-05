@@ -2,7 +2,9 @@ package dev.alvo.pieria.api.error;
 
 import dev.alvo.pieria.api.response.ErrorResponse;
 import dev.alvo.pieria.domain.error.ConflictException;
+import dev.alvo.pieria.documents.read.UnsupportedFormatException;
 import dev.alvo.pieria.domain.error.NotFoundException;
+import dev.alvo.pieria.domain.error.PayloadTooLargeException;
 import dev.alvo.pieria.model.ModelFailures;
 import dev.alvo.pieria.model.ModelUnavailableException;
 import dev.alvo.pieria.storage.TemporalConflictException;
@@ -14,6 +16,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * Maps domain/validation/model failures to sanitized JSON error bodies. Messages must never leak
@@ -67,6 +70,29 @@ public class GlobalExceptionHandler {
     LOGGER.warn("model_unavailable: {}", reason, ex);
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
       .body(new ErrorResponse("model_unavailable", reason));
+  }
+
+  @ExceptionHandler(PayloadTooLargeException.class)
+  public ResponseEntity<ErrorResponse> handleTooLarge(PayloadTooLargeException ex) {
+    return tooLarge(ex.getMessage());
+  }
+
+  /** Spring's own multipart limit, which refuses an upload before the service sees it. */
+  @ExceptionHandler(MaxUploadSizeExceededException.class)
+  public ResponseEntity<ErrorResponse> handleUploadLimit(MaxUploadSizeExceededException ex) {
+    long limit = ex.getMaxUploadSize();
+    String size = limit >= 1024 * 1024 ? (limit / (1024 * 1024)) + " MB" : "the upload limit";
+    return tooLarge("The upload is larger than " + size);
+  }
+
+  @ExceptionHandler(UnsupportedFormatException.class)
+  public ResponseEntity<ErrorResponse> handleUnsupportedFormat(UnsupportedFormatException ex) {
+    return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+      .body(new ErrorResponse("unsupported_format", ex.getMessage()));
+  }
+
+  private ResponseEntity<ErrorResponse> tooLarge(String message) {
+    return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).body(new ErrorResponse("too_large", message));
   }
 
   private ResponseEntity<ErrorResponse> badRequest(String message) {
