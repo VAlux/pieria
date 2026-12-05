@@ -1,5 +1,6 @@
 package dev.alvo.pieria.documents.read.support;
 
+import dev.alvo.pieria.documents.read.Probe;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -23,6 +24,20 @@ public final class TextDecoding {
   };
 
   private TextDecoding() {}
+
+  /**
+   * Would {@link #decode} accept these bytes as text? False for bytes with a binary-format signature
+   * or a NUL in the head (unless the bytes start with a UTF-16 BOM).
+   */
+  public static boolean looksLikeText(Probe probe) {
+    if (probe.hasBinarySignature()) {
+      return false;
+    }
+    if (probe.startsWith((byte) 0xFE, (byte) 0xFF) || probe.startsWith((byte) 0xFF, (byte) 0xFE)) {
+      return true;
+    }
+    return probe.headAscii().indexOf('\0') < 0;
+  }
 
   public static String decode(byte[] bytes) {
     if (hasBom(bytes, 0xFE, 0xFF) || hasBom(bytes, 0xFF, 0xFE)) {

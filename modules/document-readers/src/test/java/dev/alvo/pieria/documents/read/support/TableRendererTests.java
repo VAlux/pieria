@@ -1,0 +1,119 @@
+package dev.alvo.pieria.documents.read.support;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.alvo.pieria.documents.read.ReadLimits;
+import dev.alvo.pieria.documents.read.ReadPart;
+import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import dev.alvo.pieria.documents.read.support.TableRenderer.Row;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class TableRendererTests {
+
+  private static Row row(int n, String... cells) {
+    return new Row(n, List.of(cells));
+  }
+
+  @Test
+  void overviewThenRowGroupsWithHeaders() {
+    var rows =
+        List.of(
+            row(1, "Client", "Amount", "Due"),
+            row(2, "Acme", "1200", "2026-12-10"),
+            row(3, "Bolt", "80", ""));
+    var parts = TableRenderer.render("Q3", rows, ReadLimits.standard());
+    assertThat(parts.get(0).label()).isEqualTo("sheet Q3, overview");
+    assertThat(parts.get(0).locator()).containsEntry("sheet", "Q3").containsEntry("overview", true);
+    assertThat(parts.get(0).text())
+        .contains("Sheet: Q3")
+        .contains("Rows: 2")
+        .contains("Columns: Client, Amount, Due")
+        .contains("Client — 2 distinct values")
+        .contains("Amount — numbers from 80 to 1200")
+        .contains("Due — dates from 2026-12-10 to 2026-12-10");
+    assertThat(parts.get(1).label()).isEqualTo("sheet Q3, rows 2–3");
+    assertThat(parts.get(1).locator())
+        .containsEntry("sheet", "Q3")
+        .containsEntry("firstRow", 2)
+        .containsEntry("lastRow", 3);
+    assertThat(parts.get(1).text())
+        .isEqualTo(
+            "Row 2 — Client: Acme; Amount: 1200; Due: 2026-12-10\nRow 3 — Client: Bolt; Amount: 80");
+  }
+
+  @Test
+  void groupsAtMostRowsPerPart() {
+    List<Row> rows = new ArrayList<>(List.of(row(1, "A")));
+    for (int i = 2; i <= 121; i++) {
+      rows.add(row(i, "v" + i));
+    }
+    var parts = TableRenderer.render("S", rows, ReadLimits.standard().withRowsPerPart(50));
+    assertThat(parts.stream().skip(1).map(ReadPart::label))
+        .containsExactly("sheet S, rows 2–51", "sheet S, rows 52–101", "sheet S, rows 102–121");
+  }
+
+  @Test
+  void groupsAlsoCloseBeforeExceedingTheCharacterLimit() {
+    List<Row> rows = new ArrayList<>(List.of(row(1, "A")));
+    for (int i = 2; i <= 40; i++) {
+      rows.add(row(i, "x".repeat(500)));
+    }
+    var parts = TableRenderer.render(null, rows, ReadLimits.standard());
+    assertThat(parts.size()).isGreaterThan(3);
+    assertThat(parts).allSatisfy(p -> assertThat(p.text().length()).isLessThanOrEqualTo(7_000));
+  }
+
+  @Test
+  void blankAndDuplicateHeaders() {
+    var parts =
+        TableRenderer.render(
+            null,
+            List.of(row(1, "", "Name", "Name"), row(2, "a", "b", "c")),
+            ReadLimits.standard());
+    assertThat(parts.get(0).text()).contains("Columns: Column A, Name, Name (2)");
+    assertThat(parts.get(1).text()).isEqualTo("Row 2 — Column A: a; Name: b; Name (2): c");
+  }
+
+  @Test
+  void skipsLeadingEmptyRows() {
+    var parts =
+        TableRenderer.render(
+            "S",
+            List.of(row(1), row(2, "", " "), row(3, "H"), row(4, "x")),
+            ReadLimits.standard());
+    assertThat(parts.get(1).label()).isEqualTo("sheet S, rows 4–4");
+    assertThat(parts.get(0).text()).contains("Columns: H");
+  }
+
+  @Test
+  void csvHasNoSheetInLabels() {
+    var parts =
+        TableRenderer.render(
+            null,
+            List.of(row(1, "A", "B"), row(2, "x", "1"), row(3, "y", "2")),
+            ReadLimits.standard());
+    assertThat(parts.get(0).label()).isEqualTo("overview");
+    assertThat(parts.get(0).text()).doesNotContain("Sheet:");
+    assertThat(parts.get(0).locator()).doesNotContainKey("sheet");
+    assertThat(parts.get(1).label()).isEqualTo("rows 2–3");
+  }
+
+  @Test
+  void tooManyCellsIsUnreadable() {
+    var limits = new ReadLimits(10, 1, 1, 1, 3, 7_000, 50);
+    assertThatThrownBy(
+            () ->
+                TableRenderer.render(
+                    null, List.of(row(1, "a", "b"), row(2, "c", "d")), limits))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file is too large to read safely");
+  }
+
+  @Test
+  void noRowsYieldsNoParts() {
+    assertThat(TableRenderer.render(null, List.of(row(1)), ReadLimits.standard())).isEmpty();
+  }
+}

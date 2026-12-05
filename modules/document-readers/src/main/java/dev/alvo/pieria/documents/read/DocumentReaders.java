@@ -1,5 +1,8 @@
 package dev.alvo.pieria.documents.read;
 
+import dev.alvo.pieria.documents.read.formats.DelimitedTextReader;
+import dev.alvo.pieria.documents.read.formats.MarkdownReader;
+import dev.alvo.pieria.documents.read.formats.PlainTextReader;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
@@ -21,7 +24,12 @@ public final class DocumentReaders {
 
   /** The built-in readers in detection order; each format's task adds its line here. */
   public static DocumentReaders standard() {
-    return new DocumentReaders(List.of());
+    return new DocumentReaders(
+        List.of(
+            new PlainTextReader(),
+            new MarkdownReader(),
+            DelimitedTextReader.csv(),
+            DelimitedTextReader.tsv()));
   }
 
   public List<DocumentFormat> formats() {

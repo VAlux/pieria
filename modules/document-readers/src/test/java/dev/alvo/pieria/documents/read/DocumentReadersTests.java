@@ -135,6 +135,11 @@ class DocumentReadersTests {
   }
 
   @Test
+  void pastedTextIsMarkdown() {
+    assertThat(DocumentReaders.standard().forPastedText().format().id()).isEqualTo("md");
+  }
+
+  @Test
   void byIdThrowsForUnknownFormat() {
     assertThatThrownBy(() -> readers.byId("nope")).isInstanceOf(UnsupportedFormatException.class);
   }
