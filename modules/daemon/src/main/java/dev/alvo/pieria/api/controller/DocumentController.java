@@ -79,7 +79,7 @@ public class DocumentController {
   @PostMapping("/text")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public List<DocumentAddedResponse> addText(@PathVariable String name, @Valid @RequestBody DocumentTextRequest request) {
-    return List.of(added(documents.addText(name, request.text(), request.title(), request.own()), null));
+    return List.of(added(documents.addText(name, request.text(), request.title(), Boolean.TRUE.equals(request.own())), null));
   }
 
   @GetMapping

@@ -7,6 +7,7 @@ import dev.alvo.pieria.documents.read.DocumentReaders;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.error.PayloadTooLargeException;
+import dev.alvo.pieria.domain.error.TooManyFilesException;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.harvest.SessionMemories;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -82,6 +83,9 @@ public class DocumentService {
     Profile owner = profile(profile);
     if (uploads == null || uploads.isEmpty()) {
       throw new IllegalArgumentException("at least one file is required");
+    }
+    if (uploads.size() > TooManyFilesException.MAX_FILES) {
+      throw new TooManyFilesException();
     }
     List<DocumentReader> accepted = new ArrayList<>(uploads.size());
     for (Upload upload : uploads) {

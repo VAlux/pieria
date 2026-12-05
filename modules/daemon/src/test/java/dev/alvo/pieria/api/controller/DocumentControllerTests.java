@@ -123,7 +123,7 @@ class DocumentControllerTests {
   @Test
   void springsOwnMultipartLimitAlsoGives413() throws Exception {
     when(service.addFiles(any(), any(), anyBoolean()))
-      .thenThrow(new MaxUploadSizeExceededException(26214400L));
+      .thenThrow(new MaxUploadSizeExceededException(-1));
 
     mvc.perform(multipart(BASE).file(new MockMultipartFile("file", "big.pdf", "application/pdf", new byte[] {'x'})))
       .andExpect(status().isPayloadTooLarge())

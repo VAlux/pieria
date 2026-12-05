@@ -77,4 +77,18 @@ class DocumentApiTests {
         .file(new MockMultipartFile("file", "a.md", "text/markdown", new byte[] {'x'})))
       .andExpect(status().isNotFound());
   }
+
+  @Test
+  void textBodyWithoutOwnIsAcceptedAndOutside() throws Exception {
+    String profile = "docs-" + UUID.randomUUID();
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/v1/profiles/" + profile + "/memories")
+        .contentType("application/json").content("{\"type\":\"fact\",\"content\":\"seed\"}"))
+      .andExpect(status().isCreated());
+
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/v1/profiles/" + profile + "/documents/text")
+        .contentType("application/json").content("{\"text\":\"hi there\"}"))
+      .andExpect(status().isAccepted());
+    mvc.perform(get("/v1/profiles/" + profile + "/documents"))
+      .andExpect(jsonPath("$.items[0].trust", is("outside")));
+  }
 }

@@ -5,12 +5,14 @@ import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.documents.read.UnsupportedFormatException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.error.PayloadTooLargeException;
+import dev.alvo.pieria.domain.error.TooManyFilesException;
 import dev.alvo.pieria.model.ModelFailures;
 import dev.alvo.pieria.model.ModelUnavailableException;
 import dev.alvo.pieria.storage.TemporalConflictException;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -26,6 +28,10 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 public class GlobalExceptionHandler {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+  /** The per-file limit the 413 message names; the default matches {@code pieria.documents.max-file-bytes}. */
+  @Value("${pieria.documents.max-file-bytes:26214400}")
+  private long maxFileBytes = 26214400L;
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
   public ResponseEntity<ErrorResponse> handleInvalidBody(MethodArgumentNotValidException ex) {
@@ -77,18 +83,36 @@ public class GlobalExceptionHandler {
     return tooLarge(ex.getMessage());
   }
 
-  /** Spring's own multipart limit, which refuses an upload before the service sees it. */
+  /**
+   * Spring's own multipart limits, which refuse an upload before the service sees it. The container
+   * reports both a part that is too big and too many parts as this exception, with no size (-1), so
+   * the message comes from the configured file limit and the cause tells the two apart.
+   */
   @ExceptionHandler(MaxUploadSizeExceededException.class)
   public ResponseEntity<ErrorResponse> handleUploadLimit(MaxUploadSizeExceededException ex) {
-    long limit = ex.getMaxUploadSize();
-    String size = limit >= 1024 * 1024 ? (limit / (1024 * 1024)) + " MB" : "the upload limit";
-    return tooLarge("The upload is larger than " + size);
+    for (Throwable cause = ex; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
+      if (cause.getClass().getSimpleName().equals("FileCountLimitExceededException")) {
+        return tooManyFiles();
+      }
+    }
+    long megabytes = maxFileBytes / (1024 * 1024);
+    return tooLarge("The upload is larger than " + (megabytes > 0 ? megabytes + " MB" : maxFileBytes + " bytes"));
+  }
+
+  @ExceptionHandler(TooManyFilesException.class)
+  public ResponseEntity<ErrorResponse> handleTooManyFiles(TooManyFilesException ex) {
+    return tooManyFiles();
   }
 
   @ExceptionHandler(UnsupportedFormatException.class)
   public ResponseEntity<ErrorResponse> handleUnsupportedFormat(UnsupportedFormatException ex) {
     return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
       .body(new ErrorResponse("unsupported_format", ex.getMessage()));
+  }
+
+  private ResponseEntity<ErrorResponse> tooManyFiles() {
+    return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).body(new ErrorResponse("too_many_files",
+      "Too many files in one drop \u2014 add at most " + TooManyFilesException.MAX_FILES + " at a time"));
   }
 
   private ResponseEntity<ErrorResponse> tooLarge(String message) {
