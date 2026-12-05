@@ -220,7 +220,7 @@ class DocumentControllerTests {
 
   @Test
   void getReturnsTheDocumentWithItsParts() throws Exception {
-    when(service.get("p", "d1")).thenReturn(new DocumentService.Detail(document(DocumentStatus.READY),
+    when(service.get("p", "d1", true)).thenReturn(new DocumentService.Detail(document(DocumentStatus.READY),
       List.of(new DocumentPart("d1", 0, Map.of("page", 1), "page 1", "hello"))));
 
     mvc.perform(get(BASE + "/d1"))
@@ -234,8 +234,19 @@ class DocumentControllerTests {
   }
 
   @Test
+  void getWithPartsFalseAsksTheServiceNotToReadThem() throws Exception {
+    when(service.get("p", "d1", false)).thenReturn(new DocumentService.Detail(document(DocumentStatus.READY), List.of()));
+
+    mvc.perform(get(BASE + "/d1").param("parts", "false"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.document.id", is("d1")))
+      .andExpect(jsonPath("$.parts", hasSize(0)));
+    verify(service).get("p", "d1", false);
+  }
+
+  @Test
   void unknownDocumentIs404() throws Exception {
-    when(service.get(any(), any())).thenThrow(NotFoundException.document("zz"));
+    when(service.get(any(), any(), anyBoolean())).thenThrow(NotFoundException.document("zz"));
     when(service.original(any(), any())).thenThrow(NotFoundException.document("zz"));
 
     mvc.perform(get(BASE + "/zz")).andExpect(status().isNotFound());

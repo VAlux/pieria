@@ -42,6 +42,13 @@ describe('CitationChip', () => {
     expect(screen.getByRole('link', { name: /Article/ })).toHaveAttribute('href', '/p/p/documents/d1');
   });
 
+  it('chipChecksTheDocumentWithoutItsParts', async () => {
+    const calls = mockApi(present);
+    chip({ documentId: 'd1', format: 'pdf', title: 'Paper.pdf' });
+    await screen.findByRole('link', { name: /Paper\.pdf/ });
+    expect(calls.map(c => c.url.search)).toEqual(['?parts=false']);
+  });
+
   it('chipShowsDocumentRemovedOn404', async () => {
     mockApi({ '/v1/profiles/p/documents/d1': reply(404, { error: 'not_found', message: 'gone' }) });
     chip({ documentId: 'd1', format: 'pdf', title: 'Paper.pdf', part: 0, label: 'page 1', locator: { page: 1 } });

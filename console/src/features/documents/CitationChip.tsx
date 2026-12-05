@@ -29,10 +29,10 @@ function safeHttpUrl(url: string | null | undefined): string | null {
 
 /** Where a memory came from: `📄 title · label`, linked to the document, with a way to open the original. */
 export function CitationChip({ citation, profile, formats }: Props) {
-  // Chips for one document share this request; only a 404 means the document is gone.
+  // Chips for one document share this request, which leaves out the part text; only a 404 means the document is gone.
   const document = useQuery({
-    queryKey: qk.document(profile, citation.documentId),
-    queryFn: ({ signal }) => getDocument(profile, citation.documentId, signal),
+    queryKey: qk.documentSummary(profile, citation.documentId),
+    queryFn: ({ signal }) => getDocument(profile, citation.documentId, { parts: false }, signal),
     staleTime: 60_000,
     retry: false
   });

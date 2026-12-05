@@ -160,8 +160,13 @@ public class DocumentService {
   }
 
   public Detail get(String profile, String id) {
+    return get(profile, id, true);
+  }
+
+  /** The document; with {@code withParts} false its parts are not read at all, so the list is empty. */
+  public Detail get(String profile, String id, boolean withParts) {
     Document document = document(profile, id);
-    return new Detail(document, documents.parts(document.id()));
+    return new Detail(document, withParts ? documents.parts(document.id()) : List.of());
   }
 
   /**

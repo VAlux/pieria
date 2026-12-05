@@ -44,6 +44,7 @@ export const qk = {
   clusters: (p: string, ...rest: unknown[]) => ['profile', p, 'clusters', ...rest] as const,
   documents: (p: string) => ['documents', p] as const,
   document: (p: string, id: string) => ['document', p, id] as const,
+  documentSummary: (p: string, id: string) => ['documentSummary', p, id] as const,
   documentFormats: ['documentFormats'] as const,
   harvesters: ['harvesters'] as const,
   sources: (p: string) => ['profile', p, 'sources'] as const,

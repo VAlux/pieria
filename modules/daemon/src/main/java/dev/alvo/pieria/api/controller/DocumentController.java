@@ -91,8 +91,9 @@ public class DocumentController {
   }
 
   @GetMapping("/{id}")
-  public DocumentDetailResponse get(@PathVariable String name, @PathVariable String id) {
-    DocumentService.Detail detail = documents.get(name, id);
+  public DocumentDetailResponse get(@PathVariable String name, @PathVariable String id,
+                                    @RequestParam(name = "parts", defaultValue = "true") boolean parts) {
+    DocumentService.Detail detail = documents.get(name, id, parts);
     return new DocumentDetailResponse(converter.convert(detail.document()), detail.parts().stream()
       .map(p -> new DocumentDetailResponse.Part(p.idx(), p.locator(), p.label(), p.text())).toList());
   }

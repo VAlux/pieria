@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addFiles, addLink, addText, documentUrl, originalUrl } from './documents';
+import { addFiles, getDocument, addLink, addText, documentUrl, originalUrl } from './documents';
 import { mockApi } from '../test/render';
 
 afterEach(() => vi.restoreAllMocks());
@@ -27,6 +27,13 @@ describe('documents api', () => {
     await addText('p', 'hello', 'Note', false);
     expect(calls[0].init?.body).toBe('{"url":"https://example.com/a"}');
     expect(calls[1].init?.body).toBe('{"text":"hello","title":"Note","own":false}');
+  });
+
+  it('getDocumentAsksForNoPartsOnlyWhenToldTo', async () => {
+    const calls = mockApi({ '/v1/profiles/p/documents/d1': { document: { id: 'd1' }, parts: [] } });
+    await getDocument('p', 'd1');
+    await getDocument('p', 'd1', { parts: false });
+    expect(calls.map(c => c.url.search)).toEqual(['', '?parts=false']);
   });
 
   it('buildsLinks', () => {

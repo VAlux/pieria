@@ -72,8 +72,10 @@ export function listDocuments(profile: string, params: { limit?: number; offset?
   return request<DocumentPage>(documentsPath(profile, query({ ...params })), { signal });
 }
 
-export function getDocument(profile: string, id: string, signal?: AbortSignal): Promise<DocumentDetail> {
-  return request<DocumentDetail>(documentsPath(profile, `/${encodeURIComponent(id)}`), { signal });
+/** `parts: false` skips the part text: the same shape with `parts` empty, enough to know the document exists. */
+export function getDocument(profile: string, id: string, opts?: { parts?: boolean }, signal?: AbortSignal): Promise<DocumentDetail> {
+  const suffix = opts?.parts === false ? '?parts=false' : '';
+  return request<DocumentDetail>(documentsPath(profile, `/${encodeURIComponent(id)}${suffix}`), { signal });
 }
 
 export function documentFormats(signal?: AbortSignal): Promise<DocumentFormat[]> {
