@@ -197,6 +197,13 @@ class HarvestSourceServiceTests {
   }
 
   @Test
+  void docPrefixReservedForDocuments() {
+    assertThatThrownBy(() -> created("doc-0123456789abcdef"))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("source ids starting with doc- are reserved for documents");
+  }
+
+  @Test
   void unknownHarvesterIsRejected() {
     SourceDraft bad = new SourceDraft("s", "absent", config(), Map.of(), SourceMode.FULL, 3600, null, null, false);
 

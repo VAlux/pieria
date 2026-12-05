@@ -59,6 +59,9 @@ public class HarvestSourceService {
     if (draft.id() == null || !draft.id().matches(MemoryOrigin.SOURCE_ID_REGEX)) {
       throw new IllegalArgumentException("invalid source id: " + draft.id());
     }
+    if (draft.id().startsWith("doc-")) {
+      throw new IllegalArgumentException("source ids starting with doc- are reserved for documents");
+    }
     RegisteredHarvester harvester = registry.find(draft.harvesterId())
       .orElseThrow(() -> new IllegalArgumentException("harvester not installed: " + draft.harvesterId()));
     Map<String, String> suppliedSecrets = draft.secrets() == null ? Map.of() : draft.secrets();
