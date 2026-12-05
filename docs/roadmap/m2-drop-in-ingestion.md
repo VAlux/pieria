@@ -1,6 +1,6 @@
 # M2 — Drop-in ingestion and original documents
 
-- **Status:** agreed with the owner; not yet designed
+- **Status:** implemented on `feature/m2-drop-in-documents`; awaiting the owner's native build and manual check
 - **Depends on:** nothing
 - **Unblocks:** [M5 Personal connectors](m5-personal-connectors.md), which reuses the document
   store and citations
@@ -93,13 +93,13 @@ A fact they can't trace back to its source is a fact they won't trust.
 
 | Sub-plan | Status | Link |
 |---|---|---|
-| Drop-in ingestion, document store and citations (design) | not started | — |
+| Drop-in ingestion, document store and citations | implemented | [spec](../superpowers/specs/2026-12-04-drop-in-documents-design.md), [plan](../superpowers/plans/2026-12-04-drop-in-documents.md), [phase 20](../phases/phase-20-drop-in-documents.md) |
 
 ## Open questions
 
-- **Is a dropped document the person's own** (trusted, like their notes), **or outside content**
-  (data, not direction, like a harvested page)? A web page is clearly outside content. A Word file
-  could be either.
-- **Keep the original bytes, or only the extracted text and metadata?** This trades disk use and
-  privacy ([M4](m4-privacy-controls.md)) against being able to open the real file.
-- **What size limit applies per file?**
+All answered in the [spec](../superpowers/specs/2026-12-04-drop-in-documents-design.md):
+
+- **Own or outside content?** Outside by default (data, not direction); files and pasted text have a
+  "These are my own notes" switch; a link is always outside.
+- **Keep the original bytes?** Yes, on disk under the data root per space; forgetting deletes them.
+- **Size limit per file?** 25 MB, configurable (`pieria.documents.max-file-bytes`).

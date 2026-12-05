@@ -1,0 +1,134 @@
+# Phase 20 - Drop-in documents, original store and citations
+
+## Current status
+
+Implemented on the `feature/m2-drop-in-documents` branch: schema (`V13__documents.sql`), the
+`document-readers` module, the document store and worker, the REST endpoints, citations on memories,
+Now items and recall evidence, and the console's Documents screen, Add drawer and citation chips.
+Awaiting the owner's `nativeCompile` of the daemon and harvesters and the manual exit check below.
+
+## Context
+
+Onboarding could read a PDF or a page from the command line but kept only text, so a memory could not
+point back at its source. The person can now drop a link, a file or pasted text into the console.
+Pieria keeps the original, ingests it in the background, and stamps every memory with a citation
+(the document and the place in it) that opens the source.
+
+**Decisions** (the full reasoning is in the spec):
+
+1. The original bytes are kept under the data root, one folder per space; forgetting deletes them.
+2. Per-file limit 25 MB, configurable.
+3. A file or text is identified by its bytes, a link by its normalized URL. Dropping it again is a
+   no-op pointing at the existing document ("already added"). A link is not re-fetched.
+4. Citations are stamped by Java at store time from `source_message_index`. The model never writes
+   one, and a model-supplied `citation` payload key is always removed.
+5. Relative dates resolve against the document's own date, else the file's last-modified time, else
+   the drop time (a link uses its fetch time).
+6. Tables share one renderer: a Java-built overview per sheet, then rows in groups, each row written
+   with its column headers; spreadsheet dates become ISO dates.
+7. No extraction budget: every part of every document is extracted; the file limit is the only bound.
+8. Link fetching refuses loopback, link-local, unspecified, multicast and reserved addresses; private
+   LAN addresses are allowed.
+9. "Open the original": PDF opens in the browser at the cited page, a link opens the live URL, every
+   other format downloads and the document view highlights the cited part.
+10. Recall prompts do not change; citations appear in responses and the console.
+11. Each outside document is its own source (`doc-` plus 16 hex of its id); harvest source ids
+    starting with `doc-` are rejected.
+12. One document worker drains `queued` rows one at a time.
+13. A retry or restart reconciles (see below), it does not forget first.
+14. Document memories reach the importance assessment and Now.
+15. A correction kept after its document is forgotten keeps its citation; the chip reads
+    "document removed".
+16. A Documents screen, an Add button and drop target on every screen, citation chips on memories,
+    Now items and recall evidence.
+17. Each reader writes the place label for its own parts, so nothing downstream branches on format.
+18. The console asks the daemon which formats it accepts.
+19. `format` (the reader) and `source` (`file`, `link`, `text`) are separate.
+20. Pasted text is read as Markdown.
+
+**Trust.** A dropped document is outside content by default: an origin, only `fact` and `event`,
+keys namespaced to the document, kept out of clusters and the wiki. Files and pasted text have a
+"These are my own notes" switch; a link is always outside content.
+
+**What shipped beyond or differently from the spec:**
+
+- **Retry and restart reconcile.** The new run's memories that match keep their ids, the person's
+  corrections stay current, and old memories are forgotten only after the run finished with no
+  unparseable chunk. A failed run forgets nothing.
+- **Failures are retryable and say why.** A model outage ends the document `failed` with "the model
+  wasn't available — retry once it's running"; a cancel ends it `failed` with "cancelled — retry to
+  read it again". A document with no extractable text fails with the OCR message, not `ready`.
+- **Links with a user name or password are refused.** The post-redirect URL is used for reading and
+  detection but not stored; identity stays the URL that was dropped.
+- **Upload limits.** 25 MB per file (`413 too_large`), up to 100 files per request
+  (`413 too_many_files`), `415 unsupported_format`. The console sends bigger drops in batches of 100.
+- `GET .../documents/{id}?parts=false` returns the document without part text (citation chips use
+  it); `DocumentAddedResponse` carries `addedAt`.
+- The Add drawer stages files until "Add N files", so "These are my own notes" applies to them; a
+  typed title for pasted text is kept.
+
+## Module
+
+`modules/document-readers` is plain Java: no Spring, storage, model or network code. It depends on
+`shared`, Tika's PDF module (moved from `daemon`, exclusions unchanged) and tika-core. One class per
+format behind `DocumentReader`, listed explicitly in `DocumentReaders.standard()`; no
+`AutoDetectParser`, no `ServiceLoader`. `shared` gained jsoup, `HtmlToMarkdown` and `AddressGuard`
+(moved from `harvesters`) so there is one copy.
+
+Formats: PDF; Word, Excel and PowerPoint (`.docx`, `.xlsx`, `.pptx` and macro-enabled twins);
+OpenDocument (`.odt`, `.ods`, `.odp`); CSV and TSV; plain text, Markdown and RTF; HTML; EPUB. The
+list is served by `GET /v1/document-formats`.
+
+Reader safety limits live in `ReadLimits.standard()`: 10,000 zip entries; 100 MB per entry and 200 MB
+total uncompressed; OpenDocument repeat runs expand at most 1,000 times and only when they hold a
+value; 2,000,000 non-empty cells per workbook; part text at most 7,000 characters. XML goes through
+`SafeXml` (any DOCTYPE is refused), zips through `SafeZip`.
+
+## Endpoints
+
+All under `/v1/profiles/{name}`, except the formats list.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/documents` | Multipart `file` parts (and `own`, `lastModified`); `202` with one `added`/`duplicate` entry per file |
+| POST | `/documents/link`, `/documents/text` | Add a link or pasted text |
+| GET | `/documents`, `/documents/{id}` | List (`limit`, `offset`); one document with its parts (`parts=false` omits them) |
+| GET | `/documents/{id}/original` | The original bytes: inline where safe, otherwise a sandboxed download |
+| POST | `/documents/{id}/retry` | Read it again |
+| DELETE | `/documents/{id}` | Forget the document, its memories, messages and bytes |
+| GET | `/v1/document-formats` | Accepted formats |
+
+## Limits and settings
+
+| Setting | Default |
+|---------|---------|
+| `pieria.documents.max-file-bytes` | `26214400` (25 MB) |
+| `pieria.documents.spreadsheet-rows-per-part` | `50` |
+| `pieria.documents.fetch-timeout` | `PT30S` |
+| `pieria.documents.poll-ms` | `2000` |
+| `pieria.documents.scheduler-enabled` | `true` |
+| `spring.servlet.multipart.max-request-size` | `104857600B` (100 MB) |
+| `server.tomcat.max-part-count` | `201` (100 files at two parts each, plus one) |
+
+Raising `max-file-bytes` means raising the request size with it. Link fetches connect within 10 s and
+follow at most 5 redirects.
+
+## Follow-ups
+
+- Legacy `.doc`, `.xls`, `.ppt` (needs Apache POI, which broke the native build before; one more
+  reader).
+- OCR for scanned PDFs and images.
+- Refreshing a changed web page; watching folders and sites (M5 connectors).
+- A CLI or MCP command to add documents.
+- Exporting originals with `GET /export`.
+
+## Design
+
+The specification is [`../superpowers/specs/2026-12-04-drop-in-documents-design.md`](../superpowers/specs/2026-12-04-drop-in-documents-design.md)
+and the implementation plan is [`../superpowers/plans/2026-12-04-drop-in-documents.md`](../superpowers/plans/2026-12-04-drop-in-documents.md).
+Milestone: [M2](../roadmap/m2-drop-in-ingestion.md).
+
+## Acceptance
+
+Drop one file of each format, open a citation from each, then drop each again and see "already
+added". `./gradlew test` and the console tests pass, and the owner's `nativeCompile` succeeds.
