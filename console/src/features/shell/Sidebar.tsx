@@ -41,7 +41,7 @@ function Group({ label, children }: { label?: string; children: ReactNode }) {
 
 export function Sidebar() {
   const profile = useProfile();
-  const { openSwitcher, openPalette } = useShell();
+  const { openSwitcher, openPalette, openAdd } = useShell();
   const location = useLocation();
   const section = subPath(location.pathname).split('/')[0] ?? '';
   const profiles = useProfiles();
@@ -76,6 +76,12 @@ export function Sidebar() {
           <span className={styles.profileMeta}>{meta}</span>
         </span>
         <Kbd>{mod}P</Kbd>
+      </button>
+
+      <button type="button" className={styles.addButton} onClick={openAdd} aria-keyshortcuts="Meta+U Control+U">
+        <Icon name="plus" size={14} strokeWidth={2} />
+        <span>Add</span>
+        <Kbd>{mod}U</Kbd>
       </button>
 
       <button type="button" className={styles.commandButton} onClick={openPalette} aria-keyshortcuts="Meta+K Control+K">

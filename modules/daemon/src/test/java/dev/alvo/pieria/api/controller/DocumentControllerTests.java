@@ -85,7 +85,8 @@ class DocumentControllerTests {
       .andExpect(jsonPath("$[0].documentId", is("a")))
       .andExpect(jsonPath("$[0].status", is("added")))
       .andExpect(jsonPath("$[0].fileName", is("a.md")))
-      .andExpect(jsonPath("$[1].status", is("duplicate")));
+      .andExpect(jsonPath("$[1].status", is("duplicate")))
+      .andExpect(jsonPath("$[1].addedAt", is("2026-12-05T10:00:00Z")));
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     org.mockito.ArgumentCaptor<List<DocumentService.Upload>> captor = org.mockito.ArgumentCaptor.forClass((Class) List.class);

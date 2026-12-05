@@ -4,9 +4,10 @@ import { useParams } from 'react-router';
 export interface ShellApi {
   openSwitcher: () => void;
   openPalette: () => void;
+  openAdd: () => void;
 }
 
-export const ShellContext = createContext<ShellApi>({ openSwitcher: () => undefined, openPalette: () => undefined });
+export const ShellContext = createContext<ShellApi>({ openSwitcher: () => undefined, openPalette: () => undefined, openAdd: () => undefined });
 
 export function useShell(): ShellApi {
   return useContext(ShellContext);

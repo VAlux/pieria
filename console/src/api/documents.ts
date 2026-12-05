@@ -64,6 +64,8 @@ export interface AddedDocument {
   documentId: string;
   status: 'added' | 'duplicate';
   fileName?: string | null;
+  /** ISO instant the document was first added; the earlier drop's for a duplicate. */
+  addedAt: string;
 }
 
 const documentsPath = (profile: string, suffix = '') => profilePath(profile, `/documents${suffix}`);

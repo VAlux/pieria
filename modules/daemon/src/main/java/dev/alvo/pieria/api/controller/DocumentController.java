@@ -131,7 +131,8 @@ public class DocumentController {
   }
 
   private static DocumentAddedResponse added(Added added, String fileName) {
-    return new DocumentAddedResponse(added.documentId(), added.duplicate() ? "duplicate" : "added", fileName);
+    return new DocumentAddedResponse(added.documentId(), added.duplicate() ? "duplicate" : "added", fileName,
+      added.addedAt().toString());
   }
 
   /** Anything outside printable ASCII, and the characters that break a quoted value, becomes an underscore. */

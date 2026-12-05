@@ -64,6 +64,13 @@ export function dateShort(value: string | number | Date | null | undefined): str
   return `${pad(date.getDate())} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+/** 2 Dec */
+export function dayMonth(value: string | number | Date | null | undefined): string {
+  const date = toDate(value);
+  if (!date) return '—';
+  return `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+}
+
 /** 17 Oct 22:06 */
 export function dayTime(value: string | number | Date | null | undefined): string {
   const date = toDate(value);

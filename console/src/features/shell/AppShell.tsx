@@ -8,6 +8,7 @@ import { ErrorBanner, Page, PageHeader } from '../../ui/display';
 import { Button, IconButton, Kbd } from '../../ui/controls';
 import { ProfileSwitcher } from '../profile-switcher/ProfileSwitcher';
 import { CreateProfileDialog } from '../profiles/CreateProfileDialog';
+import { AddDrawer } from '../documents/AddDrawer';
 import { CommandPalette } from './CommandPalette';
 import { ShellContext, useProfile } from './context';
 import { Sidebar } from './Sidebar';
@@ -22,6 +23,7 @@ export function AppShell() {
   const [switcher, setSwitcher] = useState(false);
   const [palette, setPalette] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [add, setAdd] = useState<{ files: File[] } | null>(null);
 
   useEffect(() => { if (profile) rememberProfile(profile); }, [profile]);
 
@@ -32,7 +34,28 @@ export function AppShell() {
     if (previous) navigate(switchedPath(location.pathname, previous));
   });
 
-  const api = useMemo(() => ({ openSwitcher: () => setSwitcher(true), openPalette: () => setPalette(true) }), []);
+  useHotkey('mod+u', () => setAdd(a => a ?? { files: [] }));
+
+  // Files dropped anywhere on the window open the Add drawer; drags without files are left alone.
+  useEffect(() => {
+    const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+    const over = (event: DragEvent) => { if (carriesFiles(event)) event.preventDefault(); };
+    const drop = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (files.length) setAdd({ files });
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
+  }, []);
+
+  const api = useMemo(() => ({
+    openSwitcher: () => setSwitcher(true),
+    openPalette: () => setPalette(true),
+    openAdd: () => setAdd(a => a ?? { files: [] })
+  }), []);
   const unknown = profiles.isSuccess && !profiles.data.some(p => p.name === profile);
 
   return (
@@ -59,6 +82,7 @@ export function AppShell() {
         </div>
       </div>
       {switcher && <ProfileSwitcher onClose={() => setSwitcher(false)} />}
+      {add && <AddDrawer profile={profile} initialFiles={add.files} onClose={() => setAdd(null)} />}
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
       {!switcher && <SwitcherTip />}
     </ShellContext.Provider>

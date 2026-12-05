@@ -55,6 +55,20 @@
 .profileName { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .profileMeta { font-size: 11.5px; color: var(--text-muted); }
 
+.addButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-button);
+  border-radius: var(--radius-button);
+  color: var(--text-2);
+}
+.addButton:hover { color: var(--text); border-color: #45474e; }
+.addButton span { flex: 1; text-align: left; font-size: 13px; font-weight: 600; }
+
 .commandButton {
   display: flex;
   align-items: center;
@@ -158,9 +172,9 @@
 @media (max-width: 819px) {
   .nav { min-height: 0; gap: 12px; border-right: 0; border-bottom: 1px solid var(--border-nav); }
   .menuButton { display: inline-flex; align-items: center; }
-  .commandButton, .daemon, .nav > .grow { display: none; }
+  .commandButton, .addButton, .daemon, .nav > .grow { display: none; }
   .menu { display: none; }
-  .nav[data-open='true'] .menu, .nav[data-open='true'] .commandButton, .nav[data-open='true'] .daemon { display: flex; }
+  .nav[data-open='true'] .menu, .nav[data-open='true'] .commandButton, .nav[data-open='true'] .addButton, .nav[data-open='true'] .daemon { display: flex; }
 }
 
 .unknownActions { display: flex; flex-wrap: wrap; gap: 8px; }
