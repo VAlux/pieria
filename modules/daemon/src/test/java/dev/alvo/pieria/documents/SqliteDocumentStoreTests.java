@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SqliteDocumentStoreTests {
 
@@ -39,7 +41,7 @@ class SqliteDocumentStoreTests {
     Flyway.configure().dataSource(dataSource).load().migrate();
     JdbcClient jdbc = JdbcClient.create(dataSource);
     memories = new SqliteMemoryStore(jdbc);
-    store = new SqliteDocumentStore(jdbc);
+    store = new SqliteDocumentStore(jdbc, new DataSourceTransactionManager(dataSource));
     profileId = memories.getOrCreateProfile("p").id();
   }
 
@@ -72,7 +74,7 @@ class SqliteDocumentStoreTests {
     Document d = document("d1", T0, DocumentStatus.QUEUED);
     store.insertIfAbsent(d);
     Document next = d.withStatus(DocumentStatus.READY, null).withTask("t1")
-      .withRead("Title", T0.plusSeconds(5), 3).withResult(7, T0.plusSeconds(9));
+      .withOriginal("docx", "application/vnd.x", 99L, "def").withRead("Title", T0.plusSeconds(5), 3).withResult(7, T0.plusSeconds(9));
 
     store.update(next);
 
@@ -143,5 +145,18 @@ class SqliteDocumentStoreTests {
 
     assertThat(store.findById("d1")).isEmpty();
     assertThat(store.parts("d1")).isEmpty();
+  }
+
+  @Test
+  void replacePartsFailingMidwayKeepsTheOldParts() {
+    store.insertIfAbsent(document("d1", T0, DocumentStatus.QUEUED));
+    store.replaceParts("d1", List.of(new DocumentPart("d1", 0, Map.of(), "a", "one"),
+      new DocumentPart("d1", 1, Map.of(), "b", "two")));
+
+    assertThatThrownBy(() -> store.replaceParts("d1", List.of(new DocumentPart("d1", 0, Map.of(), "x", "new"),
+      new DocumentPart("d1", 0, Map.of(), "y", "dup"))))
+      .isInstanceOf(RuntimeException.class);
+
+    assertThat(store.parts("d1")).extracting(DocumentPart::text).containsExactly("one", "two");
   }
 }

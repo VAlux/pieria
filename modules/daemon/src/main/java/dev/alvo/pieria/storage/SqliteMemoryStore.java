@@ -681,7 +681,7 @@ public class SqliteMemoryStore implements MemoryStore {
     new SqliteSleepStore(jdbc).deleteProfile(profileId);
     new SqliteImportanceStore(jdbc).deleteProfile(profileId);
     new dev.alvo.pieria.harvest.SqliteHarvestStore(jdbc).deleteProfile(profileId);
-    new dev.alvo.pieria.documents.SqliteDocumentStore(jdbc).deleteProfile(profileId);
+    dev.alvo.pieria.documents.SqliteDocumentStore.deleteProfileRows(jdbc, profileId);
     // Drop the sqlite-vec index rows first (they are not synchronized by triggers) while the
     // owning memory rows still exist to resolve the sub-select. No-op when vector search is off.
     if (isVectorSearchAvailable()) {

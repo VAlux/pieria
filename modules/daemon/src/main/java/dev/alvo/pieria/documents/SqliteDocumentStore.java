@@ -3,7 +3,8 @@ package dev.alvo.pieria.documents;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
@@ -24,9 +25,12 @@ public class SqliteDocumentStore implements DocumentStore {
 
   private final JdbcClient jdbc;
   private final ObjectMapper json = new ObjectMapper();
+  private final TransactionTemplate tx;
 
-  public SqliteDocumentStore(JdbcClient jdbc) {
+  /** Multi-statement writes run in a programmatic transaction, so they do not depend on a Spring proxy. */
+  public SqliteDocumentStore(JdbcClient jdbc, PlatformTransactionManager txManager) {
     this.jdbc = jdbc;
+    this.tx = new TransactionTemplate(txManager);
   }
 
   private static String time(Instant value) {
@@ -118,15 +122,16 @@ public class SqliteDocumentStore implements DocumentStore {
   }
 
   @Override
-  @Transactional
   public void replaceParts(String documentId, List<DocumentPart> parts) {
-    jdbc.sql("DELETE FROM document_parts WHERE document_id = ?").param(documentId).update();
-    for (DocumentPart part : parts) {
-      jdbc.sql("INSERT INTO document_parts (document_id, idx, locator, label, text, chars) VALUES (?, ?, ?, ?, ?, ?)")
-        .params(documentId, part.idx(), json.writeValueAsString(part.locator()), part.label(), part.text(),
-          part.text().length())
-        .update();
-    }
+    tx.executeWithoutResult(status -> {
+      jdbc.sql("DELETE FROM document_parts WHERE document_id = ?").param(documentId).update();
+      for (DocumentPart part : parts) {
+        jdbc.sql("INSERT INTO document_parts (document_id, idx, locator, label, text, chars) VALUES (?, ?, ?, ?, ?, ?)")
+          .params(documentId, part.idx(), json.writeValueAsString(part.locator()), part.label(), part.text(),
+            part.text().length())
+          .update();
+      }
+    });
   }
 
   @Override
@@ -139,15 +144,20 @@ public class SqliteDocumentStore implements DocumentStore {
   }
 
   @Override
-  @Transactional
   public void delete(String id) {
-    jdbc.sql("DELETE FROM document_parts WHERE document_id = ?").param(id).update();
-    jdbc.sql("DELETE FROM documents WHERE id = ?").param(id).update();
+    tx.executeWithoutResult(status -> {
+      jdbc.sql("DELETE FROM document_parts WHERE document_id = ?").param(id).update();
+      jdbc.sql("DELETE FROM documents WHERE id = ?").param(id).update();
+    });
   }
 
   @Override
-  @Transactional
   public void deleteProfile(String profileId) {
+    tx.executeWithoutResult(status -> deleteProfileRows(jdbc, profileId));
+  }
+
+  /** The profile's rows only, for a caller that already owns the transaction (profile deletion). */
+  public static void deleteProfileRows(JdbcClient jdbc, String profileId) {
     jdbc.sql("DELETE FROM document_parts WHERE document_id IN (SELECT id FROM documents WHERE profile_id = ?)")
       .param(profileId).update();
     jdbc.sql("DELETE FROM documents WHERE profile_id = ?").param(profileId).update();
