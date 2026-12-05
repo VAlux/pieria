@@ -104,7 +104,8 @@ public final class TableRenderer {
    * shared with the other sheets of the same document.
    */
   public static List<ReadPart> render(
-      String sheetName, List<Row> rows, ReadLimits limits, CellBudget budget) {
+      String fullSheetName, List<Row> rows, ReadLimits limits, CellBudget budget) {
+    String sheetName = ReadPart.capName(fullSheetName); // labels and locators share the short name
     List<Row> kept = new ArrayList<>();
     long cells = 0;
     for (Row row : rows) {

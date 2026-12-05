@@ -264,4 +264,20 @@ class TableRendererTests {
         .isInstanceOf(UnreadableDocumentException.class)
         .hasMessageContaining("too large");
   }
+
+  @Test
+  void aHugeSheetNameIsCutOnceAndDoesNotMultiplyAcrossParts() {
+    var rows = new ArrayList<Row>();
+    rows.add(row(1, "Name"));
+    for (int i = 2; i < 400; i++) {
+      rows.add(row(i, "v" + i));
+    }
+    String name = "N".repeat(100_000);
+    var parts = TableRenderer.render(name, rows, ReadLimits.standard().withRowsPerPart(1));
+    assertThat(parts).hasSizeGreaterThan(300);
+    assertThat(parts).allSatisfy(p -> {
+      assertThat(p.label().length()).isLessThan(230);
+      assertThat((String) p.locator().get("sheet")).hasSize(200);
+    });
+  }
 }
