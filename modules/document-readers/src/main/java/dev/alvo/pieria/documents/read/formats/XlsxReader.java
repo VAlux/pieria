@@ -8,12 +8,12 @@ import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadLimits;
 import dev.alvo.pieria.documents.read.ReadPart;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import dev.alvo.pieria.documents.read.support.CellBudget;
+import dev.alvo.pieria.documents.read.support.CellNumbers;
 import dev.alvo.pieria.documents.read.support.OoxmlPackage;
 import dev.alvo.pieria.documents.read.support.SafeXml;
 import dev.alvo.pieria.documents.read.support.SafeZip;
 import dev.alvo.pieria.documents.read.support.TableRenderer;
-import java.math.BigDecimal;
-import java.math.MathContext;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -36,7 +36,6 @@ public final class XlsxReader implements DocumentReader {
   private static final String WORKBOOK = "xl/workbook.xml";
   private static final String SHARED_STRINGS = "xl/sharedStrings.xml";
   private static final String STYLES = "xl/styles.xml";
-  private static final String TOO_LARGE = "the file is too large to read safely";
   private static final Set<Integer> BUILT_IN_DATE_FORMATS = new HashSet<>();
   private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
   private static final double MAX_SERIAL = 2_958_465; // 9999-12-31
@@ -80,44 +79,6 @@ public final class XlsxReader implements DocumentReader {
 
   private record Workbook(boolean date1904, List<SheetRef> sheets) {}
 
-  /** Counts non-empty cells and characters across the workbook, and row slots within a sheet. */
-  private static final class Budget {
-    final long max;
-    final long maxChars;
-    long nonEmpty;
-    long chars;
-    long slots;
-
-    Budget(ReadLimits limits) {
-      this.max = limits.maxCells();
-      this.maxChars = limits.maxTotalBytes();
-    }
-
-    void newSheet() {
-      slots = 0;
-    }
-
-    void nonEmpty() {
-      if (++nonEmpty > max) {
-        throw new UnreadableDocumentException(TOO_LARGE);
-      }
-    }
-
-    void slots(int count) {
-      slots += count;
-      if (slots > max) {
-        throw new UnreadableDocumentException(TOO_LARGE);
-      }
-    }
-
-    void chars(int count) {
-      chars += count;
-      if (chars > maxChars) {
-        throw new UnreadableDocumentException(TOO_LARGE);
-      }
-    }
-  }
-
   @Override
   public ReadDocument read(ReadInput input) {
     ReadLimits limits = input.limits();
@@ -129,7 +90,7 @@ public final class XlsxReader implements DocumentReader {
     OoxmlPackage pkg = OoxmlPackage.open(zip);
     try {
       Workbook workbook = workbook(workbookXml, pkg.relationships(WORKBOOK));
-      Budget budget = new Budget(limits);
+      CellBudget budget = new CellBudget(limits);
       List<String> shared = sharedStrings(zip.bytes(SHARED_STRINGS), budget);
       Styles styles = styles(zip.bytes(STYLES));
       List<ReadPart> parts = new ArrayList<>();
@@ -183,7 +144,7 @@ public final class XlsxReader implements DocumentReader {
     return null;
   }
 
-  private static List<String> sharedStrings(byte[] xml, Budget budget) throws XMLStreamException {
+  private static List<String> sharedStrings(byte[] xml, CellBudget budget) throws XMLStreamException {
     List<String> strings = new ArrayList<>();
     if (xml == null) {
       return strings;
@@ -299,7 +260,7 @@ public final class XlsxReader implements DocumentReader {
   }
 
   private static List<TableRenderer.Row> rows(
-      byte[] xml, List<String> shared, Styles styles, boolean date1904, Budget budget)
+      byte[] xml, List<String> shared, Styles styles, boolean date1904, CellBudget budget)
       throws XMLStreamException {
     XMLStreamReader r = SafeXml.open(xml);
     List<TableRenderer.Row> rows = new ArrayList<>();
@@ -421,23 +382,7 @@ public final class XlsxReader implements DocumentReader {
     if (date && value >= 0 && value < MAX_SERIAL) {
       return isoDate(value, date1904);
     }
-    return general(value);
-  }
-
-  /** Like Excel's General format: 15 significant digits, plain notation in [1e-9, 1e15). */
-  private static String general(double value) {
-    if (value == 0) {
-      return "0";
-    }
-    BigDecimal rounded = new BigDecimal(value).round(new MathContext(15)).stripTrailingZeros();
-    double magnitude = Math.abs(value);
-    if (magnitude >= 1e-9 && magnitude < 1e15) {
-      return rounded.toPlainString();
-    }
-    String digits = rounded.unscaledValue().abs().toString();
-    int exponent = digits.length() - rounded.scale() - 1;
-    String mantissa = digits.length() == 1 ? digits : digits.charAt(0) + "." + digits.substring(1);
-    return (value < 0 ? "-" : "") + mantissa + "E" + (exponent < 0 ? "-" : "+") + Math.abs(exponent);
+    return CellNumbers.general(value);
   }
 
   /** Serial day count to {@code yyyy-MM-dd}, or {@code yyyy-MM-ddTHH:mm} when it has a time of day. */

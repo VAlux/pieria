@@ -33,7 +33,49 @@ public final class Fixtures {
   public static final String P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main";
   public static final String A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
+  public static final String ODT_MIME = "application/vnd.oasis.opendocument.text";
+  public static final String ODS_MIME = "application/vnd.oasis.opendocument.spreadsheet";
+  public static final String ODP_MIME = "application/vnd.oasis.opendocument.presentation";
+
+  /** The namespace declarations every OpenDocument test body can rely on. */
+  public static final String ODF_NS =
+      "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\""
+          + " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\""
+          + " xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+          + " xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\""
+          + " xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\""
+          + " xmlns:presentation=\"urn:oasis:names:tc:opendocument:xmlns:presentation:1.0\""
+          + " xmlns:dc=\"http://purl.org/dc/elements/1.1/\"";
+
   private Fixtures() {}
+
+  /**
+   * An OpenDocument package: {@code mimetype} first, then {@code content.xml} and, when given,
+   * {@code meta.xml}.
+   */
+  public static byte[] odf(String mimetype, String contentXml, String metaXml) {
+    var entries = new LinkedHashMap<String, String>();
+    entries.put("mimetype", mimetype);
+    entries.put("content.xml", contentXml);
+    if (metaXml != null) {
+      entries.put("meta.xml", metaXml);
+    }
+    return zip(entries);
+  }
+
+  /** A {@code content.xml} whose body is {@code body} (inside {@code office:body}). */
+  public static String odfContent(String automaticStyles, String body) {
+    return "<office:document-content " + ODF_NS + "><office:automatic-styles>" + automaticStyles
+        + "</office:automatic-styles><office:body>" + body + "</office:body></office:document-content>";
+  }
+
+  /** A {@code meta.xml} with a title and a {@code dc:date}; either may be null. */
+  public static String odfMeta(String title, String date) {
+    return "<office:document-meta " + ODF_NS + "><office:meta>"
+        + (title == null ? "" : "<dc:title>" + title + "</dc:title>")
+        + (date == null ? "" : "<dc:date>" + date + "</dc:date>")
+        + "</office:meta></office:document-meta>";
+  }
 
   /** One slide of {@link #pptx}: its part file name, full XML and optional notes slide XML. */
   public record Slide(String file, String xml, String notesXml) {}

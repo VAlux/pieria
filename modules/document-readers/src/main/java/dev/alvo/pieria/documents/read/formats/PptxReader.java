@@ -10,11 +10,10 @@ import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import dev.alvo.pieria.documents.read.support.OoxmlPackage;
 import dev.alvo.pieria.documents.read.support.SafeXml;
 import dev.alvo.pieria.documents.read.support.SafeZip;
-import dev.alvo.pieria.documents.read.support.SectionSplitter;
+import dev.alvo.pieria.documents.read.support.SlideParts;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -89,33 +88,11 @@ public final class PptxReader implements DocumentReader {
           continue;
         }
         String notes = notesText(pkg, zip, path);
-        addParts(parts, number, slide, notes, input.limits().maxPartChars());
+        SlideParts.add(parts, number, slide.title, slide.text, notes, input.limits().maxPartChars());
       }
       return new ReadDocument(pkg.title(), pkg.modified(), parts);
     } catch (XMLStreamException broken) {
       throw new UnreadableDocumentException("the file could not be read", broken);
-    }
-  }
-
-  private static void addParts(List<ReadPart> parts, int number, Content slide, String notes, int max) {
-    String text = slide.text;
-    if (!notes.isEmpty()) {
-      text = text.isEmpty() ? "Notes:\n" + notes : text + "\n\nNotes:\n" + notes;
-    }
-    if (text.isEmpty()) {
-      return;
-    }
-    Map<String, Object> locator = new LinkedHashMap<>();
-    locator.put("slide", number);
-    String label = "slide " + number;
-    if (slide.title != null) {
-      locator.put("title", slide.title);
-      label += " — " + slide.title;
-    }
-    for (String piece : SectionSplitter.pack(text, max)) {
-      if (!piece.isBlank()) {
-        parts.add(new ReadPart(new LinkedHashMap<>(locator), label, piece));
-      }
     }
   }
 

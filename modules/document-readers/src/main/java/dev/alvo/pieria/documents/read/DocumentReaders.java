@@ -3,6 +3,9 @@ package dev.alvo.pieria.documents.read;
 import dev.alvo.pieria.documents.read.formats.DelimitedTextReader;
 import dev.alvo.pieria.documents.read.formats.DocxReader;
 import dev.alvo.pieria.documents.read.formats.MarkdownReader;
+import dev.alvo.pieria.documents.read.formats.OdpReader;
+import dev.alvo.pieria.documents.read.formats.OdsReader;
+import dev.alvo.pieria.documents.read.formats.OdtReader;
 import dev.alvo.pieria.documents.read.formats.PlainTextReader;
 import dev.alvo.pieria.documents.read.formats.PptxReader;
 import dev.alvo.pieria.documents.read.formats.XlsxReader;
@@ -35,7 +38,10 @@ public final class DocumentReaders {
             DelimitedTextReader.tsv(),
             new DocxReader(),
             new XlsxReader(),
-            new PptxReader()));
+            new PptxReader(),
+            new OdtReader(),
+            new OdsReader(),
+            new OdpReader()));
   }
 
   public List<DocumentFormat> formats() {
