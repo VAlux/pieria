@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { isAbort } from '../../api/client';
-import { useStatus } from '../../api/queries';
+import { useDocumentFormats, useStatus } from '../../api/queries';
 import { recall, type RecallMode, type RecallResult } from '../../api/recall';
 import type { MemoryOrigin } from '../../api/types';
 import { dayTime, fromLocalInput, integer, plural, toLocalInput } from '../../lib/format';
@@ -14,6 +14,7 @@ import { Button, Segmented } from '../../ui/controls';
 import { Card, CardHeader, ErrorBanner, Page, PageHeader, Skeleton, TopicKey, TypeChip } from '../../ui/display';
 import { Markdown } from '../../ui/Markdown';
 import { MenuItem, Popover, usePopover, useToast } from '../../ui/overlay';
+import { CitationChip } from '../documents/CitationChip';
 import { useProfile } from '../shell/context';
 import styles from './recall.module.css';
 
@@ -139,6 +140,7 @@ export function RecallPage() {
 function Evidence({ result, profile }: { result: RecallResult; profile: string }) {
   const { memories } = result.response;
   const sources = new Map((result.response.sources ?? []).map(s => [s.memoryId, s.channels]));
+  const formats = useDocumentFormats(memories.some(m => m.citation));
   return (
     <Card flush aria-label="Evidence">
       <CardHeader title="Evidence" sub="ranked after fusion + rerank" />
@@ -159,6 +161,7 @@ function Evidence({ result, profile }: { result: RecallResult; profile: string }
                 {raw ? <span className={styles.channel}>Raw source text</span> : <TypeChip type={m.type} />}
                 {m.topicKey && <TopicKey>{m.topicKey}</TopicKey>}
                 {m.origin && <OriginLabel origin={m.origin} />}
+                {m.citation && <CitationChip citation={m.citation} profile={m.profile ?? profile} formats={formats.data} />}
                 {(sources.get(m.id) ?? []).map(c => <span key={c} className={styles.channel}>{channelLabel(c)}</span>)}
               </span>
             </div>

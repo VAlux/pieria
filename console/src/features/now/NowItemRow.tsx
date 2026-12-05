@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { useDocumentFormats } from '../../api/queries';
+import { CitationChip } from '../documents/CitationChip';
 import type { AttentionPatch, Importance, NowItem } from '../../api/now';
 import { profileUrl } from '../../lib/routes';
 import { Button, Segmented, Select, TextInput, cx } from '../../ui/controls';
@@ -20,6 +22,7 @@ interface RowProps {
 /** One memory in a group: what it says, why it is here, and the inline corrections behind it. */
 export function NowItemRow({ item, profile, multiSpace, busy, onCorrect }: RowProps) {
   const [open, setOpen] = useState(false);
+  const formats = useDocumentFormats(Boolean(item.citation));
   return (
     <li className={cx(styles.row, item.dismissed && styles.dismissed)}>
       <button type="button" className={styles.rowButton} aria-expanded={open} onClick={() => setOpen(o => !o)}>
@@ -32,6 +35,7 @@ export function NowItemRow({ item, profile, multiSpace, busy, onCorrect }: RowPr
         {item.dismissed && <Badge tone="neutral" sans>dismissed</Badge>}
         {item.reason && <span className={styles.reason}>why: {item.reason}</span>}
       </button>
+      {item.citation && <div className={styles.citation}><CitationChip citation={item.citation} profile={item.profile || profile} formats={formats.data} /></div>}
       {open && <Corrections item={item} profile={profile} busy={busy} onCorrect={onCorrect} />}
     </li>
   );

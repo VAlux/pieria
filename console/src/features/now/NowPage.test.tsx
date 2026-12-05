@@ -215,4 +215,14 @@ describe('NowPage', () => {
     expect(screen.getAllByText('Item 2')).toHaveLength(1);
     expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key|act\(/);
   });
+
+  it('nowRowRendersTheChip', async () => {
+    const citation = { documentId: 'd1', format: 'pdf', title: 'Lease.pdf', part: 1, label: 'page 2', locator: { page: 2 } };
+    show({
+      '/v1/profiles/p/now': response([{ items: [item('a', 'Rent is due on the 1st', { citation })] }]),
+      '/v1/profiles/p/documents/d1': { document: { id: 'd1' }, parts: [] },
+      '/v1/document-formats': [{ id: 'pdf', displayName: 'PDF', extensions: ['pdf'], inlineViewable: true }]
+    });
+    expect(await screen.findByRole('link', { name: /Lease\.pdf · page 2/ })).toHaveAttribute('href', '/p/p/documents/d1?part=1');
+  });
 });

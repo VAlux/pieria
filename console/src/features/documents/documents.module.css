@@ -1,0 +1,5 @@
+.chip { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; max-width: 100%; font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+.chip a { color: var(--accent); text-decoration: none; }
+.chip a:hover { text-decoration: underline; }
+.removed { color: var(--text-muted); }
+.original { color: var(--text-muted); }

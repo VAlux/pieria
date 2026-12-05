@@ -1,3 +1,4 @@
+import type { Citation } from './documents';
 import { profilePath, query, request } from './client';
 
 export type Importance = 'high' | 'normal' | 'low';
@@ -31,6 +32,7 @@ export interface NowItem {
   pinned: boolean;
   dismissed: boolean;
   statedAt: string | null;
+  citation?: Citation | null;
 }
 
 export interface NowGroup {

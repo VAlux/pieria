@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useMemory, useMemoryHistory } from '../../api/queries';
+import { useDocumentFormats, useMemory, useMemoryHistory } from '../../api/queries';
 import type { Memory } from '../../api/types';
 import { dateTime, shortId, sleptLabel } from '../../lib/format';
 import { profileUrl } from '../../lib/routes';
@@ -8,6 +8,7 @@ import { IconButton, LinkButton } from '../../ui/controls';
 import { Card, EmptyInline, ErrorBanner, SectionLabel, Skeleton, TopicKey, TypeChip } from '../../ui/display';
 import { Markdown } from '../../ui/Markdown';
 import { useToast } from '../../ui/overlay';
+import { CitationChip } from '../documents/CitationChip';
 import { MemoryActions } from './MemoryActions';
 import { ValiditySection } from './ValiditySection';
 import { buildVersions, editableRevision } from './validity';
@@ -43,6 +44,7 @@ export function MemoryDetail({ profile, memoryId, preview }: DetailProps) {
   const [at, setAt] = useState<{ asOf: string | null; knownAsOf: string | null }>({ asOf: null, knownAsOf: null });
   const detail = useMemory(profile, memoryId);
   const history = useMemoryHistory(profile, memoryId, at);
+  const formats = useDocumentFormats(Boolean(detail.data?.citation ?? preview?.citation));
   const memory = detail.data ?? preview;
   const versions = useMemo(() => {
     if (!memory) return [];
@@ -92,6 +94,12 @@ export function MemoryDetail({ profile, memoryId, preview }: DetailProps) {
             ? <Link to={{ pathname: profileUrl(profile, 'memories'), search: sessionParams.toString() }}>{memory.sessionId}</Link>
             : <span className={styles.muted}>added manually</span>}
         </dd>
+        {memory.citation && (
+          <>
+            <dt>Document</dt>
+            <dd><CitationChip citation={memory.citation} profile={profile} formats={formats.data} /></dd>
+          </>
+        )}
         <dt>Stored</dt>
         <dd className="mono">{dateTime(memory.createdAt)}</dd>
         <dt>Slept</dt>
