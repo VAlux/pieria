@@ -50,7 +50,9 @@ public final class DocumentIdentity {
       throw new IllegalArgumentException("url has no host: " + url);
     }
     int at = authority.lastIndexOf('@');
-    String userInfo = at < 0 ? null : authority.substring(0, at);
+    if (at >= 0) {
+      throw new IllegalArgumentException("links with a user name or password aren't supported");
+    }
     String hostPort = authority.substring(at + 1);
     int colon = hostPort.lastIndexOf(':');
     String host = hostPort;
@@ -62,13 +64,13 @@ public final class DocumentIdentity {
     if (host.isEmpty()) {
       throw new IllegalArgumentException("url has no host: " + url);
     }
+    if (!port.isEmpty() && (!port.matches("[0-9]{1,5}") || Integer.parseInt(port) > 65535)) {
+      throw new IllegalArgumentException("invalid port in url: " + url);
+    }
     if ((port.equals("80") && scheme.equals("http")) || (port.equals("443") && scheme.equals("https"))) {
       port = "";
     }
     StringBuilder out = new StringBuilder(scheme).append("://");
-    if (userInfo != null) {
-      out.append(userInfo).append('@');
-    }
     out.append(host.toLowerCase(Locale.ROOT));
     if (!port.isEmpty()) {
       out.append(':').append(port);

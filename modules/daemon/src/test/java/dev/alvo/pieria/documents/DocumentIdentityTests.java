@@ -37,6 +37,21 @@ class DocumentIdentityTests {
   }
 
   @Test
+  void linksWithCredentialsAreRefused() {
+    for (String url : new String[] {"https://user@host/", "https://user:pass@host/f.pdf", "http://:pw@host/"}) {
+      assertThatThrownBy(() -> DocumentIdentity.normalizeUrl(url))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("links with a user name or password aren't supported");
+    }
+  }
+
+  @Test
+  void badPortsAreRefused() {
+    assertThatThrownBy(() -> DocumentIdentity.normalizeUrl("http://x:abc/")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> DocumentIdentity.normalizeUrl("http://x:99999/")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void identitiesAreContentOrUrlBased() {
     byte[] bytes = {1, 2, 3};
 
