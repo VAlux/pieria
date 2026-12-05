@@ -10,6 +10,7 @@ import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import dev.alvo.pieria.documents.read.support.SectionParts;
 import dev.alvo.pieria.documents.read.support.SectionSplitter;
 import dev.alvo.pieria.documents.read.support.TextDecoding;
+import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -127,6 +128,7 @@ public final class RtfReader implements DocumentReader {
     int mode = BODY;
     int pendingSkip;
     boolean groupStart;
+    boolean done; // the root group has closed; anything after it is not part of the document
     int outline = -1;
     final StringBuilder para = new StringBuilder();
     final StringBuilder title = new StringBuilder();
@@ -142,7 +144,7 @@ public final class RtfReader implements DocumentReader {
       if (in.length < 5 || in[0] != '{' || in[1] != '\\' || in[2] != 'r' || in[3] != 't' || in[4] != 'f') {
         throw bad();
       }
-      while (pos < in.length) {
+      while (pos < in.length && !done) {
         int c = in[pos] & 0xFF;
         switch (c) {
           case '{' -> open();
@@ -152,11 +154,15 @@ public final class RtfReader implements DocumentReader {
           default -> {
             groupStart = false;
             pos++;
-            literal(c == '\t' ? ' ' : TextDecoding.windows1252Char(c));
+            if (c >= 0x20 && c != 0x7F) {
+              literal(TextDecoding.windows1252Char(c));
+            } else if (c == '\t') {
+              literal(' ');
+            }
           }
         }
       }
-      if (depth != 0) {
+      if (!done) {
         throw bad();
       }
       endParagraph();
@@ -206,6 +212,7 @@ public final class RtfReader implements DocumentReader {
       pendingSkip = 0;
       groupStart = false;
       pos++;
+      done = depth == 0;
     }
 
     private void control() {
@@ -221,6 +228,9 @@ public final class RtfReader implements DocumentReader {
       pos++;
       boolean start = groupStart;
       groupStart = false;
+      if (c != '\'' && c != '\\' && c != '{' && c != '}') {
+        pendingSkip = 0; // a control symbol ends the fallback; escaped characters are the fallback
+      }
       switch (c) {
         case '*' -> {
           if (start) {
@@ -262,7 +272,7 @@ public final class RtfReader implements DocumentReader {
       if (pos - start > MAX_WORD) {
         throw bad();
       }
-      String name = new String(in, start, pos - start, java.nio.charset.StandardCharsets.ISO_8859_1);
+      String name = new String(in, start, pos - start, StandardCharsets.ISO_8859_1);
       boolean hasParam = false;
       long param = 0;
       int numStart = pos;
@@ -276,7 +286,7 @@ public final class RtfReader implements DocumentReader {
         if (end - numStart > MAX_PARAM) {
           throw bad();
         }
-        param = Long.parseLong(new String(in, digitsFrom, end - digitsFrom, java.nio.charset.StandardCharsets.ISO_8859_1));
+        param = Long.parseLong(new String(in, digitsFrom, end - digitsFrom, StandardCharsets.ISO_8859_1));
         if (negative) {
           param = -param;
         }
@@ -289,6 +299,9 @@ public final class RtfReader implements DocumentReader {
       if (groupStart) {
         groupStart = false;
         destination(name);
+      }
+      if (!name.equals("u")) {
+        pendingSkip = 0; // a control word ends the Unicode fallback
       }
       if (name.equals("bin")) {
         if (!hasParam || param < 0 || param > in.length - pos) {

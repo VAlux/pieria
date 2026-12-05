@@ -41,7 +41,7 @@ class RtfReaderTests extends DocumentReaderContractTests {
 
   @Override
   protected List<byte[]> malformed() {
-    return List.of(rtf("{\\rtf1 unclosed"), rtf("{\\rtf1 x}}"), rtf("not rtf"));
+    return List.of(rtf("{\\rtf1 unclosed"), rtf("{\\rtf1 {x}"), rtf("not rtf"));
   }
 
   @Test
@@ -57,8 +57,30 @@ class RtfReaderTests extends DocumentReaderContractTests {
   }
 
   @Test
-  void negativeUnicodeAddsSixtyFiveThousandFiveHundredThirtySix() {
+  void negativeUnicodeMapsToTheValuePlus65536() {
     assertThat(text("{\\rtf1\\u-3913?\\par}")).isEqualTo("");
+  }
+
+  @Test
+  void aParagraphBreakEndsTheFallbackSkip() {
+    assertThat(read("{\\rtf1\\uc1\\u8364\\par next\\par}").parts())
+        .extracting(ReadPart::text)
+        .containsExactly("€\n\nnext");
+  }
+
+  @Test
+  void aControlWordEndsTheFallbackSkip() {
+    assertThat(text("{\\rtf1\\uc1\\u8364\\b x\\par}")).isEqualTo("€x");
+  }
+
+  @Test
+  void bytesAfterTheRootGroupAreIgnored() {
+    assertThat(text("{\\rtf1 hello\\par}\0\0\0 junk}")).isEqualTo("hello");
+  }
+
+  @Test
+  void controlCharactersInTextAreDropped() {
+    assertThat(text("{\\rtf1 a\u0001\u0000b\\par}")).isEqualTo("ab");
   }
 
   @Test
@@ -145,8 +167,6 @@ class RtfReaderTests extends DocumentReaderContractTests {
   @Test
   void unbalancedBracesUnreadable() {
     assertThatThrownBy(() -> read("{\\rtf1 {a}"))
-        .isInstanceOf(UnreadableDocumentException.class);
-    assertThatThrownBy(() -> read("{\\rtf1 a}}"))
         .isInstanceOf(UnreadableDocumentException.class);
   }
 
