@@ -187,19 +187,71 @@ class LinkFetcherTests {
   @Test
   void stalledBodyTimesOut() {
     server.createContext("/slow", ex -> {
-      ex.sendResponseHeaders(200, 100);
-      OutputStream out = ex.getResponseBody();
-      out.write(1);
-      out.flush();
-      try {
-        Thread.sleep(5000);
-      } catch (InterruptedException ignored) {
-        Thread.currentThread().interrupt();
+      ex.sendResponseHeaders(200, 1_000_000);
+      try (OutputStream out = ex.getResponseBody()) {
+        for (int i = 0; i < 100; i++) {
+          out.write(1);
+          out.flush();
+          Thread.sleep(100);
+        }
+      } catch (IOException | InterruptedException ignored) {
+        // client gave up
       }
     });
-    assertThatThrownBy(() -> fetcher(true, Duration.ofMillis(500)).fetch(base() + "/slow"))
+    long start = System.nanoTime();
+    assertThatThrownBy(() -> fetcher(true, Duration.ofSeconds(2)).fetch(base() + "/slow"))
       .isInstanceOf(LinkFetchException.class)
-      .hasMessageContaining("took");
+      .hasMessageContaining("took longer than 2 seconds");
+    assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+  }
+
+  @Test
+  void requestsExactlyTheCheckedLink() {
+    LinkFetcher fetcher = fetcher(true, Duration.ofSeconds(5));
+    assertThatThrownBy(() -> fetcher.check("http://127.0.0.1:80:80/")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> fetcher.fetch("http://127.0.0.1:80:80/")).isInstanceOf(LinkFetchException.class);
+    redirect("/bad", "http://example.com:80:80/");
+    assertThatThrownBy(() -> fetcher.fetch(base() + "/bad")).isInstanceOf(LinkFetchException.class);
+  }
+
+  @Test
+  void internationalizedHostsPassCheck() {
+    fetcher(true, Duration.ofSeconds(5)).check("http://b\u00fccher.example/");
+  }
+
+  @Test
+  void everyRedirectHopIsGuardedThroughAProxy() {
+    String oldHost = System.getProperty("http.proxyHost");
+    String oldPort = System.getProperty("http.proxyPort");
+    String oldNon = System.getProperty("http.nonProxyHosts");
+    int port = server.getAddress().getPort();
+    redirect("/to-loop", "http://127.0.0.1:" + port + "/ok");
+    redirect("/to-meta", "http://169.254.169.254/latest");
+    redirect("/to-fine", "http://10.255.255.2/fine");
+    body("/fine", "text/plain", "fine".getBytes());
+    System.setProperty("http.proxyHost", "127.0.0.1");
+    System.setProperty("http.proxyPort", String.valueOf(port));
+    System.setProperty("http.nonProxyHosts", "");
+    try {
+      LinkFetcher fetcher = fetcher(false, Duration.ofSeconds(10));
+      assertThat(fetcher.fetch("http://10.255.255.1/to-fine").body()).isEqualTo("fine".getBytes());
+      assertThatThrownBy(() -> fetcher.fetch("http://10.255.255.1/to-loop"))
+        .isInstanceOf(LinkFetchException.class).hasMessageContaining("127.0.0.1");
+      assertThatThrownBy(() -> fetcher.fetch("http://10.255.255.1/to-meta"))
+        .isInstanceOf(LinkFetchException.class).hasMessageContaining("169.254.169.254");
+    } finally {
+      restore("http.proxyHost", oldHost);
+      restore("http.proxyPort", oldPort);
+      restore("http.nonProxyHosts", oldNon);
+    }
+  }
+
+  private static void restore(String key, String value) {
+    if (value == null) {
+      System.clearProperty(key);
+    } else {
+      System.setProperty(key, value);
+    }
   }
 
   @Test

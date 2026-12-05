@@ -6,10 +6,12 @@ import dev.alvo.pieria.tools.net.BlockedAddressException;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.net.IDN;
 import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
@@ -26,7 +28,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>The guard resolves the host and the HTTP client resolves it again to connect, so a name that
  * changes its answer between the two is not caught (DNS rebinding); the guard keeps ordinary private
- * and loopback targets out, not a hostile DNS server.
+ * and loopback targets out, not a hostile DNS server. With a proxy configured (the default proxy
+ * selector is used) the proxy resolves names, which is the same residual.
  */
 @Component
 public class LinkFetcher {
@@ -128,14 +131,37 @@ public class LinkFetcher {
     }
   }
 
+  /**
+   * Parses the link once, guards the host of that parse and returns that same URI, so what is
+   * requested is exactly what was checked. A non-ASCII host is converted to its ASCII form first.
+   */
   private URI validate(String url) {
     String normalized = DocumentIdentity.normalizeUrl(url);
-    URI uri = URI.create(normalized);
+    try {
+      String authority = new URI(url.strip()).getRawAuthority();
+      if (authority != null && !authority.startsWith("[") && authority.indexOf(':') != authority.lastIndexOf(':')) {
+        throw new IllegalArgumentException("invalid port in url: " + url);
+      }
+    } catch (java.net.URISyntaxException e) {
+      throw new IllegalArgumentException("invalid url: " + url, e);
+    }
+    int schemeEnd = normalized.indexOf("://") + 3;
+    int authorityEnd = schemeEnd;
+    while (authorityEnd < normalized.length() && "/?".indexOf(normalized.charAt(authorityEnd)) < 0) {
+      authorityEnd++;
+    }
+    String hostPort = normalized.substring(schemeEnd, authorityEnd);
+    int colon = hostPort.lastIndexOf(':');
+    boolean bracketed = hostPort.startsWith("[");
+    String host = colon > hostPort.lastIndexOf(']') ? hostPort.substring(0, colon) : hostPort;
+    String port = host.length() == hostPort.length() ? "" : hostPort.substring(colon);
+    URI uri = URI.create(normalized.substring(0, schemeEnd) + (bracketed ? host : IDN.toASCII(host)) + port
+      + normalized.substring(authorityEnd));
     if (uri.getHost() == null) {
       throw new IllegalArgumentException("url has an unsupported host: " + url);
     }
     guard.accept(uri.getHost());
-    return URI.create(url.strip().replaceFirst("#.*$", ""));
+    return uri;
   }
 
   private HttpResponse<InputStream> send(URI uri, long deadline) {
@@ -147,6 +173,8 @@ public class LinkFetcher {
       .build();
     try {
       return client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+    } catch (HttpConnectTimeoutException e) {
+      throw new LinkFetchException("could not connect to " + uri.getHost() + " within 10 seconds");
     } catch (HttpTimeoutException e) {
       throw timedOut();
     } catch (InterruptedException e) {
@@ -162,11 +190,12 @@ public class LinkFetcher {
   /** Reads at most {@code maxBytes} bytes; a stalled read is cut off when the overall deadline passes. */
   private byte[] readCapped(InputStream in, long deadline) {
     AtomicBoolean expired = new AtomicBoolean();
-    CompletableFuture<Void> watchdog = CompletableFuture.runAsync(() -> {
-      expired.set(true);
-      closeQuietly(in);
-    }, CompletableFuture.delayedExecutor(remaining(deadline).toNanos(), TimeUnit.NANOSECONDS));
+    CompletableFuture<Void> watchdog = null;
     try (in) {
+      watchdog = CompletableFuture.runAsync(() -> {
+        expired.set(true);
+        closeQuietly(in);
+      }, CompletableFuture.delayedExecutor(remaining(deadline).toNanos(), TimeUnit.NANOSECONDS));
       byte[] body = in.readNBytes((int) Math.min(maxBytes + 1, Integer.MAX_VALUE - 8));
       if (body.length > maxBytes) {
         throw new LinkFetchException("the link points to a file larger than " + megabytes() + " MB");
@@ -178,14 +207,16 @@ public class LinkFetcher {
       }
       throw new LinkFetchException("the download was interrupted (" + e.getClass().getSimpleName() + ")");
     } finally {
-      watchdog.cancel(false);
+      if (watchdog != null) {
+        watchdog.cancel(false);
+      }
     }
   }
 
-  private static Duration remaining(long deadline) {
+  private Duration remaining(long deadline) {
     long nanos = deadline - System.nanoTime();
     if (nanos <= 0) {
-      throw new LinkFetchException("the link took too long to download");
+      throw timedOut();
     }
     return Duration.ofNanos(nanos);
   }
