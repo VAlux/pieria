@@ -61,8 +61,10 @@ Rules for every reader:
 - Text-based readers (txt, md, csv, tsv, html) refuse bytes with a binary signature
   (`Probe.hasBinarySignature()`).
 - Body lines that look like Markdown headings are backslash-escaped, so they cannot start sections.
-- PDF: `PDFParser` is used directly with OCR and image extraction off. Encrypted PDFs are refused
-  ("password-protected PDFs aren't supported yet"); the decryption provider is deliberately not shipped.
+- PDF: `PDFParser` is used directly with OCR and image extraction off. PDFs that need a user password are refused
+  ("password-protected PDFs aren't supported yet"; owner-password-only ones read); the decryption
+  provider is deliberately not shipped. Text outside the pages (bookmarks, form values) becomes one
+  extra part, `bookmarks and form fields`, rather than being attributed to the last page.
 
 ## Adding a format
 

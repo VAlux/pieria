@@ -22,6 +22,8 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
@@ -181,6 +183,27 @@ class PdfReaderTests extends DocumentReaderContractTests {
   }
 
   @Test
+  void outlineTextIsNotAttributedToTheLastPage() throws IOException {
+    byte[] bytes;
+    try (PDDocument doc = document(null, "Alpha page", "Beta page")) {
+      PDDocumentOutline outline = new PDDocumentOutline();
+      doc.getDocumentCatalog().setDocumentOutline(outline);
+      PDOutlineItem item = new PDOutlineItem();
+      item.setTitle("Chapter One Bookmark");
+      outline.addLast(item);
+      bytes = save(doc);
+    }
+
+    ReadDocument doc = read(bytes);
+
+    assertThat(doc.parts()).extracting(ReadPart::label)
+        .containsExactly("page 1", "page 2", "bookmarks and form fields");
+    assertThat(doc.parts().get(1).text()).contains("Beta page").doesNotContain("Bookmark");
+    assertThat(doc.parts().get(2).text()).contains("Chapter One Bookmark");
+    assertThat(doc.parts().get(2).locator()).isEqualTo(Map.of("section", "outline and forms"));
+  }
+
+  @Test
   void anEncryptedPdfIsUnreadableWithAPeopleReadableMessage() throws IOException {
     byte[] encrypted;
     try (PDDocument doc = document(null, "Secret")) {
@@ -193,7 +216,8 @@ class PdfReaderTests extends DocumentReaderContractTests {
 
     assertThatThrownBy(() -> read(encrypted))
         .isInstanceOf(UnreadableDocumentException.class)
-        .hasMessage("password-protected PDFs aren't supported yet");
+        .hasMessage("password-protected PDFs aren't supported yet")
+        .hasCauseInstanceOf(org.apache.tika.exception.EncryptedDocumentException.class);
   }
 
   @Test

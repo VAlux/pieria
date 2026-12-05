@@ -39,9 +39,9 @@ dependencies {
 		// (IMAGE_STRATEGY.NONE + NO_OCR). Excluding it also keeps Swing/AWT out of the image.
 		exclude(group = "org.apache.pdfbox", module = "pdfbox-tools")
 		// BouncyCastle is ~5k crypto classes used only to decrypt password-protected PDFs and to
-		// verify embedded signatures. Documents are read locally and unencrypted; an encrypted
-		// PDF is refused by PdfReader as unreadable (a people-readable
-		// message), rather than costing every build the whole provider.
+		// verify embedded signatures. A PDF that needs a user password is refused by PdfReader
+		// as unreadable (owner-password-only PDFs still read), rather than costing every build the
+		// whole provider.
 		exclude(group = "org.bouncycastle", module = "bcjmail-jdk18on")
 		exclude(group = "org.bouncycastle", module = "bcprov-jdk18on")
 	}

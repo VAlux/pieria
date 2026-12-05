@@ -31,8 +31,10 @@ import org.xml.sax.helpers.DefaultHandler;
  * the part size is split into consecutive parts sharing its page locator. Text is taken from
  * Tika's {@link PDFParser} directly (no AutoDetectParser, no ServiceLoader, so it also works in the
  * native image); OCR and image extraction are off, so a scanned PDF yields no parts. The title is the
- * document's metadata title; the date is its modified date, else its created date. Encrypted PDFs are
- * refused: the decryption provider is deliberately not shipped.
+ * document's metadata title; the date is its modified date, else its created date. Text Tika writes outside
+ * the pages (bookmarks, embedded-file headers, form values) becomes one extra part labelled
+ * {@code bookmarks and form fields}. A PDF that needs a user password is refused (the decryption
+ * provider is deliberately not shipped); one with only an owner password is read.
  */
 public final class PdfReader implements DocumentReader {
 
@@ -86,18 +88,20 @@ public final class PdfReader implements DocumentReader {
     } catch (UnreadableDocumentException e) {
       throw e;
     } catch (EncryptedDocumentException e) {
-      throw new UnreadableDocumentException(ENCRYPTED_MESSAGE);
-    } catch (Exception | LinkageError e) {
+      throw new UnreadableDocumentException(ENCRYPTED_MESSAGE, e);
+    } catch (Exception | LinkageError | StackOverflowError e) {
       if (handler.tooLarge) {
-        throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
+        throw new UnreadableDocumentException(CellBudget.TOO_LARGE, e);
       }
-      throw new UnreadableDocumentException(UNREADABLE_MESSAGE);
+      throw new UnreadableDocumentException(UNREADABLE_MESSAGE, e);
     }
     return new ReadDocument(
-        title(metadata), date(metadata), parts(handler.pages, input.limits().maxPartChars()));
+        title(metadata),
+        date(metadata),
+        parts(handler.pages, handler.outside.toString(), input.limits().maxPartChars()));
   }
 
-  private static List<ReadPart> parts(List<String> pages, int maxPartChars) {
+  private static List<ReadPart> parts(List<String> pages, String outside, int maxPartChars) {
     List<ReadPart> parts = new ArrayList<>();
     for (int i = 0; i < pages.size(); i++) {
       int number = i + 1;
@@ -111,6 +115,14 @@ public final class PdfReader implements DocumentReader {
           locator.put("page", number);
           parts.add(new ReadPart(locator, "page " + number, piece.strip()));
         }
+      }
+    }
+    String extra = outside.strip();
+    for (String piece : SectionSplitter.pack(extra, maxPartChars)) {
+      if (!piece.isBlank()) {
+        LinkedHashMap<String, Object> locator = new LinkedHashMap<>();
+        locator.put("section", "outline and forms");
+        parts.add(new ReadPart(locator, "bookmarks and form fields", piece.strip()));
       }
     }
     return parts;
@@ -130,11 +142,18 @@ public final class PdfReader implements DocumentReader {
     return date == null ? null : date.toInstant();
   }
 
-  /** Starts a new page buffer at each {@code <div class="page">}, and charges every character. */
+  /**
+   * Starts a page buffer at each {@code <div class="page">} and closes it at the matching
+   * {@code </div>}; body text outside any page (bookmarks, embedded-file headers, form values that
+   * Tika writes after the last page) goes to {@link #outside}. Every character is charged.
+   */
   private static final class PageHandler extends DefaultHandler {
     final List<String> pages = new ArrayList<>();
+    final StringBuilder outside = new StringBuilder();
     final CellBudget budget;
     StringBuilder page;
+    int divDepth;
+    boolean inBody;
     boolean tooLarge;
 
     PageHandler(CellBudget budget) {
@@ -143,24 +162,31 @@ public final class PdfReader implements DocumentReader {
 
     @Override
     public void startElement(String uri, String localName, String qName, Attributes atts) {
-      if ("div".equals(localName) && "page".equals(atts.getValue("class"))) {
-        endPage();
-        page = new StringBuilder();
+      if ("body".equals(localName)) {
+        inBody = true;
+      } else if ("div".equals(localName)) {
+        if (page != null) {
+          divDepth++;
+        } else if ("page".equals(atts.getValue("class"))) {
+          page = new StringBuilder();
+          divDepth = 1;
+        }
       }
     }
 
     @Override
     public void endElement(String uri, String localName, String qName) {
-      if (page != null && ("p".equals(localName) || "br".equals(localName))) {
+      if ("div".equals(localName) && page != null && --divDepth == 0) {
+        pages.add(page.toString());
+        page = null;
+      } else if ("p".equals(localName) || "br".equals(localName)) {
         append("\n");
       }
     }
 
     @Override
     public void characters(char[] ch, int start, int length) {
-      if (page != null) {
-        append(new String(ch, start, length));
-      }
+      append(new String(ch, start, length));
     }
 
     @Override
@@ -168,26 +194,18 @@ public final class PdfReader implements DocumentReader {
       characters(ch, start, length);
     }
 
-    @Override
-    public void endDocument() {
-      endPage();
-    }
-
     private void append(String text) {
+      StringBuilder target = page != null ? page : inBody ? outside : null;
+      if (target == null) {
+        return;
+      }
       try {
         budget.chars(text.length());
       } catch (UnreadableDocumentException e) {
         tooLarge = true;
         throw new IllegalStateException(e.getMessage(), e);
       }
-      page.append(text);
-    }
-
-    private void endPage() {
-      if (page != null) {
-        pages.add(page.toString());
-        page = null;
-      }
+      target.append(text);
     }
   }
 }

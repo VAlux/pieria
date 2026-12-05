@@ -11,6 +11,9 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -34,11 +37,27 @@ public class TikaPdfExtractor implements PdfExtractor {
       ReadDocument document =
           reader.read(new ReadInput(bytes, pdf.getFileName().toString(), null, ReadLimits.standard()));
       String title = document.title();
-      String text = document.parts().stream().map(ReadPart::text).collect(Collectors.joining("\n\n"));
+      String text = pageTexts(document).stream().collect(Collectors.joining("\n\n"));
       return new ExtractedPdf(title == null ? "" : title.strip(), text);
     } catch (IOException | UnreadableDocumentException e) {
       throw new PdfExtractException("failed to extract " + pdf.getFileName() + ": " + e.getMessage(), e);
     }
+  }
+
+  /** One text per page: the pieces a long page was split into are rejoined without a blank line. */
+  private static List<String> pageTexts(ReadDocument document) {
+    List<String> texts = new ArrayList<>();
+    Map<String, Object> previous = null;
+    for (ReadPart part : document.parts()) {
+      if (previous != null && previous.equals(part.locator())) {
+        int last = texts.size() - 1;
+        texts.set(last, texts.get(last) + "\n" + part.text());
+      } else {
+        texts.add(part.text());
+      }
+      previous = part.locator();
+    }
+    return texts;
   }
 
   /**
