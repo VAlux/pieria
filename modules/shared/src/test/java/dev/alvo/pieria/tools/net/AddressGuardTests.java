@@ -1,10 +1,11 @@
-package dev.alvo.pieria.harvesters.html;
+package dev.alvo.pieria.tools.net;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.InetAddress;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -45,5 +46,15 @@ class AddressGuardTests {
   @Test
   void allowPrivateAdmitsLoopback() {
     assertThatCode(() -> new AddressGuard(true).accept("127.0.0.1")).doesNotThrowAnyException();
+  }
+
+  @Test
+  void localNetworkModeAllowsLanButNotLoopbackOrMetadata() {
+    AddressGuard guard = new AddressGuard(AddressGuard.Mode.LOCAL_NETWORK);
+    assertThatCode(() -> guard.accept("192.168.1.20")).doesNotThrowAnyException();
+    assertThatCode(() -> guard.accept("10.0.0.5")).doesNotThrowAnyException();
+    for (String host : List.of("127.0.0.1", "::1", "169.254.169.254", "0.0.0.0", "224.0.0.1", "240.0.0.1", "fe80::1")) {
+      assertThatThrownBy(() -> guard.accept(host)).isInstanceOf(BlockedAddressException.class);
+    }
   }
 }

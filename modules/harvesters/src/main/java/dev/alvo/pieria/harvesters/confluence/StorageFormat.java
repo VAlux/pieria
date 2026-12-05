@@ -1,6 +1,6 @@
 package dev.alvo.pieria.harvesters.confluence;
 
-import dev.alvo.pieria.harvesters.html.HtmlToMarkdown;
+import dev.alvo.pieria.tools.html.HtmlToMarkdown;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;

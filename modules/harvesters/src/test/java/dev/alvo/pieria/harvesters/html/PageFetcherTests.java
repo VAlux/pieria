@@ -1,5 +1,6 @@
 package dev.alvo.pieria.harvesters.html;
 
+import dev.alvo.pieria.tools.net.BlockedAddressException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

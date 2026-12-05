@@ -26,7 +26,6 @@ dependencies {
 	// Tree-sitter (FFM/Panama binding). Version tracks the tree-sitter 0.25 core bundled in
 	// packaging/native/<os>-<arch>/libtree-sitter.*; keep them on the same minor line.
 	implementation("io.github.tree-sitter:jtreesitter:0.25.6")
-	implementation("org.jsoup:jsoup:1.16.1")
 	// Apache Tika for PDF text extraction (pulls PDFBox transitively). We depend on the scoped
 	// tika-parser-pdf-module rather than tika-parsers-standard-package: the standard package drags in
 	// the mail module, whose transitive org.eclipse.angus:angus-activation ships a native-image Feature

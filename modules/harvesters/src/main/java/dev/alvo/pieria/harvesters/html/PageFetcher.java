@@ -1,5 +1,7 @@
 package dev.alvo.pieria.harvesters.html;
 
+import dev.alvo.pieria.tools.net.BlockedAddressException;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;

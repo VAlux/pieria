@@ -17,6 +17,8 @@ dependencies {
 	// so the tree-model + TOML parser are exported as api.
 	api("tools.jackson.core:jackson-databind")
 	api("tools.jackson.dataformat:jackson-dataformat-toml")
+	// HtmlToMarkdown.convert(Document) exposes a jsoup type, so it is api.
+	api("org.jsoup:jsoup:1.16.1")
 
 	// GraalVM native-image Feature/RuntimeReflection API for ApiContractFeature. Compile-only — the
 	// classes are provided by the image builder at nativeCompile time and are never on the normal
