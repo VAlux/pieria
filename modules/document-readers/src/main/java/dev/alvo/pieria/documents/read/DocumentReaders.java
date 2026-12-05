@@ -4,6 +4,7 @@ import dev.alvo.pieria.documents.read.formats.DelimitedTextReader;
 import dev.alvo.pieria.documents.read.formats.DocxReader;
 import dev.alvo.pieria.documents.read.formats.MarkdownReader;
 import dev.alvo.pieria.documents.read.formats.PlainTextReader;
+import dev.alvo.pieria.documents.read.formats.PptxReader;
 import dev.alvo.pieria.documents.read.formats.XlsxReader;
 import java.net.URI;
 import java.util.List;
@@ -33,7 +34,8 @@ public final class DocumentReaders {
             DelimitedTextReader.csv(),
             DelimitedTextReader.tsv(),
             new DocxReader(),
-            new XlsxReader()));
+            new XlsxReader(),
+            new PptxReader()));
   }
 
   public List<DocumentFormat> formats() {

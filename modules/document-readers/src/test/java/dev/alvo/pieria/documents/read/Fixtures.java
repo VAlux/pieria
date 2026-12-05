@@ -26,7 +26,62 @@ public final class Fixtures {
   public static final String R_NS =
       "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
+  public static final String PPTX_MAIN =
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml";
+  public static final String PPTM_MAIN =
+      "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml";
+  public static final String P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main";
+  public static final String A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
+
   private Fixtures() {}
+
+  /** One slide of {@link #pptx}: its part file name, full XML and optional notes slide XML. */
+  public record Slide(String file, String xml, String notesXml) {}
+
+  /** A presentation whose slides are {@code slideXmls}, in order, as slide1.xml, slide2.xml... */
+  public static byte[] pptx(String... slideXmls) {
+    var slides = new java.util.ArrayList<Slide>();
+    for (int i = 0; i < slideXmls.length; i++) {
+      slides.add(new Slide("slide" + (i + 1) + ".xml", slideXmls[i], null));
+    }
+    return pptx(slides, PPTX_MAIN);
+  }
+
+  /** A presentation whose {@code sldIdLst} lists {@code slides} in the given order. */
+  public static byte[] pptx(List<Slide> slides, String mainType) {
+    var presentation =
+        new StringBuilder(
+            "<p:presentation xmlns:p=\"" + P_NS + "\" xmlns:r=\"" + R_NS + "\"><p:sldIdLst>");
+    var rels =
+        new StringBuilder(
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
+    var all = new LinkedHashMap<String, String>();
+    all.put(
+        "[Content_Types].xml",
+        "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+            + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+            + "<Override PartName=\"/ppt/presentation.xml\" ContentType=\"" + mainType + "\"/></Types>");
+    int id = 1;
+    for (Slide slide : slides) {
+      presentation.append("<p:sldId id=\"").append(255 + id).append("\" r:id=\"rId").append(id).append("\"/>");
+      rels.append("<Relationship Id=\"rId").append(id).append("\" Target=\"slides/").append(slide.file()).append("\"/>");
+      all.put("ppt/slides/" + slide.file(), slide.xml());
+      var slideRels =
+          new StringBuilder(
+              "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                  + "<Relationship Id=\"rId1\" Target=\"../slideLayouts/slideLayout1.xml\"/>");
+      if (slide.notesXml() != null) {
+        slideRels.append("<Relationship Id=\"rId2\" Target=\"../notesSlides/notes").append(slide.file()).append("\"/>");
+        all.put("ppt/notesSlides/notes" + slide.file(), slide.notesXml());
+      }
+      all.put("ppt/slides/_rels/" + slide.file() + ".rels", slideRels.append("</Relationships>").toString());
+      id++;
+    }
+    presentation.append("</p:sldIdLst></p:presentation>");
+    all.put("ppt/presentation.xml", presentation.toString());
+    all.put("ppt/_rels/presentation.xml.rels", rels.append("</Relationships>").toString());
+    return zip(all);
+  }
 
   /** One worksheet of {@link #xlsx}: its workbook name, state, part file name and full XML. */
   public record Sheet(String name, String state, String file, String xml) {}
