@@ -95,4 +95,16 @@ class SafeZipTests {
     assertThatThrownBy(() -> SafeZip.open(cut, ReadLimits.standard()))
         .isInstanceOf(UnreadableDocumentException.class);
   }
+
+  @Test
+  void duplicateEntryNameIsUnreadable() {
+    var entries = new LinkedHashMap<String, String>();
+    entries.put("a1", "one");
+    entries.put("a2", "two");
+    byte[] zip = Fixtures.zip(entries);
+    String raw = new String(zip, java.nio.charset.StandardCharsets.ISO_8859_1).replace("a2", "a1");
+    byte[] dup = raw.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+    assertThatThrownBy(() -> SafeZip.open(dup, ReadLimits.standard()))
+        .isInstanceOf(UnreadableDocumentException.class);
+  }
 }

@@ -7,17 +7,19 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Turns Markdown into labelled parts: one per {@code #}/{@code ##} section ({@code beginning}
+ * Turns Markdown into labelled parts: one per heading section ({@code #} to {@code ######}) ({@code beginning}
  * before the first heading), a section longer than the part size split into
  * {@code section X, part N}. Shared by every reader that produces Markdown.
  */
 public final class SectionParts {
 
+  private static final int MAX_HEADING_LEVEL = 6;
+
   private SectionParts() {}
 
   public static List<ReadPart> of(String markdown, int maxPartChars) {
     List<ReadPart> parts = new ArrayList<>();
-    for (SectionSplitter.Section section : SectionSplitter.byHeadings(markdown)) {
+    for (SectionSplitter.Section section : SectionSplitter.byHeadings(markdown, MAX_HEADING_LEVEL)) {
       String body = section.text().strip();
       if (body.isEmpty()) {
         continue;

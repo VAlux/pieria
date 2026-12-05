@@ -36,7 +36,18 @@ public final class SafeZip {
   public static SafeZip open(byte[] bytes, ReadLimits limits) {
     Map<String, byte[]> entries = new LinkedHashMap<>();
     try {
-      scan(bytes, limits, name -> true, limits.maxEntryBytes(), entries::put);
+      scan(
+          bytes,
+          limits,
+          name -> true,
+          limits.maxEntryBytes(),
+          (name, content) -> {
+            if (entries.put(name, content) != null) {
+              throw new UncheckedDuplicate(name);
+            }
+          });
+    } catch (UncheckedDuplicate duplicate) {
+      throw new UnreadableDocumentException("the file could not be read", duplicate);
     } catch (ZipException broken) {
       throw new UnreadableDocumentException("the file could not be read", broken);
     } catch (LimitExceededException tooLarge) {
@@ -61,6 +72,12 @@ public final class SafeZip {
   public String text(String name) {
     byte[] content = entries.get(name);
     return content == null ? null : new String(content, StandardCharsets.UTF_8);
+  }
+
+  private static final class UncheckedDuplicate extends RuntimeException {
+    UncheckedDuplicate(String name) {
+      super("duplicate zip entry: " + name);
+    }
   }
 
   /** Thrown by {@link #scan} when an inflate limit is crossed. */

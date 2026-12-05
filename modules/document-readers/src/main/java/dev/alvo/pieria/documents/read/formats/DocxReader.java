@@ -34,7 +34,7 @@ public final class DocxReader implements DocumentReader {
   private static final String W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   private static final String MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
   private static final Pattern HEADING_NAME = Pattern.compile("heading\\s*(\\d)");
-  private static final Pattern MARKDOWN_HEADING = Pattern.compile("^#{1,2}\\s");
+  private static final Pattern MARKDOWN_HEADING = Pattern.compile("(?m)^(#{1,6}\\s)");
 
   private static final DocumentFormat FORMAT =
       new DocumentFormat(
@@ -251,11 +251,14 @@ public final class DocxReader implements DocumentReader {
     int level = headingLevel(paragraph.styleId, styleLevels);
     if (level > 0) {
       blocks.add("#".repeat(level) + " " + text.replace('\n', ' '));
-    } else if (MARKDOWN_HEADING.matcher(text).find()) {
-      blocks.add("\\" + text);
     } else {
-      blocks.add(text);
+      blocks.add(escapeHeadings(text));
     }
+  }
+
+  /** Backslash-escape any line that would read as a Markdown heading, so only real headings split. */
+  private static String escapeHeadings(String text) {
+    return MARKDOWN_HEADING.matcher(text).replaceAll("\\\\$1");
   }
 
   private static void endTable(Deque<Table> tables, List<String> blocks) {
@@ -270,7 +273,7 @@ public final class DocxReader implements DocumentReader {
       }
       outer.cell.append(String.join("; ", table.rows));
     } else {
-      blocks.add(String.join("\n", table.rows));
+      blocks.add(escapeHeadings(String.join("\n", table.rows)));
     }
   }
 

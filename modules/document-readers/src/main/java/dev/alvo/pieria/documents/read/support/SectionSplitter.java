@@ -7,8 +7,7 @@ import java.util.regex.Pattern;
 /** Splits Markdown by headings and packs long text into size-bounded pieces. */
 public final class SectionSplitter {
 
-  private static final Pattern SECTION_HEADING = Pattern.compile("(?m)^#{1,2}\\s");
-  private static final Pattern HEADING_LINE = Pattern.compile("^#{1,2}\\s+(.*?)\\s*$");
+  private static final int DEFAULT_MAX_LEVEL = 2;
 
   /** A section; {@code heading} is null for text before the first heading. */
   public record Section(String heading, String text) {}
@@ -20,7 +19,13 @@ public final class SectionSplitter {
    * with no such headings yields a single section (the whole text, heading null).
    */
   public static List<Section> byHeadings(String markdown) {
-    var matcher = SECTION_HEADING.matcher(markdown);
+    return byHeadings(markdown, DEFAULT_MAX_LEVEL);
+  }
+
+  /** As {@link #byHeadings(String)}, but every heading of level 1 to {@code maxLevel} starts a section. */
+  public static List<Section> byHeadings(String markdown, int maxLevel) {
+    var matcher = Pattern.compile("(?m)^#{1," + maxLevel + "}\\s").matcher(markdown);
+    var headingLine = Pattern.compile("^#{1," + maxLevel + "}\\s+(.*?)\\s*$");
     List<Integer> starts = new ArrayList<>();
     while (matcher.find()) {
       starts.add(matcher.start());
@@ -38,7 +43,7 @@ public final class SectionSplitter {
       String text = markdown.substring(from, to);
       int eol = text.indexOf('\n');
       String firstLine = eol < 0 ? text : text.substring(0, eol);
-      var line = HEADING_LINE.matcher(firstLine.stripTrailing());
+      var line = headingLine.matcher(firstLine.stripTrailing());
       sections.add(new Section(line.matches() ? line.group(1) : firstLine.strip(), text));
     }
     return sections;

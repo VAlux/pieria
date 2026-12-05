@@ -35,4 +35,38 @@ class SafeXmlTests {
     assertThat(r.getNamespaceURI()).isEqualTo("urn:a");
     assertThat(r.getLocalName()).isEqualTo("x");
   }
+
+  @Test
+  void externalDtdOverHttpIsRefusedWithoutAnyRequest() throws Exception {
+    var requests = new java.util.concurrent.atomic.AtomicInteger();
+    var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          requests.incrementAndGet();
+          exchange.sendResponseHeaders(200, -1);
+          exchange.close();
+        });
+    server.start();
+    try {
+      byte[] xml =
+          utf8("<!DOCTYPE x SYSTEM \"http://127.0.0.1:" + server.getAddress().getPort() + "/ext.dtd\"><x/>");
+      assertThatThrownBy(() -> SafeXml.open(xml)).isInstanceOf(UnreadableDocumentException.class);
+    } finally {
+      server.stop(0);
+    }
+    assertThat(requests).hasValue(0);
+  }
+
+  @Test
+  void externalDtdOnTheFileSystemIsRefused() throws Exception {
+    java.nio.file.Path dtd = java.nio.file.Files.createTempFile("ext", ".dtd");
+    try {
+      java.nio.file.Files.writeString(dtd, "<!ENTITY e 'x'>");
+      byte[] xml = utf8("<!DOCTYPE x SYSTEM \"" + dtd.toUri() + "\"><x>&e;</x>");
+      assertThatThrownBy(() -> SafeXml.open(xml)).isInstanceOf(UnreadableDocumentException.class);
+    } finally {
+      java.nio.file.Files.deleteIfExists(dtd);
+    }
+  }
 }

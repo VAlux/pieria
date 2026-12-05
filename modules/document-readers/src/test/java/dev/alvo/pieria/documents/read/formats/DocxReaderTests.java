@@ -93,10 +93,28 @@ class DocxReaderTests extends DocumentReaderContractTests {
   }
 
   @Test
-  void deeperHeadingsAreMarkdownLevelsInsideTheSection() {
-    var doc = read(Fixtures.docx(body(h("Heading1", "A"), h("Heading3", "Deep"), p("x"))));
-    assertThat(doc.parts()).hasSize(1);
-    assertThat(doc.parts().get(0).text()).isEqualTo("# A\n\n### Deep\n\nx");
+  void everyHeadingLevelStartsASection() {
+    var doc = read(Fixtures.docx(body(h("Heading1", "A"), h("Heading3", "Deep"), p("x"), h("Heading6", "Six"), p("y"))));
+    assertThat(doc.parts()).extracting(ReadPart::label).containsExactly("section A", "section Deep", "section Six");
+    assertThat(doc.parts().get(1).text()).isEqualTo("### Deep\n\nx");
+  }
+
+  @Test
+  void fakeHeadingsInTablesAndAfterBreaksDoNotSplit() {
+    String broken = "<w:p><w:r><w:t>text</w:t><w:br/><w:t>## Also fake</w:t></w:r></w:p>";
+    var doc =
+        read(Fixtures.docx(body(broken, "<w:tbl>" + row("# Fake", "b") + "</w:tbl>")));
+    assertThat(doc.parts()).extracting(ReadPart::label).containsExactly("beginning");
+    assertThat(doc.parts().get(0).text()).contains("\\## Also fake").contains("\\# Fake | b");
+  }
+
+  @Test
+  void alternateContentTextAppearsOnce() {
+    String mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    String alt =
+        "<w:p><mc:AlternateContent xmlns:mc=\"" + mc + "\"><mc:Choice Requires=\"x\"><w:r><w:t>once</w:t></w:r></mc:Choice>"
+            + "<mc:Fallback><w:r><w:t>once</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p>";
+    assertThat(read(Fixtures.docx(body(alt))).parts().get(0).text()).isEqualTo("once");
   }
 
   @Test
