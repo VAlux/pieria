@@ -1,14 +1,12 @@
 package dev.alvo.pieria.documents.read;
 
-import java.io.ByteArrayInputStream;
+import dev.alvo.pieria.documents.read.support.SafeZip;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /**
  * What a reader may look at to decide whether bytes are its format: built once per input, so
@@ -129,36 +127,18 @@ public final class Probe {
 
   private static void scanZip(
       byte[] bytes, ReadLimits limits, List<String> names, java.util.Map<String, String> small) {
-    try (var in = new ZipInputStream(new ByteArrayInputStream(bytes))) {
-      long total = 0;
-      byte[] buffer = new byte[8192];
-      ZipEntry entry;
-      while ((entry = in.getNextEntry()) != null) {
-        if (names.size() >= limits.maxZipEntries()) {
-          throw new IOException("too many zip entries");
-        }
-        String name = entry.getName();
-        names.add(name);
-        boolean capture = READABLE_ENTRIES.contains(name);
-        var content = capture ? new java.io.ByteArrayOutputStream() : null;
-        long entryBytes = 0;
-        int n;
-        while ((n = in.read(buffer)) > 0) {
-          entryBytes += n;
-          total += n;
-          if (entryBytes > limits.maxEntryBytes() || total > limits.maxTotalBytes()) {
-            throw new IOException("zip exceeds the inflate limits");
-          }
-          if (capture && content.size() + n <= MAX_SMALL_ENTRY_BYTES) {
-            content.write(buffer, 0, n);
-          } else if (capture) {
-            throw new IOException("zip control entry too large");
-          }
-        }
-        if (capture) {
-          small.put(name, content.toString(StandardCharsets.UTF_8));
-        }
-      }
+    try {
+      SafeZip.scan(
+          bytes,
+          limits,
+          READABLE_ENTRIES::contains,
+          MAX_SMALL_ENTRY_BYTES,
+          (name, content) -> {
+            names.add(name);
+            if (content != null) {
+              small.put(name, new String(content, StandardCharsets.UTF_8));
+            }
+          });
     } catch (IOException | RuntimeException corrupt) {
       names.clear();
       small.clear();

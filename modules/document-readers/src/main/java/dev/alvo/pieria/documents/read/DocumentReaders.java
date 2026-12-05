@@ -1,6 +1,7 @@
 package dev.alvo.pieria.documents.read;
 
 import dev.alvo.pieria.documents.read.formats.DelimitedTextReader;
+import dev.alvo.pieria.documents.read.formats.DocxReader;
 import dev.alvo.pieria.documents.read.formats.MarkdownReader;
 import dev.alvo.pieria.documents.read.formats.PlainTextReader;
 import java.net.URI;
@@ -29,7 +30,8 @@ public final class DocumentReaders {
             new PlainTextReader(),
             new MarkdownReader(),
             DelimitedTextReader.csv(),
-            DelimitedTextReader.tsv()));
+            DelimitedTextReader.tsv(),
+            new DocxReader()));
   }
 
   public List<DocumentFormat> formats() {
