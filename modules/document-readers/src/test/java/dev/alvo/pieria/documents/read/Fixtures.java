@@ -193,6 +193,84 @@ public final class Fixtures {
     return xml.append("</cellXfs></styleSheet>").toString();
   }
 
+  /** One spine item of {@link #epub}: its file name under {@code OEBPS/}, XHTML and linearity. */
+  public record EpubChapter(String file, String xhtml, boolean linear) {
+    public EpubChapter(String file, String xhtml) {
+      this(file, xhtml, true);
+    }
+  }
+
+  /** A chapter body: an XHTML page with the given body markup. */
+  public static String xhtml(String body) {
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        + "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\">"
+        + "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body>"
+        + body
+        + "</body></html>";
+  }
+
+  /** An EPUB whose spine lists {@code chapters} in order; nav, ncx and encryption are optional. */
+  public static byte[] epub(
+      List<EpubChapter> chapters, String navXhtml, String ncxXml, String encryptionXml) {
+    return epub(
+        "<dc:title>Test Book</dc:title><dc:date>2020-01-02</dc:date>",
+        chapters,
+        navXhtml,
+        ncxXml,
+        encryptionXml,
+        null);
+  }
+
+  /**
+   * An EPUB with the given OPF {@code metadata} content, and optionally extra spine itemrefs
+   * appended verbatim ({@code extraSpine}); files live under {@code OEBPS/}.
+   */
+  public static byte[] epub(
+      String metadata,
+      List<EpubChapter> chapters,
+      String navXhtml,
+      String ncxXml,
+      String encryptionXml,
+      String extraSpine) {
+    var opf =
+        new StringBuilder(
+            "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\">"
+                + "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">" + metadata + "</metadata><manifest>");
+    var spine = new StringBuilder("<spine" + (ncxXml != null ? " toc=\"ncx\"" : "") + ">");
+    var files = new LinkedHashMap<String, String>();
+    files.put("mimetype", "application/epub+zip");
+    files.put(
+        "META-INF/container.xml",
+        "<container xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\" version=\"1.0\"><rootfiles>"
+            + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+            + "</rootfiles></container>");
+    if (encryptionXml != null) {
+      files.put("META-INF/encryption.xml", encryptionXml);
+    }
+    int id = 1;
+    for (EpubChapter c : chapters) {
+      opf.append("<item id=\"c").append(id).append("\" href=\"").append(c.file())
+          .append("\" media-type=\"application/xhtml+xml\"/>");
+      spine.append("<itemref idref=\"c").append(id).append("\"")
+          .append(c.linear() ? "" : " linear=\"no\"").append("/>");
+      files.put("OEBPS/" + c.file(), c.xhtml());
+      id++;
+    }
+    if (navXhtml != null) {
+      opf.append("<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>");
+      files.put("OEBPS/nav.xhtml", navXhtml);
+    }
+    if (ncxXml != null) {
+      opf.append("<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>");
+      files.put("OEBPS/toc.ncx", ncxXml);
+    }
+    if (extraSpine != null) {
+      spine.append(extraSpine);
+    }
+    files.put("OEBPS/content.opf", opf.append("</manifest>").append(spine).append("</spine></package>").toString());
+    return zip(files);
+  }
+
   /** A zip with the entries in the given order. */
   public static byte[] zip(LinkedHashMap<String, String> entries) {
     var out = new ByteArrayOutputStream();

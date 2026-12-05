@@ -3,13 +3,6 @@ package dev.alvo.pieria.documents.read.support;
 import dev.alvo.pieria.documents.read.Probe;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
-import java.time.temporal.TemporalAccessor;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
@@ -72,24 +65,7 @@ public final class OdfPackage {
 
   /** {@code dc:date} from {@code meta.xml}, a date without an offset read as UTC; null if none. */
   public Instant date() {
-    String value = metaValue("date");
-    if (value == null) {
-      return null;
-    }
-    try {
-      TemporalAccessor parsed =
-          DateTimeFormatter.ISO_DATE_TIME.parseBest(
-              value.strip(), OffsetDateTime::from, LocalDateTime::from);
-      return parsed instanceof OffsetDateTime offset
-          ? offset.toInstant()
-          : ((LocalDateTime) parsed).toInstant(ZoneOffset.UTC);
-    } catch (DateTimeParseException notDateTime) {
-      try {
-        return LocalDate.parse(value.strip()).atStartOfDay().toInstant(ZoneOffset.UTC);
-      } catch (DateTimeParseException notDate) {
-        return null;
-      }
-    }
+    return DocumentDates.parse(metaValue("date"));
   }
 
   private String metaValue(String localName) {

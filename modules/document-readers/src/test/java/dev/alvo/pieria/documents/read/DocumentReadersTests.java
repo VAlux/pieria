@@ -175,4 +175,17 @@ class DocumentReadersTests {
     }
     assertThat(Probe.of(ascii("plain"), null, ReadLimits.standard()).hasBinarySignature()).isFalse();
   }
+
+  @Test
+  void standardRegistryRoutesHtmlAndEpub() {
+    DocumentReaders standard = DocumentReaders.standard();
+    byte[] page = "<html><body>x</body></html>".getBytes(StandardCharsets.UTF_8);
+    assertThat(standard.forFile("a.HTML", page).format().id()).isEqualTo("html");
+    assertThat(standard.forLink("text/html; charset=utf-8", "https://e.org/x", page).format().id())
+        .isEqualTo("html");
+    byte[] book = Fixtures.epub(List.of(new Fixtures.EpubChapter("a.xhtml", Fixtures.xhtml("<p>x</p>"))), null, null, null);
+    assertThat(standard.forFile("book", book).format().id()).isEqualTo("epub");
+    assertThatThrownBy(() -> standard.forFile("a.html", "%PDF-1.4 <html>".getBytes(StandardCharsets.UTF_8)))
+        .isInstanceOf(UnsupportedFormatException.class);
+  }
 }

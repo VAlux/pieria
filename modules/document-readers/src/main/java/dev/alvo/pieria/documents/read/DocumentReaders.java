@@ -2,6 +2,8 @@ package dev.alvo.pieria.documents.read;
 
 import dev.alvo.pieria.documents.read.formats.DelimitedTextReader;
 import dev.alvo.pieria.documents.read.formats.DocxReader;
+import dev.alvo.pieria.documents.read.formats.EpubReader;
+import dev.alvo.pieria.documents.read.formats.HtmlReader;
 import dev.alvo.pieria.documents.read.formats.MarkdownReader;
 import dev.alvo.pieria.documents.read.formats.OdpReader;
 import dev.alvo.pieria.documents.read.formats.OdsReader;
@@ -43,7 +45,9 @@ public final class DocumentReaders {
             new OdtReader(),
             new OdsReader(),
             new OdpReader(),
-            new RtfReader()));
+            new RtfReader(),
+            new HtmlReader(),
+            new EpubReader()));
   }
 
   public List<DocumentFormat> formats() {

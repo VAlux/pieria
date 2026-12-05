@@ -44,12 +44,7 @@ public final class TextDecoding {
       String text = new String(bytes, StandardCharsets.UTF_16);
       return text;
     }
-    int head = Math.min(bytes.length, HEAD_BYTES);
-    for (int i = 0; i < head; i++) {
-      if (bytes[i] == 0) {
-        throw new UnreadableDocumentException("this file looks binary, not text");
-      }
-    }
+    requireNoNul(bytes);
     int offset = hasBom(bytes, 0xEF, 0xBB) && bytes.length >= 3 && (bytes[2] & 0xFF) == 0xBF ? 3 : 0;
     try {
       return StandardCharsets.UTF_8
@@ -70,6 +65,21 @@ public final class TextDecoding {
   /** The character for one Windows-1252 byte (0..255); U+FFFD for the five undefined bytes. */
   public static char windows1252Char(int b) {
     return b >= 0x80 && b <= 0x9F ? CP1252_HIGH[b - 0x80] : (char) b;
+  }
+
+  /** Every byte as Windows-1252, whatever the content; for pages whose declared charset says so. */
+  public static String decodeWindows1252(byte[] bytes) {
+    requireNoNul(bytes);
+    return windows1252(bytes, 0);
+  }
+
+  private static void requireNoNul(byte[] bytes) {
+    int head = Math.min(bytes.length, HEAD_BYTES);
+    for (int i = 0; i < head; i++) {
+      if (bytes[i] == 0) {
+        throw new UnreadableDocumentException("this file looks binary, not text");
+      }
+    }
   }
 
   private static String windows1252(byte[] bytes, int offset) {
