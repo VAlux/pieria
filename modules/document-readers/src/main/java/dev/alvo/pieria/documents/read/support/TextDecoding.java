@@ -67,11 +67,16 @@ public final class TextDecoding {
     return bytes.length >= 2 && (bytes[0] & 0xFF) == first && (bytes[1] & 0xFF) == second;
   }
 
+  /** The character for one Windows-1252 byte (0..255); U+FFFD for the five undefined bytes. */
+  public static char windows1252Char(int b) {
+    return b >= 0x80 && b <= 0x9F ? CP1252_HIGH[b - 0x80] : (char) b;
+  }
+
   private static String windows1252(byte[] bytes, int offset) {
     var out = new StringBuilder(bytes.length - offset);
     for (int i = offset; i < bytes.length; i++) {
       int b = bytes[i] & 0xFF;
-      out.append(b >= 0x80 && b <= 0x9F ? CP1252_HIGH[b - 0x80] : (char) b);
+      out.append(windows1252Char(b));
     }
     return out.toString();
   }

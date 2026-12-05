@@ -8,6 +8,7 @@ import dev.alvo.pieria.documents.read.formats.OdsReader;
 import dev.alvo.pieria.documents.read.formats.OdtReader;
 import dev.alvo.pieria.documents.read.formats.PlainTextReader;
 import dev.alvo.pieria.documents.read.formats.PptxReader;
+import dev.alvo.pieria.documents.read.formats.RtfReader;
 import dev.alvo.pieria.documents.read.formats.XlsxReader;
 import java.net.URI;
 import java.util.List;
@@ -41,7 +42,8 @@ public final class DocumentReaders {
             new PptxReader(),
             new OdtReader(),
             new OdsReader(),
-            new OdpReader()));
+            new OdpReader(),
+            new RtfReader()));
   }
 
   public List<DocumentFormat> formats() {
