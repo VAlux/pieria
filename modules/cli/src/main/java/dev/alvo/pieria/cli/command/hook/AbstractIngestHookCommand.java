@@ -1,7 +1,6 @@
 package dev.alvo.pieria.cli.command.hook;
 
 import dev.alvo.pieria.api.request.IngestRequest;
-import dev.alvo.pieria.api.request.TraceEventDto;
 import dev.alvo.pieria.cli.modules.hook.HarnessHookSpec;
 import dev.alvo.pieria.cli.modules.hook.HookContext;
 import dev.alvo.pieria.cli.modules.hook.HookInput;
@@ -12,7 +11,6 @@ import dev.alvo.pieria.cli.modules.hook.TranscriptIngestor;
 
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.List;
 
 /**
  * Shared body for the lifecycle events that ingest a transcript.
@@ -49,7 +47,7 @@ abstract class AbstractIngestHookCommand extends AbstractHookCommand {
   @Override
   protected HookOutcome execute() {
     HookInput input = HookInput.readLenient(System.in);
-    HookContext ctx = HookContext.create(spec().id());
+    HookContext ctx = context(spec().id());
 
     // Resolved before the transcript check: a session with tool calls but an unreadable transcript
     // should lose one capture, not both.
@@ -76,16 +74,19 @@ abstract class AbstractIngestHookCommand extends AbstractHookCommand {
     try {
       TraceSpool spool = new TraceSpool(TraceSpool.defaultRoot());
       spool.sweepStale(SPOOL_RETENTION_DAYS);
-      if (!TraceDrainPolicy.shouldDrain(partial(), spool.sizeBytes(sessionId),
+      boolean retry = spool.hasPendingBatch(sessionId);
+      if (!retry && !TraceDrainPolicy.shouldDrain(partial(), spool.sizeBytes(sessionId),
         spool.eventCount(sessionId), STOP_DRAIN_THRESHOLD_BYTES, STOP_DRAIN_THRESHOLD_EVENTS)) {
         return;
       }
-      List<TraceEventDto> traces = spool.drain(sessionId);
-      if (traces.isEmpty()) {
-        return;
+      var client = ctx.profiles();
+      String profile = ctx.profile();
+      var delivered = spool.deliver(sessionId, traces -> client.ingestTraces(profile,
+        new IngestRequest(sessionId, null, null, null, traces), TRACE_INGEST_TIMEOUT));
+      if (retry && !partial() && !delivered.isEmpty()) {
+        spool.deliver(sessionId, traces -> client.ingestTraces(profile,
+          new IngestRequest(sessionId, null, null, null, traces), TRACE_INGEST_TIMEOUT));
       }
-      ctx.profiles().ingestTraces(ctx.profile(),
-        new IngestRequest(sessionId, null, null, null, traces), TRACE_INGEST_TIMEOUT);
     } catch (RuntimeException e) {
       log.error("[{}] trace ingest failed: {}", label(), String.valueOf(e.getMessage()));
     }

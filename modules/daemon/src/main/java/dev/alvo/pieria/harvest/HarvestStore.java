@@ -28,7 +28,7 @@ public interface HarvestStore {
   void deleteSource(String sourceId);
 
   /** Updates the source's config, mode, interval, limits and cursor. */
-  void updateSource(HarvestSource source);
+  void updateSource(HarvestSource source, boolean resetCursor);
 
   /** Records how many deletions the user accepted for the next sweep; null clears it. */
   void setAcceptedSweepCount(String sourceId, Long count);

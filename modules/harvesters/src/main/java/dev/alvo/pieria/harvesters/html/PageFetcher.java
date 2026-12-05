@@ -112,7 +112,7 @@ public final class PageFetcher {
         Thread.currentThread().interrupt();
         return new FetchResult.Failed("interrupted");
       } catch (ExecutionException e) {
-        return tooLarge(e) ? new FetchResult.Skipped("larger than " + MAX_BODY_BYTES + " bytes") : new FetchResult.Failed(reason(e));
+        return new FetchResult.Failed(tooLarge(e) ? "larger than " + MAX_BODY_BYTES + " bytes: " + current : reason(e));
       }
       if (!REDIRECTS.contains(response.statusCode())) {
         return classify(current, response, htmlOnly);
@@ -153,7 +153,7 @@ public final class PageFetcher {
       try {
         body = decoded(response);
       } catch (IOException e) {
-        return new FetchResult.Skipped("could not decode the body of " + url + ": " + e.getMessage());
+        return new FetchResult.Failed("could not decode the body of " + url + ": " + e.getMessage());
       }
       return new FetchResult.Page(url, body, type, response.headers().firstValue("ETag").orElse(null),
         response.headers().firstValue("Last-Modified").orElse(null), response.headers().firstValue("X-Robots-Tag").orElse(null));

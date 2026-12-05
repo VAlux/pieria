@@ -213,7 +213,7 @@ public class HarvestItemIngestor {
 
     Set<String> produced = result.memories().stream().map(Memory::id).collect(Collectors.toCollection(LinkedHashSet::new));
     // Unreadable model output says nothing about the source, so it can't justify retiring anything.
-    boolean complete = result.unparseableChunks() == 0;
+    boolean complete = result.incompleteChunks() == 0;
     if (!append && complete) {
       retire(source, item.id(), produced, fingerprint.changedAt());
     }

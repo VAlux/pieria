@@ -137,9 +137,10 @@ class SqliteHarvestStoreTests {
   @Test
   void updateSourceChangesConfigAndLimits() {
     HarvestSource source = created("s");
+    store.saveCursor("s", "{\"c\":1}");
 
     store.updateSource(new HarvestSource("s", source.profileId(), source.harvesterId(), "{\"b\":2}", SourceMode.RAW, 60, 5, 9L,
-      source.status(), "{\"c\":1}", source.nextRunAt(), 0, null, source.createdAt()));
+      source.status(), source.cursorJson(), source.nextRunAt(), 0, null, source.createdAt()), false);
 
     HarvestSource updated = store.findSource("s").orElseThrow();
     assertThat(updated.configJson()).isEqualTo("{\"b\":2}");

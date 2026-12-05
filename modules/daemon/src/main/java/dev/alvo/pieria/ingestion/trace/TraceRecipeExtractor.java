@@ -145,7 +145,8 @@ public class TraceRecipeExtractor {
       }
       for (int i = 0; i < suspects.size(); i++) {
         VerificationResult verdict = i < verdicts.size() ? verdicts.get(i) : null;
-        if (verdict == null || verdict.verdict() == VerificationVerdict.DROP) {
+        if (verdict == null || verdict.verdict() == VerificationVerdict.DROP
+          || verdict.verdict() == VerificationVerdict.INCOMPLETE) {
           dropped++;
           continue;
         }

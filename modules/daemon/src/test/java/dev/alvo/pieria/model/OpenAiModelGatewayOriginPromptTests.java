@@ -82,10 +82,10 @@ class OpenAiModelGatewayOriginPromptTests {
   }
 
   @Test
-  void unreadableOutputIsReportedForHarvestedContentOnly() {
+  void unreadableOutputIsReportedWithAndWithoutOrigin() {
     OpenAiModelGateway gateway = gateway(new CapturingChatModel("not json at all"), new CapturingChatModel("an answer"));
 
-    assertThat(gateway.extractUnified(CHUNK)).isEmpty();
+    assertThatThrownBy(() -> gateway.extractUnified(CHUNK)).isInstanceOf(UnparseableExtractionException.class);
     assertThatThrownBy(() -> gateway.extractUnified(CHUNK, ORIGIN)).isInstanceOf(UnparseableExtractionException.class);
   }
 

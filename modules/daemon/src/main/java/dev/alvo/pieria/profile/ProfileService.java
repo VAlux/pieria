@@ -7,7 +7,6 @@ import dev.alvo.pieria.api.response.FactHistoryResponse;
 import dev.alvo.pieria.documents.DocumentFiles;
 import dev.alvo.pieria.documents.DocumentWorker;
 import dev.alvo.pieria.domain.ExportRow;
-import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemorySearchPage;
@@ -79,14 +78,7 @@ public class ProfileService {
    */
   public ProfileCount setParent(String name, String parentName) {
     Profile profile = findOrThrow(name);
-    String parentId = null;
-    if (parentName != null) {
-      Profile parent = findOrThrow(parentName);
-      if (store.profileSubtree(profile.id()).contains(parent.id())) {
-        throw ConflictException.profileCycle(name, parentName);
-      }
-      parentId = parent.id();
-    }
+    String parentId = parentName == null ? null : findOrThrow(parentName).id();
     store.setProfileParent(profile.id(), parentId);
     return summary(name);
   }

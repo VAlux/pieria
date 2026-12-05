@@ -7,8 +7,14 @@ import dev.alvo.pieria.tools.os.PowerShellQuoting;
 import dev.alvo.pieria.tools.os.ServiceNames;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -132,6 +138,9 @@ public final class DaemonProcessController {
     try {
       process.onExit().get(10, TimeUnit.SECONDS);
       return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return !process.isAlive();
     } catch (Exception e) {
       return !process.isAlive();
     }
@@ -378,22 +387,41 @@ public final class DaemonProcessController {
     try {
       Files.createDirectories(paths.runtimeDir());
       Files.createDirectories(paths.logsDir());
-      long pid = OsFamily.detect() == OsFamily.WINDOWS
-        ? spawnDetachedOnWindows(daemon, command, out, err)
-        : spawnPosix(command, out, err);
-      Files.writeString(paths.pidFile(), Long.toString(pid));
-      return new Spawned(pid);
-    } catch (IOException e) {
+      return withPidLock(paths.pidFile(), () -> {
+        if (Files.isRegularFile(paths.pidFile())) {
+          TrackedProcess tracked = readPidFile(paths.pidFile());
+          ProcessHandle running = ProcessHandle.of(tracked.pid()).filter(ProcessHandle::isAlive).orElse(null);
+          if (running != null) {
+            if (tracked.matches(running)) {
+              return new AlreadyRunning();
+            }
+            if (tracked.startedAt() == null || running.info().startInstant().isEmpty()) {
+              return new Failed("Cannot verify the daemon process recorded in " + paths.pidFile());
+            }
+          }
+        }
+        TrackedProcess tracked = OsFamily.detect() == OsFamily.WINDOWS
+          ? spawnDetachedOnWindows(daemon, command, out, err)
+          : spawnPosix(command, out, err);
+        writePidFile(paths.pidFile(), tracked);
+        return new Spawned(tracked.pid());
+      });
+    } catch (IOException | IllegalArgumentException | DateTimeParseException e) {
       return new Failed("could not spawn daemon: " + e.getMessage());
     }
   }
 
-  private static long spawnPosix(List<String> command, Path out, Path err) throws IOException {
-    return new ProcessBuilder(command)
+  private static TrackedProcess spawnPosix(List<String> command, Path out, Path err) throws IOException {
+    Process process = new ProcessBuilder(command)
       .redirectOutput(out.toFile())
       .redirectError(err.toFile())
-      .start()
-      .pid();
+      .start();
+    Instant startedAt = process.info().startInstant().orElse(null);
+    if (startedAt == null) {
+      process.destroy();
+      throw new IOException("could not read the new daemon process's start time");
+    }
+    return new TrackedProcess(process.pid(), startedAt);
   }
 
   /**
@@ -403,35 +431,76 @@ public final class DaemonProcessController {
    * creation flag. PowerShell's {@code Start-Process} does detach, and {@code -PassThru} hands back
    * the new process so its pid can go in the PID file and {@code stopSpawned} keeps working.
    */
-  private static long spawnDetachedOnWindows(Path daemon, List<String> command, Path out, Path err)
+  private static TrackedProcess spawnDetachedOnWindows(Path daemon, List<String> command, Path out, Path err)
     throws IOException {
-    String script = "(Start-Process -FilePath " + PowerShellQuoting.singleQuote(daemon.toString())
+    String script = "$daemon = Start-Process -FilePath " + PowerShellQuoting.singleQuote(daemon.toString())
       // command[0] is the executable itself, already passed as -FilePath.
       + " -ArgumentList " + PowerShellQuoting.array(command.subList(1, command.size()))
       + " -WindowStyle Hidden"
       + " -RedirectStandardOutput " + PowerShellQuoting.singleQuote(out.toString())
       + " -RedirectStandardError " + PowerShellQuoting.singleQuote(err.toString())
-      + " -PassThru).Id";
+      + " -PassThru; "
+      + "'{0} {1}' -f $daemon.Id, ([DateTimeOffset]$daemon.StartTime).ToUnixTimeMilliseconds()";
 
     OsCommandExecutionResult result =
       run(List.of("powershell", "-NoProfile", "-NonInteractive", "-Command", script));
     if (result.exitCode() != 0) {
       throw new IOException("Start-Process failed: " + result.errorSummary(List.of("powershell", script)));
     }
-    return parsePid(result.output());
+    String identity = (result.output() == null ? "" : result.output()).lines()
+      .map(String::strip)
+      .filter(line -> line.matches("\\d+ \\d+"))
+      .reduce((first, second) -> second)
+      .orElseThrow(() -> new IOException("Start-Process returned no process identity"));
+    String[] parts = identity.split(" ");
+    return new TrackedProcess(Long.parseLong(parts[0]), Instant.ofEpochMilli(Long.parseLong(parts[1])));
   }
 
-  /**
-   * Read the pid {@code -PassThru} printed. PowerShell may prefix warnings or a banner, so take the
-   * last all-digit line rather than assuming the output is bare.
-   */
-  private static long parsePid(String output) throws IOException {
-    String pid = (output == null ? "" : output).lines()
-      .map(String::strip)
-      .filter(line -> line.matches("\\d+"))
-      .reduce((first, second) -> second)
-      .orElseThrow(() -> new IOException("Start-Process returned no pid"));
-    return Long.parseLong(pid);
+  private record TrackedProcess(long pid, Instant startedAt) {
+    boolean matches(ProcessHandle process) {
+      return startedAt != null && process.info().startInstant()
+        .map(time -> time.toEpochMilli() == startedAt.toEpochMilli()).orElse(false);
+    }
+  }
+
+  private static TrackedProcess readPidFile(Path pidFile) throws IOException {
+    String[] fields = Files.readString(pidFile).strip().split("\\s+");
+    long pid = Long.parseLong(fields[0]);
+    if (pid <= 0 || fields.length > 2) {
+      throw new IOException("invalid daemon PID file");
+    }
+    return new TrackedProcess(pid, fields.length == 2 ? Instant.parse(fields[1]) : null);
+  }
+
+  private static void writePidFile(Path pidFile, TrackedProcess tracked) throws IOException {
+    Path staged = Files.createTempFile(pidFile.getParent(), "pieria-daemon-", ".pid");
+    try {
+      Files.writeString(staged, tracked.pid() + "\n" + tracked.startedAt() + "\n");
+      Files.move(staged, pidFile, StandardCopyOption.REPLACE_EXISTING);
+    } catch (IOException e) {
+      ProcessHandle.of(tracked.pid()).filter(tracked::matches).ifPresent(ProcessHandle::destroy);
+      throw e;
+    } finally {
+      deleteQuietly(staged);
+    }
+  }
+
+  @FunctionalInterface
+  private interface PidAction<T> {
+    T run() throws IOException;
+  }
+
+  private static <T> T withPidLock(Path pidFile, PidAction<T> action) throws IOException {
+    Path lockFile = pidFile.resolveSibling(pidFile.getFileName() + ".lock");
+    try (var channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+         var lock = channel.tryLock()) {
+      if (lock == null) {
+        throw new IOException("another daemon command is using " + pidFile);
+      }
+      return action.run();
+    } catch (OverlappingFileLockException e) {
+      throw new IOException("another daemon command is using " + pidFile, e);
+    }
   }
 
   private StopOutcome stopSpawned(StopOptions opts) {
@@ -441,30 +510,48 @@ public final class DaemonProcessController {
       return new NotRunning();
     }
 
-    long pid;
     try {
-      pid = Long.parseLong(Files.readString(pidFile).trim());
-    } catch (IOException | NumberFormatException e) {
+      if (opts.dryRun()) {
+        return stopTracked(pidFile, true);
+      }
+      return withPidLock(pidFile, () -> stopTracked(pidFile, false));
+    } catch (IOException | IllegalArgumentException | DateTimeParseException e) {
       return new Failed("could not read PID file " + pidFile + ": " + e.getMessage());
     }
+  }
 
-    ProcessHandle process = ProcessHandle.of(pid).orElse(null);
-    if (process == null || !process.isAlive()) {
-      deleteQuietly(pidFile);
+  private StopOutcome stopTracked(Path pidFile, boolean dryRun) throws IOException {
+    if (!Files.isRegularFile(pidFile)) {
       return new NotRunning();
     }
+    TrackedProcess tracked = readPidFile(pidFile);
+    ProcessHandle process = ProcessHandle.of(tracked.pid()).filter(ProcessHandle::isAlive).orElse(null);
+    if (process == null || (tracked.startedAt() != null && process.info().startInstant().isPresent()
+      && !tracked.matches(process))) {
+      if (!dryRun) Files.deleteIfExists(pidFile);
+      return new NotRunning();
+    }
+    if (!tracked.matches(process)) {
+      return new Failed("Cannot verify the daemon process recorded in " + pidFile);
+    }
 
-    if (opts.dryRun()) {
-      log.info("kill -TERM {}", pid);
-      return new StoppedPid(pid);
+    if (dryRun) {
+      log.info("kill -TERM {}", tracked.pid());
+      return new StoppedPid(tracked.pid());
     }
 
     process.destroy();
     if (!waitForExit(process)) {
+      if (Thread.currentThread().isInterrupted()) {
+        return new Failed("interrupted while waiting for daemon " + tracked.pid() + " to exit");
+      }
       process.destroyForcibly();
+      if (!waitForExit(process)) {
+        return new Failed("daemon " + tracked.pid() + " did not exit");
+      }
     }
-    deleteQuietly(pidFile);
-    return new StoppedPid(pid);
+    Files.deleteIfExists(pidFile);
+    return new StoppedPid(tracked.pid());
   }
 
   private enum Service {LAUNCHD, SYSTEMD, SCHEDULED_TASK}

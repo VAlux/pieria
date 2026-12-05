@@ -138,14 +138,14 @@ class OpenAiModelGatewayBatchTests {
   }
 
   @Test
-  void verifyAllDegradesToDropsOnMalformedJson() {
+  void verifyAllReportsIncompleteOnMalformedJson() {
     CountingChatModel model = new CountingChatModel("{\"verdicts\":[{\"index\":1,\"verdict\":\"pa\nss\"}]}");
     OpenAiModelGateway gateway = gateway(model);
 
     List<VerificationResult> results = gateway.verifyAll(List.of(candidate(1), candidate(2)), "transcript");
 
     assertThat(results).hasSize(2);
-    assertThat(results).allSatisfy(r -> assertThat(r.verdict()).isEqualTo(VerificationVerdict.DROP));
+    assertThat(results).allSatisfy(r -> assertThat(r.verdict()).isEqualTo(VerificationVerdict.INCOMPLETE));
   }
 
   @Test
@@ -197,11 +197,12 @@ class OpenAiModelGatewayBatchTests {
   }
 
   @Test
-  void extractUnifiedTreatsUnparseableOutputAsEmpty() {
+  void extractUnifiedReportsUnparseableOutput() {
     CountingChatModel model = new CountingChatModel("no structured output at all");
     OpenAiModelGateway gateway = gateway(model);
 
-    assertThat(gateway.extractUnified(chunk("user: hi"))).isEmpty();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> gateway.extractUnified(chunk("user: hi")))
+      .isInstanceOf(UnparseableExtractionException.class);
   }
 
   @Test

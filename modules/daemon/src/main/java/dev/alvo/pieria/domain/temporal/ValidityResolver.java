@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
@@ -38,12 +39,19 @@ public final class ValidityResolver {
       .thenComparing(a -> untimedStarts.contains(a.from()) ? Instant.MIN : a.statedAt())
       .thenComparingLong(a -> untimedStarts.contains(a.from()) ? a.transaction() : 0)
       .thenComparing(Assertion::sourceOrder).thenComparing(Assertion::revisionId);
+    List<Assertion> starts = assertions.stream().sorted(Comparator.comparing(Assertion::from)).toList();
+    var active = new PriorityQueue<>(priority.reversed());
+    int next = 0;
     for (int i = 0; i < points.size(); i++) {
       Instant from = points.get(i);
       Instant to = i + 1 < points.size() ? points.get(i + 1) : null;
-      Assertion winner = assertions.stream()
-        .filter(a -> !from.isBefore(a.from()) && (a.to() == null || from.isBefore(a.to())))
-        .max(priority).orElse(null);
+      while (next < starts.size() && !from.isBefore(starts.get(next).from())) {
+        active.add(starts.get(next++));
+      }
+      while (!active.isEmpty() && active.element().to() != null && !from.isBefore(active.element().to())) {
+        active.remove();
+      }
+      Assertion winner = active.peek();
       if (winner == null) continue;
       if (!result.isEmpty()) {
         Segment last = result.getLast();

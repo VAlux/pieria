@@ -429,8 +429,9 @@ class DocumentIngestorTests {
     List<String> before = liveIds(id("d-garbled"));
     model.unparseable = true;
 
-    run(id("d-garbled"));
+    JsonNode result = run(id("d-garbled"));
 
+    assertThat(result.get("status").asString()).isEqualTo("failed");
     assertThat(liveIds(id("d-garbled"))).containsExactlyInAnyOrderElementsOf(before);
   }
 

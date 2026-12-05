@@ -80,14 +80,19 @@ class ReleaseSourceTests {
   void resolvesAndExtractsWhenChecksumMatches() throws Exception {
     String checksums = sha256(TARBALL) + "  pieria-test-arch.tar.gz\n";
     StagedDist dist = new ReleaseSource(platform, "latest", env(Map.of()), fetcher(checksums)).resolve();
-    assertThat(platform.extracted).hasSize(1);
+    try (dist) {
+      assertThat(platform.extracted).hasSize(1);
+      assertThat(platform.extracted.getFirst()).exists();
+    }
+    assertThat(dist.root().getParent()).doesNotExist();
   }
 
   @Test
   void resolvesWhenNoChecksumsPublished() {
-    StagedDist dist = new ReleaseSource(platform, "latest", env(Map.of()), fetcher(null)).resolve();
-    assertThat(dist).isNotNull();
-    assertThat(platform.extracted).hasSize(1);
+    try (StagedDist dist = new ReleaseSource(platform, "latest", env(Map.of()), fetcher(null)).resolve()) {
+      assertThat(dist.root()).exists();
+      assertThat(platform.extracted).hasSize(1);
+    }
   }
 
   @Test

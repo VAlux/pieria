@@ -14,6 +14,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TraceSpoolTests {
 
@@ -32,7 +33,7 @@ class TraceSpoolTests {
     spool.append("s1", event("first"));
     spool.append("s1", event("second"));
 
-    List<TraceEventDto> drained = spool.drain("s1");
+    List<TraceEventDto> drained = spool.deliver("s1", _ -> {});
 
     assertThat(drained).hasSize(2);
     assertThat(drained.get(0).args()).isEqualTo("first");
@@ -40,19 +41,35 @@ class TraceSpoolTests {
   }
 
   @Test
+  void preservesAnUnacknowledgedBatchAndLetsNewEventsAppend() {
+    TraceSpool spool = new TraceSpool(root);
+    spool.append("s1", event("first"));
+    assertThatThrownBy(() -> spool.deliver("s1", events -> {
+      assertThat(events).containsExactly(event("first"));
+      spool.append("s1", event("second"));
+      throw new IllegalStateException("daemon unavailable");
+    })).isInstanceOf(IllegalStateException.class);
+
+    assertThat(spool.hasPendingBatch("s1")).isTrue();
+    assertThat(spool.deliver("s1", _ -> {})).containsExactly(event("first"));
+    assertThat(spool.deliver("s1", _ -> {})).containsExactly(event("second"));
+    assertThat(spool.deliver("s1", _ -> {})).isEmpty();
+  }
+
+  @Test
   void drainingEmptiesTheSpool() {
     TraceSpool spool = new TraceSpool(root);
     spool.append("s1", event("only"));
 
-    spool.drain("s1");
+    spool.deliver("s1", _ -> {});
 
-    assertThat(spool.drain("s1")).isEmpty();
+    assertThat(spool.deliver("s1", _ -> {})).isEmpty();
     assertThat(spool.sizeBytes("s1")).isZero();
   }
 
   @Test
   void drainingAnUnknownSessionIsHarmless() {
-    assertThat(new TraceSpool(root).drain("never-existed")).isEmpty();
+    assertThat(new TraceSpool(root).deliver("never-existed", _ -> {})).isEmpty();
     assertThat(new TraceSpool(root).sizeBytes("never-existed")).isZero();
     assertThat(new TraceSpool(root).eventCount("never-existed")).isZero();
   }
@@ -63,8 +80,8 @@ class TraceSpoolTests {
     spool.append("s1", event("one"));
     spool.append("s2", event("two"));
 
-    assertThat(spool.drain("s1")).hasSize(1);
-    assertThat(spool.drain("s2")).hasSize(1);
+    assertThat(spool.deliver("s1", _ -> {})).hasSize(1);
+    assertThat(spool.deliver("s2", _ -> {})).hasSize(1);
   }
 
   // A session id arrives from a harness and reaches a file name; it must not be able to escape
@@ -78,7 +95,7 @@ class TraceSpoolTests {
       assertThat(files.filter(Files::isRegularFile))
         .allSatisfy(path -> assertThat(path.normalize()).startsWith(root.normalize()));
     }
-    assertThat(spool.drain("../../etc/passwd")).hasSize(1);
+    assertThat(spool.deliver("../../etc/passwd", _ -> {})).hasSize(1);
   }
 
   @Test
@@ -101,7 +118,7 @@ class TraceSpoolTests {
       "\nthis is not json\n", java.nio.file.StandardOpenOption.APPEND);
     spool.append("s1", event("also-good"));
 
-    assertThat(spool.drain("s1")).hasSize(2);
+    assertThat(spool.deliver("s1", _ -> {})).hasSize(2);
   }
 
   @Test
@@ -127,7 +144,7 @@ class TraceSpoolTests {
     start.countDown();
     assertThat(done.await(10, TimeUnit.SECONDS)).isTrue();
 
-    assertThat(spool.drain("s1")).hasSize(writers);
+    assertThat(spool.deliver("s1", _ -> {})).hasSize(writers);
   }
 
   // A runaway session must degrade, not fill the disk.
@@ -138,7 +155,7 @@ class TraceSpoolTests {
       spool.append("s1", event("event-" + i + "-" + "x".repeat(50)));
     }
 
-    List<TraceEventDto> drained = spool.drain("s1");
+    List<TraceEventDto> drained = spool.deliver("s1", _ -> {});
 
     assertThat(drained).isNotEmpty();
     assertThat(drained.size()).isLessThan(200);
@@ -157,8 +174,8 @@ class TraceSpoolTests {
     int swept = spool.sweepStale(7);
 
     assertThat(swept).isEqualTo(1);
-    assertThat(spool.drain("fresh")).hasSize(1);
-    assertThat(spool.drain("old")).isEmpty();
+    assertThat(spool.deliver("fresh", _ -> {})).hasSize(1);
+    assertThat(spool.deliver("old", _ -> {})).isEmpty();
   }
 
   // The race the reference implementation had: trim reads-then-rewrites outside the append lock,
@@ -188,7 +205,7 @@ class TraceSpoolTests {
     start.countDown();
     assertThat(done.await(10, TimeUnit.SECONDS)).isTrue();
 
-    List<TraceEventDto> drained = spool.drain("s1");
+    List<TraceEventDto> drained = spool.deliver("s1", _ -> {});
 
     // Trimming keeps only the newest half repeatedly, so the surviving count is bounded but the
     // key assertion is coherence: every drained event is a genuine, whole writer-N event — no

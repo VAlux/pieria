@@ -50,7 +50,7 @@ public final class ClaudeCodeInstaller implements HarnessInstaller {
   private final CommandAssetWriter commands = new CommandAssetWriter();
 
   private static String hookCommand(WiringContext ctx, String subcommand) {
-    return HookCommandLine.of(ctx.cliCommand(), "hook", "claude-code", subcommand);
+    return HookCommandLine.forHook(ctx, "claude-code", subcommand);
   }
 
   /**
@@ -128,7 +128,8 @@ public final class ClaudeCodeInstaller implements HarnessInstaller {
 
     // 3. User-triggered slash commands.
     Path cmdDir = commandsDir(ctx);
-    Map<String, String> subs = Map.of("<PIERIA_BIN>", StringKit.quoteIfSpaced(ctx.cliCommand()));
+    Map<String, String> subs = Map.of("<PIERIA_BIN>", StringKit.quoteIfSpaced(ctx.cliCommand()),
+      "<PIERIA_DESTINATION>", HookCommandLine.destinationOptions(ctx));
     for (Map.Entry<String, String> command : COMMANDS.entrySet()) {
       commands.write(command.getValue(), cmdDir.resolve(command.getKey()), subs, ctx.dryRun(), ctx.log());
     }

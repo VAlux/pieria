@@ -235,7 +235,8 @@ class HarvestRunServiceTests {
 
     HarvestRunSummary summary = scripted(withRecords(checkpoint(1), document("a", "EVENT about zanzibar"), checkpoint(2)));
 
-    assertThat(summary.status()).isEqualTo(RunStatus.SUCCEEDED);
+    assertThat(summary.status()).isEqualTo(RunStatus.FAILED);
+    assertThat(summary.errorClass()).isEqualTo(ErrorClass.TRANSIENT);
     assertThat(source().cursorJson()).as("the checkpoint before the item stands, the one after it does not").isEqualTo("{\"next\":1}");
   }
 
@@ -343,6 +344,19 @@ class HarvestRunServiceTests {
 
     assertThat(summary.status()).isEqualTo(RunStatus.FAILED);
     assertThat(live()).isEqualTo(2);
+  }
+
+  @Test
+  void recordsAfterSweepCannotWriteOrDeleteItems() throws Exception {
+    seedItems("a", "b");
+    reconfigure("s", withRecords(sweep(), document("c", "unexpected new item")));
+
+    HarvestRunSummary summary = run("s");
+
+    assertThat(summary.errorClass()).isEqualTo(ErrorClass.FATAL);
+    assertThat(summary.errorMessage()).contains("only progress may follow a sweep");
+    assertThat(live()).isEqualTo(2);
+    assertThat(store.findItem("s", "c")).isEmpty();
   }
 
   @Test
@@ -546,6 +560,16 @@ class HarvestRunServiceTests {
     assertThat(source().cursorJson()).isNull();
     assertThat(search("brand")).isEmpty();
     assertThat(lastRun().dryRun()).isTrue();
+  }
+
+  @Test
+  void dryRunAuthFailureLeavesSourceActive() throws Exception {
+    createSource("s", withRecords(error("auth", "access denied")), SourceMode.FULL);
+
+    HarvestRunSummary summary = run("s", true, Duration.ofSeconds(60));
+
+    assertThat(summary.errorClass()).isEqualTo(ErrorClass.AUTH);
+    assertThat(source().status()).isEqualTo(SourceStatus.ACTIVE);
   }
 
   @Test

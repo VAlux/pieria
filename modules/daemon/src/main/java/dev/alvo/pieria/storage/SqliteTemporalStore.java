@@ -1,8 +1,10 @@
 package dev.alvo.pieria.storage;
 
+import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryTimes;
 import dev.alvo.pieria.domain.temporal.ConflictDecision;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
@@ -55,28 +57,45 @@ final class SqliteTemporalStore {
       return false;
     Instant from = explicitFrom != null ? explicitFrom : stated != null ? stated : memory.createdAt();
     new ValidityResolver.Assertion(identity, from, explicitTo, stated, identity, 0);
-    boolean state = source.type().wire().equals("fact") || source.type().wire().equals("instruction")
-      || (source.topicKey() != null && source.topicKey().startsWith("trace:outcome:"));
-    String group = state && source.topicKey() != null ? source.type().wire() + ":" + source.topicKey() : "assertion:" + identity;
-    if (state && source.topicKey() != null) {
+    boolean keyedState = source.topicKey() != null
+      && (source.type().wire().equals("fact") || source.type().wire().equals("instruction")
+        || source.topicKey().startsWith("trace:outcome:"));
+    String originId = MemoryOrigins.parse(source.payload()).map(MemoryOrigin::sourceId).orElse(null);
+    String group = "assertion:" + identity;
+    if (keyedState) {
+      group = originId == null ? source.type().wire() + ":" + source.topicKey()
+        : "origin:" + Hash.hash128(originId, ":", source.type().wire(), ":", source.topicKey());
       group = jdbc.sql("SELECT a.fact_group FROM memory_assertions a JOIN assertion_revisions r ON r.assertion_id = a.id "
         + "JOIN memories m ON m.id = r.memory_id WHERE a.profile_id = ? AND m.type = ? AND m.topic_key = ? "
+        + "AND m.origin_source_id IS ? "
         + "ORDER BY r.from_sequence DESC, a.id LIMIT 1")
-        .params(profile, source.type().wire(), source.topicKey()).query(String.class).optional().orElse(group);
+        .params(profile, source.type().wire(), source.topicKey(), originId).query(String.class).optional().orElse(group);
     }
     if (predecessor != null) {
-      group = jdbc.sql("SELECT a.fact_group FROM memory_assertions a JOIN assertion_revisions r ON r.assertion_id = a.id WHERE r.memory_id = ? LIMIT 1")
-        .param(predecessor).query(String.class).optional().orElse(group);
+      group = jdbc.sql("SELECT a.fact_group FROM memory_assertions a JOIN assertion_revisions r ON r.assertion_id = a.id "
+        + "JOIN memories m ON m.id = r.memory_id WHERE a.profile_id = ? AND m.id = ? AND m.origin_source_id IS ? LIMIT 1")
+        .params(profile, predecessor, originId).query(String.class).optional().orElse(group);
+    }
+    // Older stores could put different origins in the same group. Keep new assertions out of it.
+    if ((keyedState || predecessor != null) && hasOtherOrigin(profile, group, originId)) {
+      group = keyedState
+        ? "scoped:" + Hash.hash128(originId == null ? "" : originId, ":", source.type().wire(), ":", source.topicKey())
+        : "assertion:" + identity;
     }
     RevisionResponse target = null;
     if (source.conflict() != null) {
       String targetMemory = jdbc.sql("SELECT r.memory_id FROM assertion_revisions r JOIN memory_assertions a ON a.id = r.assertion_id "
-          + "JOIN memories m ON m.id = r.memory_id WHERE r.id = ? AND r.to_sequence IS NULL AND r.invalidated = 0 AND a.profile_id = ? AND m.forgotten = 0")
-        .params(source.conflict().revisionId(), profile).query(String.class).optional().orElse(null);
+          + "JOIN memories m ON m.id = r.memory_id WHERE r.id = ? AND r.to_sequence IS NULL AND r.invalidated = 0 "
+          + "AND a.profile_id = ? AND m.forgotten = 0 AND m.origin_source_id IS ?")
+        .params(source.conflict().revisionId(), profile, originId).query(String.class).optional().orElse(null);
       if (targetMemory != null) {
-        target = history(profile, targetMemory).stream().filter(r -> r.revisionId().equals(source.conflict().revisionId())).findFirst().orElse(null);
-        group = jdbc.sql("SELECT fact_group FROM memory_assertions WHERE id = ?").param(target.assertionId()).query(String.class).single();
-        if ("correction".equals(source.conflict().relationship()) && explicitFrom == null) from = target.validFrom();
+        RevisionResponse match = history(profile, targetMemory).stream()
+          .filter(r -> r.revisionId().equals(source.conflict().revisionId())).findFirst().orElseThrow();
+        if (!hasOtherOrigin(profile, match.factGroup(), originId)) {
+          target = match;
+          group = target.factGroup();
+          if ("correction".equals(source.conflict().relationship()) && explicitFrom == null) from = target.validFrom();
+        }
       }
     }
     Transaction tx = transaction();
@@ -96,6 +115,15 @@ final class SqliteTemporalStore {
     return true;
   }
 
+  private boolean hasOtherOrigin(String profile, String group, String originId) {
+    return jdbc.sql("""
+      SELECT EXISTS (SELECT 1 FROM memory_assertions a
+        JOIN assertion_revisions r ON r.assertion_id = a.id AND r.to_sequence IS NULL
+        JOIN memories m ON m.id = r.memory_id
+        WHERE a.profile_id = ? AND a.fact_group = ? AND m.origin_source_id IS NOT ?)
+      """).params(profile, group, originId).query(Boolean.class).single();
+  }
+
   /**
    * Applies an accepted conflict between two memories that are both already stored. Every fact group
    * holding {@code memory}'s current assertions merges into the target revision's group, and a
@@ -105,14 +133,22 @@ final class SqliteTemporalStore {
    */
   boolean relate(String profile, String memory, ConflictDecision decision) {
     String targetMemory = jdbc.sql("SELECT r.memory_id FROM assertion_revisions r JOIN memory_assertions a ON a.id = r.assertion_id "
-        + "JOIN memories m ON m.id = r.memory_id WHERE r.id = ? AND r.to_sequence IS NULL AND r.invalidated = 0 AND a.profile_id = ? AND m.forgotten = 0")
-      .params(decision.revisionId(), profile).query(String.class).optional().orElse(null);
+        + "JOIN memories m ON m.id = r.memory_id JOIN memories incoming ON incoming.id = ? AND incoming.profile_id = a.profile_id "
+        + "WHERE r.id = ? AND r.to_sequence IS NULL AND r.invalidated = 0 AND a.profile_id = ? AND m.forgotten = 0 "
+        + "AND m.origin_source_id IS incoming.origin_source_id")
+      .params(memory, decision.revisionId(), profile).query(String.class).optional().orElse(null);
     if (targetMemory == null || targetMemory.equals(memory)) return false;
     RevisionResponse target = history(profile, targetMemory).stream()
       .filter(r -> r.revisionId().equals(decision.revisionId())).findFirst().orElseThrow();
     List<RevisionResponse> own = history(profile, memory).stream()
       .filter(r -> r.memoryId().equals(memory) && r.recordedTo() == null && !r.invalidated()).toList();
     if (own.isEmpty() || own.stream().anyMatch(r -> r.factGroup().equals(target.factGroup()))) return false;
+    String originId = jdbc.sql("SELECT origin_source_id FROM memories WHERE id = ?")
+      .param(memory).query(String.class).optional().orElse(null);
+    Set<String> groups = new LinkedHashSet<>();
+    for (RevisionResponse revision : own) groups.add(revision.factGroup());
+    if (hasOtherOrigin(profile, target.factGroup(), originId)
+      || groups.stream().anyMatch(group -> hasOtherOrigin(profile, group, originId))) return false;
     boolean correction = "correction".equals(decision.relationship());
     if (correction && own.stream().anyMatch(r -> r.validTo() != null && !target.validFrom().isBefore(r.validTo())))
       return false;
@@ -136,9 +172,11 @@ final class SqliteTemporalStore {
     // The whole group moves, not just this memory's assertions: the decision makes both groups one
     // subject and property, and leaving the rest behind would re-resolve them without this memory,
     // restoring what it superseded or what superseded it.
-    Set<String> groups = new LinkedHashSet<>();
-    for (RevisionResponse o : own) groups.add(o.factGroup());
     for (String group : groups) {
+      jdbc.sql("""
+        INSERT INTO assertion_group_moves(assertion_id, sequence, previous_group)
+        SELECT id, ?, fact_group FROM memory_assertions WHERE profile_id = ? AND fact_group = ?
+        """).params(tx.sequence(), profile, group).update();
       jdbc.sql("UPDATE memory_assertions SET fact_group = ? WHERE profile_id = ? AND fact_group = ?")
         .params(target.factGroup(), profile, group).update();
     }
@@ -166,9 +204,21 @@ final class SqliteTemporalStore {
         Instant.parse(rs.getString("valid_from")), instant(rs.getString("valid_to")), instant(rs.getString("stated_at")),
         rs.getString("source_occurrence"), rs.getLong("from_sequence"))).list();
     // Forgotten assertions still participate in resolution: forgetting hides evidence, never restores competitors.
-    jdbc.sql("UPDATE validity_segments SET recorded_to = ?, to_sequence = ? WHERE profile_id = ? AND fact_group = ? AND to_sequence IS NULL")
-      .params(timestamp(tx.at()), tx.sequence(), profile, group).update();
-    for (ValidityResolver.Segment segment : ValidityResolver.resolve(assertions)) {
+    Set<ValidityResolver.Segment> pending = new LinkedHashSet<>(ValidityResolver.resolve(assertions));
+    record OpenSegment(long rowId, ValidityResolver.Segment segment) {}
+    List<OpenSegment> existing = jdbc.sql("""
+      SELECT rowid, revision_id, valid_from, valid_to FROM validity_segments
+      WHERE profile_id = ? AND fact_group = ? AND to_sequence IS NULL
+      """).params(profile, group).query((rs, _) -> new OpenSegment(rs.getLong("rowid"),
+        new ValidityResolver.Segment(rs.getString("revision_id"), instant(rs.getString("valid_from")),
+          instant(rs.getString("valid_to"))))).list();
+    for (OpenSegment row : existing) {
+      if (!pending.remove(row.segment())) {
+        jdbc.sql("UPDATE validity_segments SET recorded_to = ?, to_sequence = ? WHERE rowid = ?")
+          .params(timestamp(tx.at()), tx.sequence(), row.rowId()).update();
+      }
+    }
+    for (ValidityResolver.Segment segment : pending) {
       jdbc.sql("""
         INSERT INTO validity_segments(revision_id, profile_id, fact_group, valid_from, valid_to, recorded_from, from_sequence)
         VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -210,7 +260,7 @@ final class SqliteTemporalStore {
 
   List<TemporalValidity> selected(String memory, TemporalSnapshot snapshot) {
     return jdbc.sql("""
-      SELECT a.id AS assertion_id, r.id AS revision_id, s.*, r.stated_at, a.source_occurrence, a.fact_group, r.source_payload FROM validity_segments s
+      SELECT a.id AS assertion_id, r.id AS revision_id, s.*, r.stated_at, a.source_occurrence, r.source_payload FROM validity_segments s
       JOIN assertion_revisions r ON r.id = s.revision_id JOIN memory_assertions a ON a.id = r.assertion_id
       JOIN memories m ON m.id = r.memory_id WHERE m.id = ? AND m.forgotten = 0
       AND s.valid_from <= ? AND (s.valid_to IS NULL OR ? < s.valid_to)
@@ -226,7 +276,7 @@ final class SqliteTemporalStore {
   List<TemporalValidity> segments(String profile, String memory) {
     return jdbc.sql("""
       SELECT a.id AS assertion_id, r.id AS revision_id, s.*, r.stated_at,
-        a.source_occurrence, a.fact_group, r.source_payload
+        a.source_occurrence, r.source_payload
       FROM assertion_revisions r JOIN validity_segments s ON s.revision_id = r.id
       JOIN memory_assertions a ON a.id = r.assertion_id JOIN memories m ON m.id = r.memory_id
       WHERE a.profile_id = ? AND m.id = ? AND m.forgotten = 0 ORDER BY s.from_sequence, s.valid_from
@@ -236,57 +286,72 @@ final class SqliteTemporalStore {
         instant(rs.getString("stated_at")), rs.getString("source_occurrence"), rs.getString("fact_group"), rs.getString("source_payload"))).list();
   }
 
+  // Historical segments also recover a winning assertion's group for merges made before move history existed.
+  private static final String GROUPS_AT_CUTOFF = """
+    WITH membership AS (
+      SELECT a.id, a.source_occurrence, COALESCE(
+        (SELECT s.fact_group FROM validity_segments s JOIN assertion_revisions r ON r.id = s.revision_id
+         WHERE r.assertion_id = a.id AND s.from_sequence <= ? AND (s.to_sequence IS NULL OR s.to_sequence > ?)
+         ORDER BY s.from_sequence DESC LIMIT 1),
+        (SELECT move.previous_group FROM assertion_group_moves move
+         WHERE move.assertion_id = a.id AND move.sequence > ? ORDER BY move.sequence LIMIT 1),
+        a.fact_group) AS fact_group
+      FROM memory_assertions a WHERE a.profile_id = ?
+    )
+    """;
+
   Optional<MemoryStore.FactHistory> factHistory(String profile, String memory,
                                                 TemporalSnapshot snapshot) {
-    String group = jdbc.sql("""
-      SELECT a.fact_group FROM memory_assertions a
+    long cutoff = jdbc.sql("SELECT COALESCE(MAX(sequence), 0) FROM temporal_transactions WHERE sequence <= ? AND recorded_at <= ?")
+      .params(snapshot.sequence(), timestamp(snapshot.knownAsOf())).query(Long.class).single();
+    String group = jdbc.sql(GROUPS_AT_CUTOFF + """
+      SELECT a.fact_group FROM membership a
       JOIN assertion_revisions r ON r.assertion_id = a.id
       JOIN memories m ON m.id = r.memory_id
-      WHERE a.profile_id = ? AND r.memory_id = ? AND m.forgotten = 0
+      WHERE r.memory_id = ? AND m.forgotten = 0
       ORDER BY r.from_sequence LIMIT 1
-      """).params(profile, memory).query(String.class).optional().orElse(null);
+      """).params(cutoff, cutoff, cutoff, profile, memory).query(String.class).optional().orElse(null);
     if (group == null) return Optional.empty();
 
-    List<RevisionResponse> revisions = jdbc.sql("""
+    List<RevisionResponse> revisions = jdbc.sql(GROUPS_AT_CUTOFF + """
       SELECT r.*, a.source_occurrence, a.fact_group, m.content
       FROM assertion_revisions r
-      JOIN memory_assertions a ON a.id = r.assertion_id
+      JOIN membership a ON a.id = r.assertion_id
       JOIN memories m ON m.id = r.memory_id
-      WHERE a.profile_id = ? AND a.fact_group = ? AND m.forgotten = 0
+      WHERE a.fact_group = ? AND m.forgotten = 0
       ORDER BY r.from_sequence, r.id
-      """).params(profile, group).query((rs, _) -> new RevisionResponse(rs.getString("assertion_id"), rs.getString("id"),
+      """).params(cutoff, cutoff, cutoff, profile, group).query((rs, _) -> new RevisionResponse(rs.getString("assertion_id"), rs.getString("id"),
         rs.getString("memory_id"), rs.getString("content"), instant(rs.getString("valid_from")), instant(rs.getString("valid_to")),
         instant(rs.getString("stated_at")), instant(rs.getString("recorded_from")), instant(rs.getString("recorded_to")),
         rs.getString("corrects"), rs.getString("source_occurrence"), rs.getInt("invalidated") != 0,
         rs.getString("fact_group"), rs.getString("source_payload"),
         rs.getString("conflict_evidence"))).list();
 
-    List<TemporalValidity> segments = groupSegments(profile, group, null);
-    List<TemporalValidity> selected = groupSegments(profile, group, snapshot);
+    List<TemporalValidity> segments = groupSegments(profile, group, cutoff, null);
+    List<TemporalValidity> selected = groupSegments(profile, group, cutoff, snapshot);
     return Optional.of(new MemoryStore.FactHistory(group, revisions, segments, selected));
   }
 
-  private List<TemporalValidity> groupSegments(String profile, String group,
+  private List<TemporalValidity> groupSegments(String profile, String group, long cutoff,
                                                TemporalSnapshot snapshot) {
     String filter = snapshot == null ? "" : """
-      AND s.valid_from <= ? AND (s.valid_to IS NULL OR ? < s.valid_to)
-      AND s.recorded_from <= ? AND s.from_sequence <= ?
-      AND (s.recorded_to IS NULL OR ? < s.recorded_to OR s.to_sequence > ?)
+      AND s.fact_group = ? AND s.valid_from <= ? AND (s.valid_to IS NULL OR ? < s.valid_to)
+      AND s.from_sequence <= ? AND (s.to_sequence IS NULL OR s.to_sequence > ?)
       """;
-    var query = jdbc.sql("""
+    var query = jdbc.sql(GROUPS_AT_CUTOFF + """
       SELECT a.id AS assertion_id, r.id AS revision_id, s.*, r.stated_at,
-        a.source_occurrence, a.fact_group, r.source_payload
+        a.source_occurrence, r.source_payload
       FROM validity_segments s
       JOIN assertion_revisions r ON r.id = s.revision_id
-      JOIN memory_assertions a ON a.id = r.assertion_id
+      JOIN membership a ON a.id = r.assertion_id
       JOIN memories m ON m.id = r.memory_id
-      WHERE a.profile_id = ? AND a.fact_group = ? AND m.forgotten = 0
+      WHERE s.profile_id = ? AND a.fact_group = ? AND m.forgotten = 0
       """ + filter + " ORDER BY s.from_sequence, s.valid_from, r.id");
     if (snapshot == null) {
-      query = query.params(profile, group);
+      query = query.params(cutoff, cutoff, cutoff, profile, profile, group);
     } else {
-      query = query.params(profile, group, timestamp(snapshot.asOf()), timestamp(snapshot.asOf()),
-        timestamp(snapshot.knownAsOf()), snapshot.sequence(), timestamp(snapshot.knownAsOf()), snapshot.sequence());
+      query = query.params(cutoff, cutoff, cutoff, profile, profile, group, group,
+        timestamp(snapshot.asOf()), timestamp(snapshot.asOf()), cutoff, cutoff);
     }
     return query.query((rs, _) -> new TemporalValidity(rs.getString("assertion_id"),
       rs.getString("revision_id"), instant(rs.getString("valid_from")), instant(rs.getString("valid_to")),

@@ -1,7 +1,6 @@
 package dev.alvo.pieria.cli.command.hook;
 
 import dev.alvo.pieria.cli.modules.hook.HarnessHookSpec;
-import dev.alvo.pieria.cli.modules.hook.HookContext;
 import dev.alvo.pieria.cli.modules.hook.HookOutcome;
 import dev.alvo.pieria.cli.modules.hook.MemoryPointer;
 
@@ -14,6 +13,6 @@ abstract class AbstractPointerHookCommand extends AbstractHookCommand {
 
   @Override
   protected HookOutcome execute() {
-    return MemoryPointer.render(HookContext.create(spec().id()));
+    return MemoryPointer.render(context(spec().id()));
   }
 }

@@ -54,6 +54,24 @@ class BinarySwapperTests {
   }
 
   @Test
+  void keepsBackupsUntilTheNewInstallIsConfirmed(@TempDir Path tmp) throws IOException {
+    StagedDist dist = nativeDist(tmp.resolve("staging"), "new");
+    writeFile(dist.binDir().resolve("version.txt"), "new");
+    writeFile(dist.consoleDir().resolve("index.html"), "new console");
+    Path installBin = tmp.resolve("install/bin");
+    writeFile(installBin.resolve("pieria-daemon"), "old daemon");
+    writeFile(installBin.resolve("version.txt"), "old");
+    writeFile(tmp.resolve("install/console/index.html"), "old console");
+
+    boolean confirmed = new BinarySwapper(new TestPlatform()).swap(dist, new InstallLayout(installBin), () -> false);
+
+    assertThat(confirmed).isFalse();
+    assertThat(installBin.resolve("pieria-daemon.bak")).hasContent("old daemon");
+    assertThat(installBin.resolve("version.txt")).hasContent("old");
+    assertThat(tmp.resolve("install/console.bak/index.html")).hasContent("old console");
+  }
+
+  @Test
   void swapsAnOptionalBinaryWhenPresent(@TempDir Path tmp) throws IOException {
     StagedDist dist = nativeDist(tmp.resolve("staging"), "new");
     writeFile(dist.consoleDir().resolve("index.html"), "new console");
@@ -151,6 +169,29 @@ class BinarySwapperTests {
    * running image but does allow renaming it. The observable difference is that the target's
    * original inode/name is vacated before the new file lands.
    */
+  @Test
+  void restoresTheCurrentWindowsBinaryIfItsReplacementMoveFails(@TempDir Path tmp) throws IOException {
+    StagedDist dist = nativeDist(tmp.resolve("staging"), "new");
+    Path installBin = tmp.resolve("install/bin");
+    Path target = writeFile(installBin.resolve("pieria-daemon"), "old daemon");
+    TestPlatform platform = new TestPlatform() {
+      @Override
+      public void harden(Path staged) {
+        if (staged.getFileName().toString().equals("pieria-daemon.new")) {
+          try {
+            Files.delete(staged);
+          } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+          }
+        }
+      }
+    }.lockingRunningBinaries();
+
+    assertThatThrownBy(() -> new BinarySwapper(platform).swap(dist, new InstallLayout(installBin)))
+      .isInstanceOf(UpdateException.class);
+    assertThat(target).hasContent("old daemon");
+  }
+
   @Test
   void movesTheOriginalAsideWhenTheOsLocksRunningBinaries(@TempDir Path tmp) throws IOException {
     StagedDist dist = nativeDist(tmp.resolve("staging"), "new");

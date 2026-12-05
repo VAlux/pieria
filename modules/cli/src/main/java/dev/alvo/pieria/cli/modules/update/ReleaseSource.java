@@ -2,6 +2,7 @@ package dev.alvo.pieria.cli.modules.update;
 
 import dev.alvo.pieria.cli.log.Logger;
 import dev.alvo.pieria.tools.Hash;
+import dev.alvo.pieria.tools.io.FileOps;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -88,23 +89,28 @@ public final class ReleaseSource implements BinarySource {
       throw new UpdateException("could not create temp dir: " + e.getMessage(), e);
     }
 
-    Path archive = work.resolve(asset);
-    int status = fetcher.fetch(base + "/" + asset, archive);
-    if (status < 200 || status >= 300) {
-      throw new UpdateException("could not download " + asset + " from " + base
-        + " (HTTP " + status + "). Check the version tag and your network.");
-    }
-
-    verifyChecksum(base, asset, archive, work);
-
-    Path extracted = work.resolve("extracted");
     try {
-      Files.createDirectories(extracted);
-    } catch (IOException e) {
-      throw new UpdateException("could not stage extraction dir: " + e.getMessage(), e);
+      Path archive = work.resolve(asset);
+      int status = fetcher.fetch(base + "/" + asset, archive);
+      if (status < 200 || status >= 300) {
+        throw new UpdateException("could not download " + asset + " from " + base
+          + " (HTTP " + status + "). Check the version tag and your network.");
+      }
+
+      verifyChecksum(base, asset, archive, work);
+
+      Path extracted = work.resolve("extracted");
+      try {
+        Files.createDirectories(extracted);
+      } catch (IOException e) {
+        throw new UpdateException("could not stage extraction dir: " + e.getMessage(), e);
+      }
+      platform.extractDistributionArchive(archive, extracted);
+      return new StagedDist(extracted, work);
+    } catch (RuntimeException e) {
+      FileOps.deleteRecursivelyQuietly(work);
+      throw e;
     }
-    platform.extractDistributionArchive(archive, extracted);
-    return new StagedDist(extracted);
   }
 
   /**

@@ -378,6 +378,22 @@ class IncrementalHarvestTests {
   }
 
   @Test
+  void consumesEveryTimestampTieAcrossTheListingBoundary() throws HarvesterException {
+    int earlier = IncrementalHarvest.MAX_PENDING - 1;
+    FakeFeed feed = new FakeFeed(NOW).paging(1_000, 0).descendingTies();
+    for (int i = 0; i < earlier; i++) {
+      feed.put("item-" + i, "1", T.minus(Duration.ofHours(earlier - i)));
+    }
+    feed.put("tie-z", "1", T);
+    feed.put("tie-a", "1", T);
+    feed.put("later", "1", T.plusSeconds(1));
+
+    Run run = run(feed, null);
+
+    assertThat(run.itemIds()).hasSize(earlier + 3).doesNotHaveDuplicates().endsWith("tie-a", "tie-z", "later");
+  }
+
+  @Test
   void feedOutOfOrderIsListedWhole() throws HarvesterException {
     int count = IncrementalHarvest.MAX_PENDING + 50;
     FakeFeed feed = new FakeFeed(NOW).paging(1_000, 0).newestFirst();

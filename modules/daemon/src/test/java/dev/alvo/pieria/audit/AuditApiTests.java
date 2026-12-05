@@ -50,6 +50,26 @@ class AuditApiTests {
   }
 
   @Test
+  void auditsTraceIngestWithoutRetainingThePayload() throws Exception {
+    String profile = "trace-audit-" + UUID.randomUUID();
+    mvc.perform(post("/v1/profiles/" + profile + "/ingest")
+        .contentType("application/json")
+        .content("""
+          {"sessionId":"trace-session","traces":[{"tool":"example","args":"private trace contents"}]}
+          """))
+      .andExpect(status().isOk());
+
+    String list = mvc.perform(get("/v1/profiles/" + profile + "/audit").param("operation", "ingest"))
+      .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    String id = json.readTree(list).get("events").get(0).get("id").asText();
+    mvc.perform(get("/v1/profiles/" + profile + "/audit/" + id))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.httpStatus", is(200)))
+      .andExpect(jsonPath("$.requestBody", is("")))
+      .andExpect(jsonPath("$.responseBody", is("")));
+  }
+
+  @Test
   void daemonWideFeedSpansProfilesAndIsNotItselfAudited() throws Exception {
     String first = "activity-a-" + UUID.randomUUID();
     String second = "activity-b-" + UUID.randomUUID();

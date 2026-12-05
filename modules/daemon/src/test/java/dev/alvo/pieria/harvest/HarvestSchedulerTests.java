@@ -20,6 +20,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -109,6 +111,28 @@ class HarvestSchedulerTests {
 
   private void awaitRescheduled(String id) throws InterruptedException {
     await(() -> find(id).nextRunAt().isAfter(PAST));
+  }
+
+  @Test
+  void cancellingBeforeWorkStartsReleasesTheSourceAndGlobalSlot() {
+    source("s", 0, null);
+    source("t", 0, null);
+    TaskRegistry queued = mock(TaskRegistry.class);
+    AtomicReference<Runnable> onCancel = new AtomicReference<>();
+    when(queued.submit(eq("harvest"), eq("p"), any(), any())).thenAnswer(invocation -> {
+      onCancel.set(invocation.getArgument(3));
+      return UUID.randomUUID();
+    });
+    HarvestScheduler scheduler = new HarvestScheduler(store, runs, queued,
+      new HarvestProperties(true, 30_000, 1, 1, Duration.ofHours(6), 0.2, 2, Duration.ofHours(24), "", ""),
+      graphAdoption);
+
+    assertThat(scheduler.launch("s", false)).isPresent();
+    assertThat(scheduler.launch("t", false)).isEmpty();
+    onCancel.get().run();
+
+    assertThat(scheduler.isRunning("s")).isFalse();
+    assertThat(scheduler.launch("t", false)).isPresent();
   }
 
   @Test

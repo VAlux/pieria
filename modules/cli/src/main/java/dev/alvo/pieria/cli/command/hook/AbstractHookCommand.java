@@ -1,8 +1,12 @@
 package dev.alvo.pieria.cli.command.hook;
 
 import dev.alvo.pieria.cli.log.Logger;
+import dev.alvo.pieria.cli.modules.hook.HookContext;
 import dev.alvo.pieria.cli.modules.hook.HookOutcome;
+import picocli.CommandLine.Option;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.concurrent.Callable;
 
 /**
@@ -16,6 +20,20 @@ import java.util.concurrent.Callable;
 abstract class AbstractHookCommand implements Callable<Integer> {
 
   protected final Logger log = new Logger();
+
+  @Option(names = "--profile-b64", hidden = true)
+  String profileOverride;
+
+  @Option(names = "--daemon-url-b64", hidden = true)
+  String daemonUrlOverride;
+
+  protected final HookContext context(String harnessId) {
+    return HookContext.create(harnessId, decode(profileOverride), decode(daemonUrlOverride));
+  }
+
+  private static String decode(String encoded) {
+    return encoded == null ? null : new String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8);
+  }
 
   /** Do the work. Implementations should return an outcome rather than throwing. */
   protected abstract HookOutcome execute();

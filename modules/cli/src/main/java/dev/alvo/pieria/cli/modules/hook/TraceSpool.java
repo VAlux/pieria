@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 /**
@@ -32,28 +33,8 @@ import java.util.stream.Stream;
  * <p>Lives under the app-data root, not {@code PIERIA_HOME}: that is the install root, and
  * {@link AppDirs} exists precisely to keep the two apart.
  *
- * <h2>Locking</h2>
- *
- * <p>Every touch of a session's file — {@code append} (and the trim it can trigger), {@code
- * drain}, and the delete {@code sweepStale} performs — takes the same JVM-local
- * {@link ReentrantLock} for that file (see {@link #lockFor}) first, so none of the three can
- * interleave with another on the same file within this process. {@code append} and {@code drain}
- * additionally hold a {@link FileLock} on the {@code FileChannel} for their whole critical
- * section: the write, size check, and trim all happen under that one acquisition, so a concurrent
- * writer can never land in the gap between "trim read the file" and "trim rewrote it". At most one
- * {@code FileChannel}/{@code FileLock} pair is ever open per call; nothing here re-acquires or
- * nests a second lock while the first is held.
- *
- * <p>The two tiers guard different things. {@link FileChannel} locks are held on behalf of the
- * whole JVM: if this JVM already holds a lock overlapping a region, a second overlapping
- * {@code lock()} call from another thread does not queue — it throws
- * {@link java.nio.channels.OverlappingFileLockException} immediately. A harness that runs tool
- * calls in parallel triggers exactly that from multiple threads in one process, so the
- * {@code ReentrantLock} serializes same-process contenders before any thread attempts the
- * OS-level lock, which is what then covers a concurrent {@code pieria hook} process (a separate
- * JVM). That coverage is {@code append}/{@code drain} only: {@code sweepStale}'s delete holds the
- * {@code ReentrantLock} but not a {@code FileLock}, so it is ordered against a same-process
- * append or drain, not against one running in a different process.
+ * <p>Delivery locks the pending batch and briefly locks the active spool to stage it, so appends
+ * can continue during the request. Each file lock has a JVM-local guard.
  */
 public final class TraceSpool {
 
@@ -104,7 +85,10 @@ public final class TraceSpool {
         file, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
            FileLock ignored = channel.lock()) {
         channel.position(channel.size());
-        channel.write(ByteBuffer.wrap(line));
+        ByteBuffer bytes = ByteBuffer.wrap(line);
+        while (bytes.hasRemaining()) {
+          channel.write(bytes);
+        }
         if (channel.size() > maxBytes) {
           dropOldestHalf(channel);
         }
@@ -116,30 +100,68 @@ public final class TraceSpool {
     }
   }
 
-  /** Read every parseable event and empty the spool. Unparseable lines are skipped, not fatal. */
-  public List<TraceEventDto> drain(String sessionId) {
+  /** Deliver the oldest batch and clear it after acknowledgement. Failed sends leave it for retry. */
+  public List<TraceEventDto> deliver(String sessionId, Consumer<List<TraceEventDto>> send) {
     Path file = spoolFile(sessionId);
-    if (!Files.isRegularFile(file)) {
+    Path pending = pendingFile(file);
+    if (size(file) == 0 && size(pending) == 0) {
       return List.of();
     }
-    ReentrantLock guard = lockFor(file);
-    guard.lock();
-    try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ,
-      StandardOpenOption.WRITE);
-         FileLock ignored = channel.lock()) {
+    ReentrantLock guard = lockFor(pending);
+    if (!guard.tryLock()) {
+      return List.of();
+    }
+    try (FileChannel channel = FileChannel.open(pending, StandardOpenOption.CREATE, StandardOpenOption.READ,
+      StandardOpenOption.WRITE); FileLock lock = channel.tryLock()) {
+      if (lock == null) {
+        return List.of();
+      }
+      if (channel.size() == 0 && Files.isRegularFile(file)) {
+        stage(file, channel);
+      }
       List<TraceEventDto> events = parse(readAll(channel));
+      if (!events.isEmpty()) {
+        send.accept(events);
+      }
       channel.truncate(0);
       return events;
-    } catch (IOException | RuntimeException e) {
+    } catch (IOException e) {
       return List.of();
     } finally {
       guard.unlock();
     }
   }
 
-  /** Current spool size in bytes; {@code 0} when there is no spool. */
+  private static void stage(Path file, FileChannel pending) throws IOException {
+    ReentrantLock guard = lockFor(file);
+    guard.lock();
+    try (FileChannel active = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE);
+         FileLock ignored = active.lock()) {
+      ByteBuffer data = StandardCharsets.UTF_8.encode(readAll(active));
+      while (data.hasRemaining()) {
+        pending.write(data);
+      }
+      pending.force(true);
+      active.truncate(0);
+    } finally {
+      guard.unlock();
+    }
+  }
+
+  public boolean hasPendingBatch(String sessionId) {
+    return size(pendingFile(spoolFile(sessionId))) > 0;
+  }
+
+  private static Path pendingFile(Path spool) {
+    return spool.resolveSibling(spool.getFileName() + ".pending");
+  }
+
+  /** Current active spool size in bytes. */
   public long sizeBytes(String sessionId) {
-    Path file = spoolFile(sessionId);
+    return size(spoolFile(sessionId));
+  }
+
+  private static long size(Path file) {
     try {
       return Files.isRegularFile(file) ? Files.size(file) : 0L;
     } catch (IOException e) {
@@ -181,19 +203,16 @@ public final class TraceSpool {
     return swept;
   }
 
-  /**
-   * Delete one spool file if it is older than {@code cutoff}, under the same per-file
-   * {@link ReentrantLock} that guards {@link #append} and {@link #drain} for this file — a
-   * concurrent append or drain on this file within this process cannot interleave with the
-   * delete. Never throws: a failure to stat or delete one file must not abort the rest of the
-   * sweep.
-   */
+  /** Delete an expired spool only when no writer or sender has it locked. */
   private static boolean deleteIfStale(Path file, Instant cutoff) {
     ReentrantLock guard = lockFor(file);
-    guard.lock();
-    try {
+    if (!guard.tryLock()) {
+      return false;
+    }
+    try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE);
+         FileLock lock = channel.tryLock()) {
       FileTime modified = Files.getLastModifiedTime(file);
-      return modified.toInstant().isBefore(cutoff) && Files.deleteIfExists(file);
+      return lock != null && modified.toInstant().isBefore(cutoff) && Files.deleteIfExists(file);
     } catch (IOException | RuntimeException e) {
       return false;
     } finally {

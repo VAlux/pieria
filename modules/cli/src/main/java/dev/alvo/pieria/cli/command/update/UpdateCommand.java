@@ -115,6 +115,12 @@ public final class UpdateCommand implements Callable<Integer> {
       return 1;
     }
 
+    try (dist) {
+      return applyUpdate(platform, install, dist, releaseSource);
+    }
+  }
+
+  private int applyUpdate(Platform platform, InstallLayout install, StagedDist dist, boolean releaseSource) {
     String oldVersion = BuildInfo.readFrom(install.binDir());
     String newVersion = BuildInfo.readFrom(dist.binDir());
 
@@ -139,25 +145,25 @@ public final class UpdateCommand implements Callable<Integer> {
     boolean restart = !noRestart;
 
     // 3. Stop the daemon (transparent to live MCP sessions, which reconnect over HTTP).
-    if (restart) {
-      stopDaemon(daemon);
+    if (restart && !stopDaemon(daemon)) {
+      return 1;
     }
 
-    // 4. Swap the console and binaries (rolls back internally on failure).
+    Path daemonBinary = install.binDir().resolve(platform.exeName("pieria-daemon"));
     try {
-      new BinarySwapper(platform).swap(dist, install);
+      boolean confirmed = new BinarySwapper(platform).swap(dist, install,
+        () -> !restart || startDaemon(daemon, client, url, daemonBinary));
+      if (!confirmed) {
+        log.error("Update could not be verified. Previous artifacts are backed up in {}.", install.binDir().getParent());
+        return 1;
+      }
       log.info("Swapped distribution in {}.", install.binDir().getParent());
     } catch (UpdateException e) {
       log.error("error: {}", e.getMessage());
       if (restart) {
-        startDaemon(daemon, client, url); // bring the previous version back up
+        startDaemon(daemon, client, url, daemonBinary);
       }
       return 1;
-    }
-
-    // 5. Restart and wait for health.
-    if (restart) {
-      startDaemon(daemon, client, url);
     }
 
     report(oldVersion, newVersion, releaseSource);
@@ -198,33 +204,46 @@ public final class UpdateCommand implements Callable<Integer> {
     return 0;
   }
 
-  private void stopDaemon(DaemonProcessController daemon) {
+  private boolean stopDaemon(DaemonProcessController daemon) {
     switch (daemon.stop(new DaemonProcessController.StopOptions(null, false))) {
       case DaemonProcessController.StoppedViaService s -> log.info("Stopped daemon via {}.", s.detail());
       case DaemonProcessController.StoppedPid s -> log.info("Stopped daemon (pid {}).", s.pid());
       case DaemonProcessController.NotRunning ignored -> log.info("Daemon was not running.");
-      case DaemonProcessController.Failed f -> log.error("warning: could not stop daemon ({}); continuing.", f.detail());
+      case DaemonProcessController.Failed f -> {
+        log.error("Could not stop daemon: {}", f.detail());
+        return false;
+      }
     }
+    return true;
   }
 
-  private void startDaemon(DaemonProcessController daemon, HealthClient client, String url) {
-    DaemonProcessController.StartOptions opts = new DaemonProcessController.StartOptions(null, null, host(url), port(url), false);
+  private boolean startDaemon(DaemonProcessController daemon, HealthClient client, String url, Path daemonBinary) {
+    DaemonProcessController.StartOptions opts =
+      new DaemonProcessController.StartOptions(daemonBinary.toString(), null, host(url), port(url), false);
     switch (daemon.start(opts)) {
       case DaemonProcessController.StartedViaService s -> log.info("Started daemon via {}.", s.detail());
       case DaemonProcessController.Spawned s -> log.info("Spawned daemon (pid {}).", s.pid());
       case DaemonProcessController.AlreadyRunning ignored -> log.info("Daemon already running.");
-      case DaemonProcessController.NoMechanism n -> log.error("warning: {}", n.guidance());
-      case DaemonProcessController.Failed f -> log.error("warning: could not start daemon: {}", f.detail());
+      case DaemonProcessController.NoMechanism n -> {
+        log.error("{}", n.guidance());
+        return false;
+      }
+      case DaemonProcessController.Failed f -> {
+        log.error("Could not start daemon: {}", f.detail());
+        return false;
+      }
     }
     try {
-      if (client.awaitReachable(Duration.ofSeconds(timeoutSeconds))) {
+      if (client.awaitHealthy(Duration.ofSeconds(timeoutSeconds))) {
         log.info("Daemon healthy at {}.", url);
-        return;
+        return true;
       }
     } catch (DaemonInterruptedException ignored) {
-      // The shared client restored the interrupt flag; retain the command's warning-only behavior.
+      log.error("Interrupted while waiting for daemon health.");
+      return false;
     }
-    log.error("warning: daemon did not become healthy within {}s; check its logs.", timeoutSeconds);
+    log.error("Daemon did not become healthy within {}s. Check its logs.", timeoutSeconds);
+    return false;
   }
 
   private void report(String oldVersion, String newVersion, boolean releaseSource) {

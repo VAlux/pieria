@@ -224,6 +224,9 @@ public class DocumentIngestor {
       messages, null, GraphMode.DEFERRED, ChunkLedgerMode.DISABLED, lane, origin, harvest.extractionConcurrency(),
       citations);
     reconcile(current, before, result, date == null ? started : date);
+    if (result.incompleteChunks() > 0) {
+      throw new DocumentFailure("extraction or verification was incomplete — retry to finish");
+    }
 
     int memoryCount = memories.activeMemoryIdsInSession(current.profileId(), current.sessionId()).size();
     current = current.withStatus(DocumentStatus.READY, null).withResult(memoryCount, Instant.now());
@@ -238,7 +241,7 @@ public class DocumentIngestor {
    */
   private void reconcile(Document document, Extracted before, IngestionResult result, Instant at) {
     Set<String> produced = result.memories().stream().map(Memory::id).collect(Collectors.toSet());
-    if (result.unparseableChunks() == 0) {
+    if (result.incompleteChunks() == 0) {
       before.inForce().keySet().stream()
         .filter(memoryId -> !produced.contains(memoryId))
         .forEach(memoryId -> memories.forgetMemory(document.profileId(), memoryId));

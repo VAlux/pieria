@@ -214,6 +214,9 @@ public class ContentIngestor {
         // chunk-level ledger keys would collide across batches.
         IngestionResult result = ingestionService.ingestDetailed(profile, SESSION_ID, messages,
           extractionSamples, GraphMode.DEFERRED, ChunkLedgerMode.DISABLED, progress);
+        if (result.incompleteChunks() > 0) {
+          throw new IllegalStateException("Onboarding extraction or verification was incomplete. Retry onboarding to finish.");
+        }
         stored += result.memories().size();
         graphDeferred += result.graphDeferred();
       }

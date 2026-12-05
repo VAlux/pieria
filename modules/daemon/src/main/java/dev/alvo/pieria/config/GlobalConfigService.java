@@ -87,6 +87,7 @@ public class GlobalConfigService {
    */
   private static void validateValue(String key, String value) {
     switch (key) {
+      case "pieria.daemon.host" -> LocalDaemonBinding.requireLoopbackHost(value);
       case "pieria.importance.zone" -> ImportanceProperties.requireKnownZone(key, value);
       case "pieria.importance.priorities" -> ImportanceProperties.requirePrioritiesFit(key, value);
       case "pieria.importance.poll-ms", "pieria.importance.batch-size", "pieria.importance.max-attempts" -> {

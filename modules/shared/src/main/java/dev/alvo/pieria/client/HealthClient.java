@@ -9,6 +9,7 @@ import dev.alvo.pieria.client.exception.DaemonTimeoutException;
 import dev.alvo.pieria.client.exception.DaemonUnavailableException;
 
 import java.time.Duration;
+import java.util.function.IntPredicate;
 
 public final class HealthClient {
   private static final Duration TIMEOUT = Duration.ofSeconds(3);
@@ -63,14 +64,31 @@ public final class HealthClient {
   }
 
   public boolean awaitReachable(Duration timeout) {
+    return await(timeout, _ -> true);
+  }
+
+  /** Wait for a successful health response. A degraded daemon is reachable but isn't ready. */
+  public boolean awaitHealthy(Duration timeout) {
+    return await(timeout, status -> status >= 200 && status < 300);
+  }
+
+  private boolean await(Duration timeout, IntPredicate ready) {
     long deadline = System.nanoTime() + timeout.toNanos();
 
-    while (System.nanoTime() < deadline) {
-      if (reachable()) {
-        return true;
+    for (long remaining = deadline - System.nanoTime(); remaining > 0; remaining = deadline - System.nanoTime()) {
+      try {
+        int status = transport.probe(PIERIA_HEALTH_PATH, Duration.ofNanos(Math.min(remaining, TIMEOUT.toNanos())));
+        if (ready.test(status)) {
+          return true;
+        }
+      } catch (DaemonUnavailableException | DaemonTimeoutException ignored) {
+        // The daemon may still be starting.
       }
       try {
-        Thread.sleep(500);
+        long untilDeadline = deadline - System.nanoTime();
+        if (untilDeadline > 0) {
+          Thread.sleep(Duration.ofNanos(Math.min(untilDeadline, Duration.ofMillis(500).toNanos())));
+        }
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         throw new DaemonInterruptedException(e);

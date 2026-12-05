@@ -1,7 +1,6 @@
 package dev.alvo.pieria.cli.command.hook;
 
 import dev.alvo.pieria.cli.modules.hook.HarnessHookSpec;
-import dev.alvo.pieria.cli.modules.hook.HookContext;
 import dev.alvo.pieria.cli.modules.hook.HookOutcome;
 import dev.alvo.pieria.cli.modules.hook.TranscriptIngestor;
 import picocli.CommandLine.Command;
@@ -22,7 +21,7 @@ public final class OpenCodeIngestCommand extends AbstractHookCommand {
     }
     // Compaction hook: context is about to be discarded, so extract everything outstanding.
     return TranscriptIngestor.ingestBytes(
-      HookContext.create(HarnessHookSpec.OPENCODE.id()), HarnessHookSpec.OPENCODE, transcript, false);
+      context(HarnessHookSpec.OPENCODE.id()), HarnessHookSpec.OPENCODE, transcript, false);
   }
 
   @Override

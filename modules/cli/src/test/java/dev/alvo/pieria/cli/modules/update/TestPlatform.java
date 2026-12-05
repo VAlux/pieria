@@ -8,7 +8,7 @@ import java.util.List;
  * A controllable {@link Platform} for tests: records hardened binaries and extraction calls, and
  * uses identity exe names so cross-platform test machines behave the same.
  */
-final class TestPlatform implements Platform {
+class TestPlatform implements Platform {
 
   final List<Path> hardened = new ArrayList<>();
   final List<Path> extracted = new ArrayList<>();

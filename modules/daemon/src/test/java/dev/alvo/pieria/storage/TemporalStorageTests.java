@@ -90,6 +90,18 @@ class TemporalStorageTests {
     assertTrue(afterForget.selected().isEmpty(), "forgetting the winner must leave a gap, not restore Alice");
   }
 
+  @Test void unchangedSegmentsKeepTheirOriginalKnowledgeInterval() {
+    setup();
+    Memory alice = put("Alice owns the service", "01", "02");
+    var segment = store.validityHistory(profile, alice.id()).getFirst();
+    put("Bob owns the service", "03", "04");
+    put("Carol owns the service", "05", "06");
+
+    assertEquals(List.of(segment), store.validityHistory(profile, alice.id()));
+    assertEquals(3, jdbc.sql("SELECT COUNT(*) FROM validity_segments")
+      .query(Integer.class).single());
+  }
+
   @Test void forgettingHidesEveryCutoffAndDoesNotRestoreCompetitorsOrEmbeddings() {
     setup(); put("Alice owns the service", "01", null);
     Memory bob = put("Bob owns the service", "03", null);

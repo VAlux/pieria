@@ -100,10 +100,11 @@ public class HarvestSourceService {
   }
 
   public HarvestSource update(String profile, String id, SourceUpdate update) {
+    return scheduler.updateWhenIdle(id, () -> applyUpdate(profile, id, update));
+  }
+
+  private HarvestSource applyUpdate(String profile, String id, SourceUpdate update) {
     HarvestSource source = get(profile, id);
-    if (scheduler.isRunning(id)) {
-      throw new ConflictException("source " + id + " is running; try again when it finishes");
-    }
     requireValidSchedule(update.intervalSeconds(), update.maxItemsPerRun(), update.maxCharsPerRun());
     ObjectNode config = config(source);
     if (update.config() != null) {
@@ -119,8 +120,8 @@ public class HarvestSourceService {
       update.intervalSeconds() == null ? source.intervalSeconds() : update.intervalSeconds(),
       update.maxItemsPerRun() == null ? source.maxItemsPerRun() : update.maxItemsPerRun(),
       update.maxCharsPerRun() == null ? source.maxCharsPerRun() : update.maxCharsPerRun(),
-      source.status(), update.resetCursor() ? null : source.cursorJson(), source.nextRunAt(), source.consecutiveFailures(),
-      source.sweepBlockedCount(), source.createdAt()));
+      source.status(), source.cursorJson(), source.nextRunAt(), source.consecutiveFailures(),
+      source.sweepBlockedCount(), source.createdAt()), update.resetCursor());
     return store.findSource(id).orElseThrow();
   }
 

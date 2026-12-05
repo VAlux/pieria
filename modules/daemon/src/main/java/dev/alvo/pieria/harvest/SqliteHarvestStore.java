@@ -133,11 +133,11 @@ public class SqliteHarvestStore implements HarvestStore {
   }
 
   @Override
-  public void updateSource(HarvestSource s) {
+  public void updateSource(HarvestSource s, boolean resetCursor) {
     jdbc.sql("""
         UPDATE harvest_sources SET config_json = ?, mode = ?, interval_seconds = ?, max_items_per_run = ?,
-        max_chars_per_run = ?, cursor_json = ? WHERE id = ?""")
-      .params(s.configJson(), wire(s.mode()), s.intervalSeconds(), s.maxItemsPerRun(), s.maxCharsPerRun(), s.cursorJson(), s.id())
+        max_chars_per_run = ?, cursor_json = CASE WHEN ? THEN NULL ELSE cursor_json END WHERE id = ?""")
+      .params(s.configJson(), wire(s.mode()), s.intervalSeconds(), s.maxItemsPerRun(), s.maxCharsPerRun(), resetCursor, s.id())
       .update();
   }
 

@@ -32,7 +32,7 @@ public final class OpenCodeRecallTransformCommand extends AbstractHookCommand {
     }
     System.out.print(original);
 
-    HookContext ctx = HookContext.create(HarnessHookSpec.OPENCODE.id());
+    HookContext ctx = context(HarnessHookSpec.OPENCODE.id());
     HookOutcome pointer = MemoryPointer.render(ctx);
     if (pointer instanceof HookOutcome.Ok(String stdout) && !stdout.isBlank()) {
       return new HookOutcome.Ok("\n\n---\n" + stdout);

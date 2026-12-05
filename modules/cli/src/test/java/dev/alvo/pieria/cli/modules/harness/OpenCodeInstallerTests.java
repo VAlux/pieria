@@ -46,9 +46,9 @@ class OpenCodeInstallerTests {
 
     // Experimental lifecycle hooks.
     assertThat(config.path("experimental").path("session").path("compacting").path("plugin").asString())
-      .isEqualTo("/opt/pieria/bin/pieria hook opencode ingest");
+      .startsWith("/opt/pieria/bin/pieria hook opencode ingest --daemon-url-b64=");
     assertThat(config.path("experimental").path("chat").path("system").path("transform").asString())
-      .isEqualTo("/opt/pieria/bin/pieria hook opencode recall-transform");
+      .startsWith("/opt/pieria/bin/pieria hook opencode recall-transform --daemon-url-b64=");
 
     // Slash commands written with the binary substituted.
     Path remember = installer.commandsDir(ctx).resolve("pieria-remember.md");
@@ -69,8 +69,8 @@ class OpenCodeInstallerTests {
       .path("compacting").path("plugin").asString();
     String transform = config.path("experimental").path("chat").path("system").path("transform").asString();
 
-    assertThat(compacting).isEqualTo("/opt/pieria/bin/pieria hook opencode ingest");
-    assertThat(transform).isEqualTo("/opt/pieria/bin/pieria hook opencode recall-transform");
+    assertThat(compacting).startsWith("/opt/pieria/bin/pieria hook opencode ingest --daemon-url-b64=");
+    assertThat(transform).startsWith("/opt/pieria/bin/pieria hook opencode recall-transform --daemon-url-b64=");
   }
 
   @Test
@@ -83,7 +83,7 @@ class OpenCodeInstallerTests {
     // Single pieria server, single transform hook (string field, not accumulating).
     assertThat(config.path("mcp").path("pieria").path("type").asString()).isEqualTo("local");
     assertThat(config.path("experimental").path("chat").path("system").path("transform").asString())
-      .isEqualTo("/opt/pieria/bin/pieria hook opencode recall-transform");
+      .startsWith("/opt/pieria/bin/pieria hook opencode recall-transform --daemon-url-b64=");
   }
 
   @Test

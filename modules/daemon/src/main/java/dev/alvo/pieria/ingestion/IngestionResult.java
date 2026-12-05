@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * Detailed internal ingest outcome used by onboarding observability.
  */
-public record IngestionResult(List<Memory> memories, int graphDeferred, int unparseableChunks) {
+public record IngestionResult(List<Memory> memories, int graphDeferred, int incompleteChunks) {
   public IngestionResult {
     memories = memories == null ? List.of() : List.copyOf(memories);
   }

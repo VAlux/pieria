@@ -75,7 +75,12 @@ public class TaskRegistry {
    * failure as {@code failure}.
    */
   public UUID submit(String kind, String profile, Function<TaskProgress, JsonNode> work) {
-    return start(kind, profile, work, AuditRequestContext.current());
+    return submit(kind, profile, work, () -> {});
+  }
+
+  /** Releases any external reservation if cancellation prevents the original task from entering its work. */
+  public UUID submit(String kind, String profile, Function<TaskProgress, JsonNode> work, Runnable cancelledBeforeStart) {
+    return start(kind, profile, work, AuditRequestContext.current(), cancelledBeforeStart);
   }
 
   /**
@@ -102,19 +107,23 @@ public class TaskRegistry {
       throw new ConflictException("This task's input is no longer held, so it cannot be retried");
     }
     log.info("task {} retried ({})", id, entry.kind);
-    return start(entry.kind, entry.profile, work, entry.auditContext);
+    return start(entry.kind, entry.profile, work, entry.auditContext, () -> {});
   }
 
-  private UUID start(String kind, String profile, Function<TaskProgress, JsonNode> work, AuditRequestContext origin) {
+  private UUID start(String kind, String profile, Function<TaskProgress, JsonNode> work, AuditRequestContext origin,
+                     Runnable cancelledBeforeStart) {
     UUID id = UUID.randomUUID();
     AtomicReference<TaskSnapshot> ref = new AtomicReference<>(TaskSnapshot.running(Instant.now()));
-    Entry entry = new Entry(ref, kind, profile, origin, work);
+    Entry entry = new Entry(ref, kind, profile, origin, work, cancelledBeforeStart);
     tasks.put(id, entry);
     evictExpired();
 
     TaskProgress progress = new TaskProgress(id, ref, () -> entry.cancelRequested);
 
-    entry.future = executor.submit(() -> {
+    Runnable run = () -> {
+      if (!entry.enteredOrAbandoned.compareAndSet(false, true)) {
+        return;
+      }
       // Tasks the work submits itself (e.g. onboarding's graph pass) inherit this task's origin,
       // so their completion is audited under the same profile request.
       try (AuditRequestContext.Scope ignored = AuditRequestContext.bind(origin)) {
@@ -155,7 +164,16 @@ public class TaskRegistry {
         }
         auditTerminal(id, entry);
       }
-    });
+    };
+    try {
+      entry.future = executor.submit(run);
+      if (entry.cancelRequested) {
+        entry.future.cancel(true);
+      }
+    } catch (RuntimeException e) {
+      tasks.remove(id, entry);
+      throw e;
+    }
 
     return id;
   }
@@ -215,6 +233,13 @@ public class TaskRegistry {
       return CancelOutcome.ALREADY_TERMINAL;
     }
     entry.cancelRequested = true;
+    if (entry.enteredOrAbandoned.compareAndSet(false, true)) {
+      try {
+        entry.cancelledBeforeStart.run();
+      } catch (RuntimeException e) {
+        log.warn("task {} cancellation cleanup failed", id, e);
+      }
+    }
     entry.ref.updateAndGet(snapshot -> snapshot.cancelled(Instant.now()));
     Future<?> future = entry.future;
     if (future != null) {
@@ -253,16 +278,19 @@ public class TaskRegistry {
     final AuditRequestContext auditContext;
     volatile Function<TaskProgress, JsonNode> work;
     final AtomicBoolean auditRecorded = new AtomicBoolean();
+    final AtomicBoolean enteredOrAbandoned = new AtomicBoolean();
+    final Runnable cancelledBeforeStart;
     volatile Future<?> future;
     volatile boolean cancelRequested;
 
     Entry(AtomicReference<TaskSnapshot> ref, String kind, String profile, AuditRequestContext auditContext,
-          Function<TaskProgress, JsonNode> work) {
+          Function<TaskProgress, JsonNode> work, Runnable cancelledBeforeStart) {
       this.ref = ref;
       this.kind = kind;
       this.profile = profile;
       this.auditContext = auditContext;
       this.work = work;
+      this.cancelledBeforeStart = cancelledBeforeStart;
     }
 
     TaskInfo info(UUID id) {

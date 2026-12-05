@@ -34,6 +34,7 @@ public class VectorizationWorker {
   private final ModelGateway modelGateway;
   private final int batchSize;
   private final int maxAttempts;
+  private final int dimension;
 
   public VectorizationWorker(MemoryStore store, ModelGateway modelGateway, PieriaProperties properties) {
     this.store = store;
@@ -42,6 +43,7 @@ public class VectorizationWorker {
     Ingestion ingestion = properties.ingestion();
     this.batchSize = Math.max(1, ingestion.outboxBatchSize());
     this.maxAttempts = Math.max(1, ingestion.outboxMaxAttempts());
+    this.dimension = properties.model().embeddingDimension();
   }
 
   /**
@@ -138,8 +140,7 @@ public class VectorizationWorker {
       }
       List<PreparedWrite> writes = new ArrayList<>(pending.size());
       for (int i = 0; i < pending.size(); i++) {
-        writes.add(new PreparedWrite(VectorizationOutcome.SUCCEEDED,
-          pending.get(i).entry().memoryId(), vectors.get(i), null));
+        writes.add(validateEmbedding(pending.get(i).entry().memoryId(), vectors.get(i)));
       }
       return writes;
     } catch (RuntimeException e) {
@@ -157,13 +158,26 @@ public class VectorizationWorker {
   private PreparedWrite embedOne(Pending pending) {
     String memoryId = pending.entry().memoryId();
     try {
-      return new PreparedWrite(VectorizationOutcome.SUCCEEDED, memoryId,
-        modelGateway.embed(pending.text()), null);
+      return validateEmbedding(memoryId, modelGateway.embed(pending.text()));
     } catch (RuntimeException e) {
       log.warn("embedding failed for memory {} (attempt {}): {}",
         memoryId, pending.entry().attempts() + 1, e.getMessage());
       return new PreparedWrite(VectorizationOutcome.FAILED, memoryId, null, e.getMessage());
     }
+  }
+
+  private PreparedWrite validateEmbedding(String memoryId, float[] embedding) {
+    if (embedding == null || embedding.length != dimension) {
+      String actual = embedding == null ? "no vector" : Integer.toString(embedding.length);
+      return new PreparedWrite(VectorizationOutcome.FAILED, memoryId, null,
+        "expected embedding dimension " + dimension + ", got " + actual);
+    }
+    for (float value : embedding) {
+      if (!Float.isFinite(value)) {
+        return new PreparedWrite(VectorizationOutcome.FAILED, memoryId, null, "embedding has a non-finite value");
+      }
+    }
+    return new PreparedWrite(VectorizationOutcome.SUCCEEDED, memoryId, embedding, null);
   }
 
   /**

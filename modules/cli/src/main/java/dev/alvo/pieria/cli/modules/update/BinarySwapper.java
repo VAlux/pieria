@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
 /**
@@ -27,8 +28,8 @@ import java.util.stream.Stream;
  *       new binary while any live process carries on executing from the renamed file. The
  *       consequence is that {@code .bak} usually cannot be deleted at the end of the run (the
  *       process holding it is still alive — including {@code pieria.exe} updating itself, which is
- *       by then running from its own {@code .bak}). {@link #sweepStale(Path)} clears them at the
- *       start of the next update, so the leftovers last exactly one run.
+ *       by then running from its own {@code .bak}). The next confirmed update clears backups that
+ *       are no longer locked.
  * </ul>
  */
 public final class BinarySwapper {
@@ -51,11 +52,24 @@ public final class BinarySwapper {
    * Swap all artifacts of {@code dist} into the install layout. Rolls back on failure.
    */
   public void swap(StagedDist dist, InstallLayout install) {
+    swap(dist, install, () -> true);
+  }
+
+  /** Retains the previous installation's backups if the new installation cannot be confirmed. */
+  public boolean swap(StagedDist dist, InstallLayout install, BooleanSupplier confirm) {
+    Runnable commit = prepare(dist, install);
+    if (!confirm.getAsBoolean()) {
+      return false;
+    }
+    commit.run();
+    return true;
+  }
+
+  private Runnable prepare(StagedDist dist, InstallLayout install) {
     Path sourceConsole = dist.consoleDir();
     if (!Files.isDirectory(sourceConsole)) {
       // Older, bin-only distributions remain usable when explicitly requested.
-      swapNative(dist, install.binDir());
-      return;
+      return swapNative(dist, install.binDir());
     }
     Path target = install.consoleDir();
     Path staged = target.resolveSibling("console.new");
@@ -72,8 +86,9 @@ public final class BinarySwapper {
       copyTree(sourceConsole, staged);
       if (hadConsole) move(target, backup);
       move(staged, target);
+      Runnable commitBinaries;
       try {
-        swapNative(dist, install.binDir());
+        commitBinaries = swapNative(dist, install.binDir());
       } catch (RuntimeException failure) {
         try {
           deleteTree(target);
@@ -83,7 +98,10 @@ public final class BinarySwapper {
         }
         throw failure;
       }
-      try { deleteTree(backup); } catch (IOException ignored) { /* clean on the next update */ }
+      return () -> {
+        commitBinaries.run();
+        try { deleteTree(backup); } catch (IOException ignored) { /* clean on the next update */ }
+      };
     } catch (IOException e) {
       try {
         if (Files.exists(backup)) {
@@ -119,81 +137,95 @@ public final class BinarySwapper {
     }
   }
 
-  private void swapNative(StagedDist dist, Path binDir) {
+  private Runnable swapNative(StagedDist dist, Path binDir) {
     try {
       Files.createDirectories(binDir);
     } catch (IOException e) {
       throw new UpdateException("could not create install dir " + binDir + ": " + e.getMessage(), e);
     }
-    sweepStale(binDir);
-
     List<Swapped> done = new ArrayList<>();
     try {
       for (String name : BinarySource.BINARIES) {
         String exe = platform.exeName(name);
         Path src = dist.binDir().resolve(exe);
         Path target = binDir.resolve(exe);
-        done.add(swapOne(src, target, true));
+        restoreMissingBinary(target);
+        swapOne(src, target, done);
       }
       for (String name : BinarySource.OPTIONAL_BINARIES) {
         String exe = platform.exeName(name);
         Path src = dist.binDir().resolve(exe);
         if (Files.isRegularFile(src)) {
-          done.add(swapOne(src, binDir.resolve(exe), true));
+          Path target = binDir.resolve(exe);
+          restoreMissingBinary(target);
+          swapOne(src, target, done);
         }
       }
-      // Carry the version stamp across (best-effort, not rolled back).
-      copyVersionStamp(dist.binDir(), binDir);
     } catch (RuntimeException | IOException failure) {
-      rollback(done);
+      rollback(done, failure);
       throw failure instanceof UpdateException ue ? ue
         : new UpdateException("binary swap failed: " + failure.getMessage(), failure);
     }
-    done.forEach(s -> deleteQuietly(s.backup()));
+    return () -> {
+      copyVersionStamp(dist.binDir(), binDir);
+      sweepStale(binDir);
+    };
   }
 
   /**
    * Stage {@code src} as a sibling temp file, harden + chmod it, set an existing target aside, then
    * atomically move the staged file over the target.
    */
-  private Swapped swapOne(Path src, Path target, boolean executable) throws IOException {
+  private void swapOne(Path src, Path target, List<Swapped> done) throws IOException {
     if (!Files.isRegularFile(src)) {
       throw new UpdateException("missing artifact in distribution: " + src.getFileName());
     }
     Path staged = target.resolveSibling(target.getFileName() + ".new");
     Path backup = freeBackupPath(target);
-    Files.copy(src, staged, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
-    if (executable) {
+    try {
+      Files.copy(src, staged, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
       platform.harden(staged);
       FileOps.makeExecutable(staged);
-    }
-    boolean hadOriginal = Files.exists(target);
-    if (hadOriginal) {
-      if (platform.locksRunningBinaries()) {
-        // Renaming a running image is permitted where overwriting it is not.
-        move(target, backup);
-      } else {
-        Files.copy(target, backup, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+      boolean hadOriginal = Files.exists(target);
+      if (hadOriginal) {
+        if (platform.locksRunningBinaries()) {
+          // Renaming a running image is permitted where overwriting it is not.
+          move(target, backup);
+        } else {
+          Files.copy(target, backup, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+        }
       }
+      done.add(new Swapped(target, backup, hadOriginal));
+      move(staged, target);
+    } finally {
+      deleteQuietly(staged);
     }
-    move(staged, target);
-    return new Swapped(target, backup, hadOriginal);
   }
 
   /**
-   * Pick a backup path for {@code target}. Normally {@code <name>.bak}, but a locked leftover from a
-   * previous update can survive {@link #sweepStale(Path)} — on Windows, moving onto it would then
-   * fail — so fall back to a uniquified sibling rather than aborting the swap.
+   * Pick a backup path for {@code target}, preserving any backup held from a previous attempt.
    */
   private static Path freeBackupPath(Path target) {
     Path backup = target.resolveSibling(target.getFileName() + ".bak");
-    if (!Files.exists(backup)) {
-      return backup;
-    }
-    deleteQuietly(backup);
     return Files.exists(backup)
       ? target.resolveSibling(target.getFileName() + ".bak." + System.currentTimeMillis())
       : backup;
+  }
+
+  private void restoreMissingBinary(Path target) throws IOException {
+    if (Files.exists(target)) {
+      return;
+    }
+    String prefix = target.getFileName() + ".bak";
+    try (Stream<Path> entries = Files.list(target.getParent())) {
+      Path backup = entries.filter(path -> {
+        String name = path.getFileName().toString();
+        return Files.isRegularFile(path) && (name.equals(prefix) || name.startsWith(prefix + "."));
+      }).min(Path::compareTo).orElse(null);
+      if (backup != null) {
+        move(backup, target);
+      }
+    }
   }
 
   /**
@@ -221,17 +253,17 @@ public final class BinarySwapper {
     }
   }
 
-  private void rollback(List<Swapped> done) {
+  private void rollback(List<Swapped> done, Throwable failure) {
     for (int i = done.size() - 1; i >= 0; i--) {
       Swapped s = done.get(i);
       try {
         if (s.hadOriginal() && Files.exists(s.backup())) {
           move(s.backup(), s.target());
         } else if (!s.hadOriginal()) {
-          deleteQuietly(s.target());
+          Files.deleteIfExists(s.target());
         }
-      } catch (IOException ignored) {
-        // best-effort restore
+      } catch (IOException e) {
+        failure.addSuppressed(e);
       }
       deleteQuietly(s.target().resolveSibling(s.target().getFileName() + ".new"));
     }

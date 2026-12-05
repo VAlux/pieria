@@ -101,6 +101,8 @@ class HarvestSourceServiceTests {
     secrets = new HarvestSecretStore(paths);
     ingestor = mock(HarvestItemIngestor.class);
     scheduler = mock(HarvestScheduler.class);
+    when(scheduler.updateWhenIdle(any(), any())).thenAnswer(invocation ->
+      invocation.<java.util.function.Supplier<?>>getArgument(1).get());
     runs = mock(HarvestRunService.class);
     authorizations = mock(HarvestAuthorizationService.class);
     when(scheduler.stopAndWait(any(), any())).thenReturn(true);
@@ -306,7 +308,8 @@ class HarvestSourceServiceTests {
   @Test
   void updateRefusedWhileRunning() {
     created("s");
-    when(scheduler.isRunning("s")).thenReturn(true);
+    org.mockito.Mockito.doThrow(new ConflictException("source is busy"))
+      .when(scheduler).updateWhenIdle(eq("s"), any());
 
     assertThatThrownBy(() -> service.update("p", "s", new SourceUpdate(null, null, 120L, null, null, false)))
       .isInstanceOf(ConflictException.class);
