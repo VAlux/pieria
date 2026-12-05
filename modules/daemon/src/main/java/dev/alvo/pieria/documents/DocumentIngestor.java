@@ -35,6 +35,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -194,7 +195,9 @@ public class DocumentIngestor {
       throw new DocumentFailure(NO_TEXT_MESSAGE);
     }
 
-    String title = read.title() == null || read.title().isBlank() ? current.title() : read.title();
+    String title = keepsStoredTitle(current, original.bytes()) || read.title() == null || read.title().isBlank()
+      ? current.title()
+      : read.title();
     Instant date = original.datedByFetch() || read.date() == null ? current.documentDate() : read.date();
     List<DocumentPart> stored = new ArrayList<>(parts.size());
     for (int i = 0; i < parts.size(); i++) {
@@ -242,6 +245,15 @@ public class DocumentIngestor {
     }
     SessionMemories.keepCorrections(memories, document.profileId(), before.corrected(), before.knownAssertions(),
       produced, at);
+  }
+
+  /**
+   * Pasted text keeps a title the person typed. A title made from its first line, like a file's name or
+   * a link's address, gives way to the title the reader finds.
+   */
+  private static boolean keepsStoredTitle(Document document, byte[] bytes) {
+    return document.source() == DocumentSource.TEXT
+      && !document.title().equals(PastedText.defaultTitle(new String(bytes, StandardCharsets.UTF_8)));
   }
 
   /**

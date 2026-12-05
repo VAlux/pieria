@@ -433,13 +433,29 @@ class DocumentServiceTests {
     awaitStarted(added.documentId());
     assertThat(files.exists(profileId, added.documentId())).isTrue();
     ProfileService profiles = new ProfileService(memories,
-      new StaticListableBeanFactory().getBeanProvider(HarvestSourceService.class), files);
+      new StaticListableBeanFactory().getBeanProvider(HarvestSourceService.class), worker, files);
 
     profiles.delete("p");
 
     assertThat(files.exists(profileId, added.documentId())).isFalse();
     assertThat(dataRoot.resolve("documents").resolve(profileId)).doesNotExist();
     assertThat(documents.findById(added.documentId())).isEmpty();
+  }
+
+  @Test
+  void aTypedTitleSurvivesIngestAndAnUntitledTextTakesTheReadersTitle() throws Exception {
+    Added titled = service.addText("p", "# Heading\n\nAna leads the zanzibar team.\n", "My typed title", true);
+    awaitStarted(titled.documentId());
+    Added untitled = service.addText("p", "# Other heading\n\nThe launch moves to autumn.\n", null, true);
+    awaitStarted(untitled.documentId());
+    assertThat(stored(untitled.documentId()).title()).isEqualTo("# Other heading");
+
+    ingest(titled.documentId());
+    ingest(untitled.documentId());
+
+    assertThat(stored(titled.documentId()).status()).isEqualTo(DocumentStatus.READY);
+    assertThat(stored(titled.documentId()).title()).isEqualTo("My typed title");
+    assertThat(stored(untitled.documentId()).title()).isEqualTo("Other heading");
   }
 
   private long messageCount(String session) {

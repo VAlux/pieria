@@ -32,7 +32,6 @@ import java.util.Locale;
 public class DocumentService {
 
   static final String PASTED_MEDIA_TYPE = "text/markdown";
-  private static final int TITLE_CHARS = 80;
   private static final Duration STOP_TIMEOUT = Duration.ofSeconds(30);
   private static final String UNKNOWN_MEDIA_TYPE = "application/octet-stream";
 
@@ -135,7 +134,7 @@ public class DocumentService {
     checkSize(bytes, "the text");
     String id = DocumentIdentity.documentId(owner.id(), DocumentIdentity.forBytes(bytes));
     Instant now = Instant.now();
-    String name = title == null || title.isBlank() ? firstLine(text) : title.strip();
+    String name = title == null || title.isBlank() ? PastedText.defaultTitle(text) : title.strip();
     Document document = new Document(id, owner.id(), DocumentSource.TEXT, readers.forPastedText().format().id(), name,
       null, null, PASTED_MEDIA_TYPE, (long) bytes.length, Hash.sha256Hex(bytes), trust(own),
       DocumentIdentity.sessionId(id), now, DocumentStatus.QUEUED, null, 0, 0, null, now, null);
@@ -243,14 +242,6 @@ public class DocumentService {
 
   private static DocumentTrust trust(boolean own) {
     return own ? DocumentTrust.OWN : DocumentTrust.OUTSIDE;
-  }
-
-  /** The first non-blank line, stripped and cut to {@value #TITLE_CHARS} characters. */
-  static String firstLine(String text) {
-    String line = text.lines().map(String::strip).filter(candidate -> !candidate.isEmpty()).findFirst().orElse("");
-    return line.codePointCount(0, line.length()) <= TITLE_CHARS
-      ? line
-      : line.substring(0, line.offsetByCodePoints(0, TITLE_CHARS));
   }
 
   /** The name to download the original as: the dropped name, else the title with the format's extension. */

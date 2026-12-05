@@ -1,7 +1,12 @@
 package dev.alvo.pieria.documents;
 
 import com.zaxxer.hikari.HikariDataSource;
+import dev.alvo.pieria.config.AppDataPathResolver;
+import dev.alvo.pieria.config.AppDataProperties;
+import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.domain.error.ConflictException;
+import dev.alvo.pieria.harvest.HarvestSourceService;
+import dev.alvo.pieria.profile.ProfileService;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import dev.alvo.pieria.task.TaskCancelledException;
 import dev.alvo.pieria.task.TaskProgress;
@@ -11,6 +16,8 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -21,11 +28,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,6 +46,7 @@ class DocumentWorkerTests {
   private final class GatedIngestor extends DocumentIngestor {
     final BlockingQueue<String> started = new LinkedBlockingQueue<>();
     final BlockingQueue<String> finished = new LinkedBlockingQueue<>();
+    final BlockingQueue<String> stopped = new LinkedBlockingQueue<>();
     volatile CountDownLatch gate = new CountDownLatch(0);
     volatile boolean ignoreCancel;
 
@@ -47,18 +57,23 @@ class DocumentWorkerTests {
     @Override
     public JsonNode run(String documentId, TaskProgress progress) {
       started.add(documentId);
-      boolean open = false;
-      while (!open) {
-        try {
-          open = gate.await(10, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
+      try {
+        boolean open = false;
+        while (!open) {
+          try {
+            open = gate.await(10, TimeUnit.MILLISECONDS);
+          } catch (InterruptedException e) {
+            if (!ignoreCancel) {
+              throw new TaskCancelledException();
+            }
+          }
           if (!ignoreCancel) {
-            throw new TaskCancelledException();
+            progress.checkCancelled();
           }
         }
-        if (!ignoreCancel) {
-          progress.checkCancelled();
-        }
+      } catch (TaskCancelledException e) {
+        stopped.add(documentId);
+        throw e;
       }
       documents.update(documents.findById(documentId).orElseThrow().withStatus(DocumentStatus.READY, null));
       finished.add(documentId);
@@ -66,11 +81,34 @@ class DocumentWorkerTests {
     }
   }
 
+  /** Holds each task before the work it was given, the way a busy executor may leave it unstarted. */
+  private static final class DelayingTaskRegistry extends TaskRegistry {
+    volatile CountDownLatch beforeWork = new CountDownLatch(0);
+
+    @Override
+    public UUID submit(String kind, String profile, Function<TaskProgress, JsonNode> work) {
+      CountDownLatch gate = beforeWork;
+      return super.submit(kind, profile, progress -> {
+        try {
+          gate.await();
+        } catch (InterruptedException e) {
+          throw new TaskCancelledException();
+        }
+        return work.apply(progress);
+      });
+    }
+  }
+
+  @TempDir
+  Path dataRoot;
+
   private Path dbFile;
   private HikariDataSource dataSource;
+  private SqliteMemoryStore memories;
   private SqliteDocumentStore documents;
+  private DocumentFiles files;
   private GatedIngestor ingestor;
-  private TaskRegistry tasks;
+  private DelayingTaskRegistry tasks;
   private DocumentWorker worker;
   private String profileId;
 
@@ -86,9 +124,13 @@ class DocumentWorkerTests {
     Flyway.configure().dataSource(dataSource).load().migrate();
     JdbcClient jdbc = JdbcClient.create(dataSource);
     documents = new SqliteDocumentStore(jdbc, new DataSourceTransactionManager(dataSource));
-    profileId = new SqliteMemoryStore(jdbc).getOrCreateProfile("p").id();
+    memories = new SqliteMemoryStore(jdbc);
+    profileId = memories.getOrCreateProfile("p").id();
+    String dir = dataRoot.toString();
+    files = new DocumentFiles(new AppDataPathResolver(new AppDataProperties(dir, dir, dir, dir, dir),
+      new PieriaProperties(null, null, null, null, null, null, null)));
     ingestor = new GatedIngestor();
-    tasks = new TaskRegistry();
+    tasks = new DelayingTaskRegistry();
     worker = new DocumentWorker(documents, ingestor, tasks);
   }
 
@@ -200,5 +242,110 @@ class DocumentWorkerTests {
     // A cancelled task reads as ended at once; let this one really end before the database closes.
     ingestor.gate.countDown();
     assertThat(next(ingestor.finished)).isEqualTo(id);
+  }
+
+  private static final String CANCELLED = "cancelled — retry to read it again";
+
+  private UUID taskOf(String documentId) {
+    return UUID.fromString(documents.findById(documentId).orElseThrow().taskId());
+  }
+
+  private Document awaitStatus(String documentId, DocumentStatus status) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (System.nanoTime() < deadline) {
+      Document document = documents.findById(documentId).orElseThrow();
+      if (document.status() == status) {
+        return document;
+      }
+      Thread.sleep(10);
+    }
+    throw new AssertionError(documentId + " never became " + status);
+  }
+
+  @Test
+  void anEarlyCancelFromForgetReleasesTheWorker() throws Exception {
+    String first = queue("first", Instant.parse("2026-12-01T00:00:00Z"), DocumentStatus.QUEUED);
+    String second = queue("second", Instant.parse("2026-12-02T00:00:00Z"), DocumentStatus.QUEUED);
+    tasks.beforeWork = new CountDownLatch(1);
+    assertThat(worker.drainOnce()).isTrue();
+    AtomicBoolean ran = new AtomicBoolean();
+
+    worker.whileStopped(first, Duration.ofSeconds(2), () -> ran.set(true));
+
+    assertThat(ran).isTrue();
+    assertThat(ingestor.started).as("the body never ran").isEmpty();
+    tasks.beforeWork = new CountDownLatch(0);
+    assertThat(worker.drainOnce()).as("the worker is free again").isTrue();
+    assertThat(next(ingestor.started)).isEqualTo(second);
+  }
+
+  @Test
+  void anEarlyCancelFromTheTaskListReleasesTheWorkerAndFailsTheDocument() throws Exception {
+    String first = queue("first", Instant.parse("2026-12-01T00:00:00Z"), DocumentStatus.QUEUED);
+    tasks.beforeWork = new CountDownLatch(1);
+    assertThat(worker.drainOnce()).isTrue();
+
+    tasks.cancel(taskOf(first));
+    tasks.beforeWork = new CountDownLatch(0);
+    String second = queue("second", Instant.parse("2026-12-02T00:00:00Z"), DocumentStatus.QUEUED);
+
+    assertThat(worker.drainOnce()).as("the next drain lets the unstarted run go").isTrue();
+    assertThat(next(ingestor.started)).isEqualTo(second);
+    Document cancelled = documents.findById(first).orElseThrow();
+    assertThat(cancelled.status()).isEqualTo(DocumentStatus.FAILED);
+    assertThat(cancelled.error()).isEqualTo(CANCELLED);
+  }
+
+  @Test
+  void aCancelFromTheTaskListEndsTheDocumentFailedAndItCanBeRetried() throws Exception {
+    String id = queue("doc", Instant.parse("2026-12-01T00:00:00Z"), DocumentStatus.QUEUED);
+    ingestor.gate = new CountDownLatch(1);
+    worker.drainOnce();
+    assertThat(next(ingestor.started)).isEqualTo(id);
+
+    tasks.cancel(taskOf(id));
+
+    Document failed = awaitStatus(id, DocumentStatus.FAILED);
+    assertThat(failed.error()).isEqualTo(CANCELLED);
+    assertThat(ingestor.finished).isEmpty();
+    DocumentService service = new DocumentService(memories, documents, files, null, null, worker, null);
+    assertThat(service.retry("p", id).status()).isEqualTo(DocumentStatus.QUEUED);
+    assertThat(next(ingestor.started)).as("read again").isEqualTo(id);
+  }
+
+  @Test
+  void aProfileBeingDeletedIsNotStarted() {
+    queue("doc", Instant.parse("2026-12-01T00:00:00Z"), DocumentStatus.QUEUED);
+    AtomicBoolean ran = new AtomicBoolean();
+
+    worker.whileStoppedProfile(profileId, Duration.ofSeconds(2), () -> {
+      assertThat(worker.drainOnce()).isFalse();
+      ran.set(true);
+    });
+
+    assertThat(ran).isTrue();
+  }
+
+  @Test
+  void deletingAProfileStopsItsRunningIngestFirst() throws Exception {
+    String running = queue("running", Instant.parse("2026-12-01T00:00:00Z"), DocumentStatus.QUEUED);
+    String waiting = queue("waiting", Instant.parse("2026-12-02T00:00:00Z"), DocumentStatus.QUEUED);
+    files.write(profileId, running, new byte[] {1});
+    files.write(profileId, waiting, new byte[] {2});
+    ingestor.gate = new CountDownLatch(1);
+    worker.drainOnce();
+    assertThat(next(ingestor.started)).isEqualTo(running);
+    ProfileService profiles = new ProfileService(memories,
+      new StaticListableBeanFactory().getBeanProvider(HarvestSourceService.class), worker, files);
+
+    profiles.delete("p");
+
+    assertThat(ingestor.stopped).as("the run had ended when the profile went").containsExactly(running);
+    assertThat(ingestor.finished).isEmpty();
+    assertThat(documents.findById(running)).isEmpty();
+    assertThat(documents.findById(waiting)).isEmpty();
+    assertThat(dataRoot.resolve("documents").resolve(profileId)).doesNotExist();
+    assertThat(memories.findProfile("p")).isEmpty();
+    assertThat(ingestor.started.poll(300, TimeUnit.MILLISECONDS)).as("nothing else started").isNull();
   }
 }

@@ -7,6 +7,7 @@ import dev.alvo.pieria.api.conversion.MemoryResponseConverter;
 import dev.alvo.pieria.api.conversion.NowResponseConverter;
 import dev.alvo.pieria.api.error.GlobalExceptionHandler;
 import dev.alvo.pieria.documents.DocumentFiles;
+import dev.alvo.pieria.documents.DocumentWorker;
 import dev.alvo.pieria.domain.importance.Anchor;
 import dev.alvo.pieria.domain.importance.Importance;
 import dev.alvo.pieria.domain.memory.Memory;
@@ -61,7 +62,8 @@ class NowApiTests {
     tasks = new TaskRegistry();
     p = fx.profile("x");
     ProfileService profiles = new ProfileService(fx.store,
-      new StaticListableBeanFactory().getBeanProvider(HarvestSourceService.class), mock(DocumentFiles.class));
+      new StaticListableBeanFactory().getBeanProvider(HarvestSourceService.class),
+      new DocumentWorker(null, null, new TaskRegistry()), mock(DocumentFiles.class));
     ProfileController profileController = new ProfileController(mock(IngestionService.class),
       mock(TraceIngestionService.class), mock(RetrievalService.class), profiles, mock(ProfileStatsService.class),
       MAPPER, tasks, new MemoryResponseConverter(), new ExportLineResponseConverter(),
