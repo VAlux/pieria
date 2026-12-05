@@ -41,14 +41,17 @@ public final class DocumentReaders {
   }
 
   /**
-   * A link: the media type proposes a reader; {@code application/octet-stream} or none falls back to
+   * A link: a media type some reader claims proposes it; any other type (octet-stream, none, unknown) falls back to
    * the URL path's extension, then to signatures.
    */
   public DocumentReader forLink(String contentType, String url, byte[] bytes) {
     String mediaType = mediaTypeOf(contentType);
     String pathName = pathNameOf(url);
     Probe probe = Probe.of(bytes, pathName, ReadLimits.standard());
-    if (!mediaType.isEmpty() && !mediaType.equals("application/octet-stream")) {
+    boolean claimed =
+        !mediaType.isEmpty()
+            && readers.stream().anyMatch(r -> r.format().mediaTypes().contains(mediaType));
+    if (claimed) {
       for (DocumentReader reader : readers) {
         if (reader.format().mediaTypes().contains(mediaType) && reader.recognizes(probe)) {
           return reader;

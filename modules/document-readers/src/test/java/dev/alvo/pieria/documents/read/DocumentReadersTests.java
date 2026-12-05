@@ -123,6 +123,18 @@ class DocumentReadersTests {
   }
 
   @Test
+  void linkWithUnclaimedMediaTypeFallsBackToExtensionThenSignature() {
+    byte[] pdf = ascii("%PDF-1.7 x");
+    byte[] text = ascii("hello");
+    for (String type : List.of("application/x-pdf", "binary/octet-stream", "application/download")) {
+      assertThat(readers.forLink(type, "http://h/a.txt", text).format().id()).isEqualTo("txt");
+      assertThat(readers.forLink(type, "http://h/download", pdf).format().id()).isEqualTo("pdf");
+    }
+    assertThatThrownBy(() -> readers.forLink("application/pdf", "http://h/a.txt", text))
+        .isInstanceOf(UnsupportedFormatException.class);
+  }
+
+  @Test
   void byIdThrowsForUnknownFormat() {
     assertThatThrownBy(() -> readers.byId("nope")).isInstanceOf(UnsupportedFormatException.class);
   }
