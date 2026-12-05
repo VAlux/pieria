@@ -8,6 +8,7 @@ import dev.alvo.pieria.documents.read.formats.MarkdownReader;
 import dev.alvo.pieria.documents.read.formats.OdpReader;
 import dev.alvo.pieria.documents.read.formats.OdsReader;
 import dev.alvo.pieria.documents.read.formats.OdtReader;
+import dev.alvo.pieria.documents.read.formats.PdfReader;
 import dev.alvo.pieria.documents.read.formats.PlainTextReader;
 import dev.alvo.pieria.documents.read.formats.PptxReader;
 import dev.alvo.pieria.documents.read.formats.RtfReader;
@@ -35,6 +36,7 @@ public final class DocumentReaders {
   public static DocumentReaders standard() {
     return new DocumentReaders(
         List.of(
+            new PdfReader(),
             new PlainTextReader(),
             new MarkdownReader(),
             DelimitedTextReader.csv(),
