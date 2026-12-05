@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { documentUrl, getDocument, originalUrl, type Citation, type DocumentFormat } from '../../api/documents';
 import { ApiError } from '../../api/client';
 import { qk } from '../../api/queries';
+import { safeHttpUrl } from './safeHttpUrl';
 import styles from './documents.module.css';
 
 interface Props {
@@ -15,16 +16,6 @@ interface Props {
 function pageOf(citation: Citation): number | null {
   const page = citation.locator?.page;
   return typeof page === 'number' && Number.isInteger(page) && page > 0 ? page : null;
-}
-
-function safeHttpUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Where a memory came from: `📄 title · label`, linked to the document, with a way to open the original. */

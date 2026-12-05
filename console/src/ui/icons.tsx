@@ -29,6 +29,10 @@ const paths: Record<string, ReactNode> = {
   more: <><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></>,
   grip: <><circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" /></>,
   moon: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />,
+  file: <><path d="M6 3h8l4 4v14H6V3Z" /><path d="M14 3v4h4" /></>,
+  document: <><path d="M6 3h8l4 4v14H6V3Z" /><path d="M14 3v4h4M9 12h6M9 16h6" /></>,
+  table: <><rect x="4" y="5" width="16" height="14" rx="1" /><path d="M4 10h16M4 14.5h16M10 5v14" /></>,
+  slides: <><rect x="3" y="5" width="18" height="12" rx="1" /><path d="M12 17v3M8 20h8" /></>,
   tree: <><path d="M6 4v14a2 2 0 0 0 2 2h3" /><path d="M6 10h5" /><rect x="13" y="7" width="7" height="6" rx="1" /><rect x="13" y="16" width="7" height="6" rx="1" /></>
 };
 

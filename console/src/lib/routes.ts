@@ -21,7 +21,7 @@ export function subPath(pathname: string): string {
  */
 export function switchedPath(pathname: string, profile: string): string {
   const section = subPath(pathname).split('/')[0] ?? '';
-  const keep = ['now', 'overview', 'memories', 'recall', 'activity', 'tasks', 'sources', 'wiki', 'graph', 'config', 'settings'];
+  const keep = ['now', 'overview', 'memories', 'recall', 'activity', 'tasks', 'sources', 'documents', 'wiki', 'graph', 'config', 'settings'];
   return profileUrl(profile, keep.includes(section) ? section : '');
 }
 

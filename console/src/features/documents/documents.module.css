@@ -30,3 +30,26 @@
 .foot a { color: var(--accent); text-decoration: none; }
 .staged { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .staged .items { align-self: stretch; }
+
+.list { list-style: none; margin: 0; padding: 0; }
+.docRow { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--divider); }
+.docRow:first-child { border-top: 0; }
+.docMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.docTitle { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.docTitle a { font-weight: 500; color: var(--text-strong); overflow-wrap: anywhere; }
+.docMeta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--text-3); }
+.docFail { color: var(--fail-fg); overflow-wrap: anywhere; }
+.docActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pager { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 10px 16px; font-size: 12.5px; color: var(--text-3); }
+.dialogCopy { margin: 0 0 8px; font-size: 13.5px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--text-3); }
+.facts a { color: var(--accent); }
+.parts { display: flex; flex-direction: column; gap: 12px; }
+.part { padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); scroll-margin-top: 16px; }
+.part h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+.part pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 13px; line-height: 1.5; }
+.highlight { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.memoryList { list-style: none; margin: 0; padding: 0; }
+.memoryItem { display: flex; gap: 10px; align-items: baseline; padding: 8px 16px; border-top: 1px solid var(--divider); font-size: 13px; }
+.memoryItem:first-child { border-top: 0; }
+.memoryItem a { color: var(--text); overflow-wrap: anywhere; }

@@ -99,6 +99,7 @@ export function Sidebar() {
       <Group label="Knowledge">
         <NavItem to={url('memories')} icon="memories" label="Memories" active={section === 'memories'}
           badge={memoryCount !== undefined && <span className={styles.count}>{integer(memoryCount)}</span>} />
+        <NavItem to={url('documents')} icon="document" label="Documents" active={section === 'documents'} />
         <NavItem to={url('wiki')} icon="wiki" label="Wiki" active={section === 'wiki'} badge={badges.wiki} />
         <NavItem to={url('graph')} icon="graph" label="Entity graph" active={section === 'graph'} />
       </Group>

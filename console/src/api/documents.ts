@@ -15,7 +15,7 @@ export interface Citation {
   url?: string | null;
 }
 
-export type DocumentStatus = 'queued' | 'reading' | 'extracting' | 'ready' | 'failed' | string;
+export type DocumentStatus = 'queued' | 'reading' | 'ingesting' | 'ready' | 'failed' | string;
 
 export interface DocumentSummary {
   id: string;
