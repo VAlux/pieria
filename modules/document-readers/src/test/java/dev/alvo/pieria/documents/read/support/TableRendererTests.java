@@ -116,4 +116,59 @@ class TableRendererTests {
   void noRowsYieldsNoParts() {
     assertThat(TableRenderer.render(null, List.of(row(1)), ReadLimits.standard())).isEmpty();
   }
+
+  @Test
+  void aWideRowIsSplitAcrossPartsWithoutLosingACell() {
+    List<String> header = new ArrayList<>();
+    List<String> values = new ArrayList<>();
+    for (int i = 0; i < 30; i++) {
+      header.add("H" + i);
+      values.add("v" + i + "-" + "x".repeat(400));
+    }
+    var parts =
+        TableRenderer.render(
+            null, List.of(new Row(1, header), new Row(2, values)), ReadLimits.standard());
+    var rowParts = parts.stream().filter(p -> p.label().startsWith("rows")).toList();
+    assertThat(rowParts.size()).isGreaterThan(1);
+    assertThat(rowParts).allSatisfy(p -> assertThat(p.label()).isEqualTo("rows 2–2"));
+    assertThat(rowParts)
+        .allSatisfy(p -> assertThat(p.text().length()).isLessThanOrEqualTo(7_000));
+    String all = String.join(" ", rowParts.stream().map(ReadPart::text).toList());
+    for (int i = 0; i < 30; i++) {
+      assertThat(all).contains("H" + i + ": v" + i + "-");
+    }
+    assertThat(all.chars().filter(c -> c == 'x').count()).isEqualTo(30 * 400);
+  }
+
+  @Test
+  void aSingleGiantCellIsHardCut() {
+    var parts =
+        TableRenderer.render(
+            null,
+            List.of(row(1, "A"), row(2, "y".repeat(20_000))),
+            ReadLimits.standard());
+    var rowParts = parts.stream().filter(p -> p.label().startsWith("rows")).toList();
+    assertThat(rowParts.stream().mapToLong(p -> p.text().chars().filter(c -> c == 'y').count()).sum())
+        .isEqualTo(20_000);
+    assertThat(rowParts)
+        .allSatisfy(p -> assertThat(p.text().length()).isLessThanOrEqualTo(7_000));
+  }
+
+  @Test
+  void aLongOverviewSplitsIntoFurtherOverviewParts() {
+    List<String> header = new ArrayList<>();
+    List<String> values = new ArrayList<>();
+    for (int i = 0; i < 400; i++) {
+      header.add("Column-number-" + i);
+      values.add("v");
+    }
+    var parts =
+        TableRenderer.render(
+            null, List.of(new Row(1, header), new Row(2, values)), ReadLimits.standard());
+    var overview = parts.stream().filter(p -> p.label().equals("overview")).toList();
+    assertThat(overview.size()).isGreaterThan(1);
+    assertThat(overview).allSatisfy(p -> assertThat(p.locator()).containsEntry("overview", true));
+    String all = String.join("\n", overview.stream().map(ReadPart::text).toList());
+    assertThat(all).contains("Column-number-399 — 1 distinct values");
+  }
 }

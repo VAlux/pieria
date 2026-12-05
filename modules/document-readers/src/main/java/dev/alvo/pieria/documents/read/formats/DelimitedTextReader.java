@@ -5,6 +5,7 @@ import dev.alvo.pieria.documents.read.DocumentReader;
 import dev.alvo.pieria.documents.read.Probe;
 import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
+import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import dev.alvo.pieria.documents.read.support.TableRenderer;
 import dev.alvo.pieria.documents.read.support.TableRenderer.Row;
 import dev.alvo.pieria.documents.read.support.TextDecoding;
@@ -56,7 +57,7 @@ public final class DelimitedTextReader implements DocumentReader {
   public ReadDocument read(ReadInput input) {
     String text = TextDecoding.decode(input.bytes());
     char delimiter = detectDelimiter ? detectDelimiter(text) : '\t';
-    List<Row> rows = parse(text, delimiter);
+    List<Row> rows = parse(text, delimiter, input.limits().maxCells());
     return new ReadDocument(null, null, TableRenderer.render(null, rows, input.limits()));
   }
 
@@ -82,7 +83,12 @@ public final class DelimitedTextReader implements DocumentReader {
     return semicolons > commas ? ';' : ',';
   }
 
-  private static List<Row> parse(String text, char delimiter) {
+  private static UnreadableDocumentException tooLarge() {
+    return new UnreadableDocumentException("the file is too large to read safely");
+  }
+
+  private static List<Row> parse(String text, char delimiter, long maxCells) {
+    long fields = 0;
     List<Row> rows = new ArrayList<>();
     List<String> cells = new ArrayList<>();
     var field = new StringBuilder();
@@ -107,6 +113,9 @@ public final class DelimitedTextReader implements DocumentReader {
         pending = true;
       } else if (c == delimiter) {
         cells.add(field.toString());
+        if (++fields > maxCells) {
+          throw tooLarge();
+        }
         field.setLength(0);
         pending = true;
       } else if (c == '\n' || c == '\r') {
@@ -115,6 +124,9 @@ public final class DelimitedTextReader implements DocumentReader {
         }
         if (pending || !field.isEmpty()) {
           cells.add(field.toString());
+        if (++fields > maxCells) {
+          throw tooLarge();
+        }
         }
         rows.add(new Row(number++, cells));
         cells = new ArrayList<>();
@@ -126,6 +138,9 @@ public final class DelimitedTextReader implements DocumentReader {
     }
     if (pending || !field.isEmpty()) {
       cells.add(field.toString());
+        if (++fields > maxCells) {
+          throw tooLarge();
+        }
       rows.add(new Row(number, cells));
     }
     return rows;

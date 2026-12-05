@@ -51,7 +51,7 @@ public final class TableRenderer {
     List<String> headers = headers(kept.getFirst().cells());
     List<Row> data = kept.subList(1, kept.size());
     List<ReadPart> parts = new ArrayList<>();
-    parts.add(overview(sheetName, headers, data, limits));
+    parts.addAll(overview(sheetName, headers, data, limits));
     groups(sheetName, headers, data, limits, parts);
     return parts;
   }
@@ -78,7 +78,7 @@ public final class TableRenderer {
     return letters.toString();
   }
 
-  private static ReadPart overview(
+  private static List<ReadPart> overview(
       String sheetName, List<String> headers, List<Row> data, ReadLimits limits) {
     var text = new StringBuilder();
     if (sheetName != null) {
@@ -89,13 +89,16 @@ public final class TableRenderer {
     for (int c = 0; c < headers.size(); c++) {
       text.append('\n').append(describe(headers.get(c), column(data, c)));
     }
-    String body = text.toString();
-    if (body.length() > limits.maxPartChars()) {
-      body = body.substring(0, limits.maxPartChars());
+    List<ReadPart> parts = new ArrayList<>();
+    for (String piece : SectionSplitter.pack(text.toString(), limits.maxPartChars())) {
+      if (piece.isBlank()) {
+        continue;
+      }
+      Map<String, Object> locator = locator(sheetName);
+      locator.put("overview", true);
+      parts.add(new ReadPart(locator, label(sheetName, "overview"), piece.strip()));
     }
-    Map<String, Object> locator = locator(sheetName);
-    locator.put("overview", true);
-    return new ReadPart(locator, label(sheetName, "overview"), body.strip());
+    return parts;
   }
 
   private static List<String> column(List<Row> data, int index) {
@@ -149,7 +152,15 @@ public final class TableRenderer {
     for (Row row : data) {
       String line = line(row, headers);
       if (line.length() > limits.maxPartChars()) {
-        line = line.substring(0, limits.maxPartChars());
+        if (count > 0) {
+          out.add(group(sheetName, first, last, text));
+          text.setLength(0);
+          count = 0;
+        }
+        for (String piece : splitLine(line, limits.maxPartChars())) {
+          out.add(group(sheetName, row.number(), row.number(), new StringBuilder(piece)));
+        }
+        continue;
       }
       boolean full =
           count >= limits.rowsPerPart()
@@ -171,6 +182,29 @@ public final class TableRenderer {
     if (count > 0) {
       out.add(group(sheetName, first, last, text));
     }
+  }
+
+  /** Cut between {@code "; "}-separated cells where possible, hard-cutting one giant cell. */
+  private static List<String> splitLine(String line, int limit) {
+    List<String> pieces = new ArrayList<>();
+    var current = new StringBuilder();
+    for (String cell : line.split("(?<=; )")) {
+      if (current.length() + cell.length() > limit && !current.isEmpty()) {
+        pieces.add(current.toString().strip());
+        current.setLength(0);
+      }
+      String rest = cell;
+      while (rest.length() > limit) {
+        pieces.add(rest.substring(0, limit).strip());
+        rest = rest.substring(limit);
+      }
+      current.append(rest);
+    }
+    if (!current.isEmpty()) {
+      pieces.add(current.toString().strip());
+    }
+    pieces.removeIf(String::isEmpty);
+    return pieces;
   }
 
   private static ReadPart group(String sheetName, int first, int last, StringBuilder text) {

@@ -96,6 +96,18 @@ class DelimitedTextReaderTests extends DocumentReaderContractTests {
   }
 
   @Test
+  void parsingStopsOnceFieldsExceedMaxCells() {
+    var limits = new ReadLimits(10, 1, 1, 1, 5, 7_000, 50);
+    String text = "a,b,c\n,,\n,,\n";
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () ->
+                DelimitedTextReader.csv()
+                    .read(new ReadInput(utf8(text), "a.csv", null, limits)))
+        .isInstanceOf(dev.alvo.pieria.documents.read.UnreadableDocumentException.class)
+        .hasMessage("the file is too large to read safely");
+  }
+
+  @Test
   void emptyFileHasNoParts() {
     assertThat(readCsv("").parts()).isEmpty();
   }
