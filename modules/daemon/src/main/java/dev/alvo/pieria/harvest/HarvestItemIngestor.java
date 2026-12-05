@@ -2,7 +2,6 @@ package dev.alvo.pieria.harvest;
 
 import dev.alvo.pieria.api.request.RevisionRequest;
 import dev.alvo.pieria.api.response.MemoryOrigin;
-import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.config.HarvestProperties;
 import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.domain.memory.Memory;
@@ -237,29 +236,14 @@ public class HarvestItemIngestor {
   private void adoptSessionMemories(HarvestSource source, String externalId, String session) {
     List<MemoryLink> links = new ArrayList<>();
     for (String memoryId : memories.activeMemoryIdsInSession(source.profileId(), session)) {
-      if (isUsersOwnText(source.profileId(), memoryId)) {
+      if (SessionMemories.isUsersOwnText(memories, source.profileId(), memoryId)) {
         continue;
       }
       memories.revisions(source.profileId(), memoryId).stream()
-        .filter(HarvestItemIngestor::inForce)
+        .filter(SessionMemories::inForce)
         .forEach(revision -> links.add(new MemoryLink(memoryId, revision.assertionId(), revision.revisionId())));
     }
     harvest.addLinks(source.id(), externalId, links);
-  }
-
-  /**
-   * Whether this memory only exists because the user corrected another one. A correction stores its
-   * text as a new memory in the same session, and every revision of that memory corrects an earlier one.
-   */
-  private boolean isUsersOwnText(String profileId, String memoryId) {
-    List<RevisionResponse> own = memories.revisions(profileId, memoryId).stream()
-      .filter(revision -> revision.memoryId().equals(memoryId))
-      .toList();
-    return !own.isEmpty() && own.stream().allMatch(revision -> revision.corrects() != null);
-  }
-
-  private static boolean inForce(RevisionResponse revision) {
-    return revision.recordedTo() == null && !revision.invalidated() && revision.validTo() == null;
   }
 
   /** Memories whose current revision is no longer the one harvested: the user has changed them. */
@@ -275,29 +259,10 @@ public class HarvestItemIngestor {
     return corrected;
   }
 
-  /**
-   * Re-extracting a sentence the user corrected adds a new assertion of the original wording. Ending it
-   * here keeps an edit elsewhere in the item from bringing back what the user removed.
-   */
   private void keepUserCorrections(String profileId, List<MemoryLink> before, Set<String> correctedByUser, Set<String> produced,
                                    Instant changedAt) {
     Set<String> known = before.stream().map(MemoryLink::assertionId).collect(Collectors.toSet());
-    for (String memoryId : correctedByUser) {
-      if (!produced.contains(memoryId)) {
-        continue;
-      }
-      memories.revisions(profileId, memoryId).stream()
-        .filter(HarvestItemIngestor::inForce)
-        .filter(revision -> !known.contains(revision.assertionId()))
-        .forEach(revision -> {
-          try {
-            memories.revise(profileId, memoryId,
-              new RevisionRequest(revision.assertionId(), revision.revisionId(), null, null, null, changedAt.toString()));
-          } catch (TemporalConflictException e) {
-            log.debug("harvest: memory {} changed while its correction was being kept", memoryId);
-          }
-        });
-    }
+    SessionMemories.keepCorrections(memories, profileId, correctedByUser, known, produced, changedAt);
   }
 
   /**
@@ -331,9 +296,7 @@ public class HarvestItemIngestor {
   /** Returns whether the item was known; an unknown one is left alone. */
   public boolean delete(HarvestSource source, String externalId) {
     return harvest.findItem(source.id(), externalId).map(item -> {
-      memories.activeMemoryIdsInSession(source.profileId(), item.sessionId()).stream()
-        .filter(memoryId -> !isUsersOwnText(source.profileId(), memoryId))
-        .forEach(memoryId -> memories.forgetMemory(source.profileId(), memoryId));
+      SessionMemories.forgetExceptCorrections(memories, source.profileId(), item.sessionId());
       memories.deleteSessionMessages(source.profileId(), item.sessionId());
       memories.clearChunkLedger(source.profileId(), item.sessionId());
       harvest.deleteItem(source.id(), externalId);
