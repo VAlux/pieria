@@ -1,6 +1,7 @@
 package dev.alvo.pieria.profile;
 
 import com.zaxxer.hikari.HikariDataSource;
+import dev.alvo.pieria.documents.DocumentFiles;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.sleep.SleepStamp;
@@ -21,6 +22,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 /**
  * Recalled memories carry the sleep stamp of the profile that owns them: a one-profile recall reads
@@ -47,7 +49,8 @@ class ProfileServiceRecallSleepTests {
     dataSource.setConnectionInitSql("PRAGMA journal_mode=WAL");
     Flyway.configure().dataSource(dataSource).load().migrate();
     store = new SqliteMemoryStore(JdbcClient.create(dataSource));
-    service = new ProfileService(store, new StaticListableBeanFactory().getBeanProvider(HarvestSourceService.class));
+    service = new ProfileService(store, new StaticListableBeanFactory().getBeanProvider(HarvestSourceService.class),
+      mock(DocumentFiles.class));
     parent = store.getOrCreateProfile("parent").id();
     child = store.createProfile("child", parent).id();
   }

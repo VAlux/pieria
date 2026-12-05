@@ -189,7 +189,8 @@ class ProfileTraceApiTests {
 
     @Bean("profileTraceApiProfileService")
     dev.alvo.pieria.profile.ProfileService profileService(MemoryStore store) {
-      return new dev.alvo.pieria.profile.ProfileService(store, new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(dev.alvo.pieria.harvest.HarvestSourceService.class));
+      return new dev.alvo.pieria.profile.ProfileService(store, new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(dev.alvo.pieria.harvest.HarvestSourceService.class),
+        org.mockito.Mockito.mock(dev.alvo.pieria.documents.DocumentFiles.class));
     }
 
     @Bean("profileTraceApiProfileStatsService")
