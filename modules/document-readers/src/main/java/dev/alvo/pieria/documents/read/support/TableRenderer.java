@@ -52,7 +52,7 @@ public final class TableRenderer {
     List<String> headers = headers(kept.getFirst().cells());
     List<Row> data = kept.subList(1, kept.size());
     List<ReadPart> parts = new ArrayList<>();
-    parts.addAll(overview(sheetName, headers, data, limits));
+    parts.addAll(overview(sheetName, headers, kept.getFirst().cells(), data, limits));
     groups(sheetName, headers, data, limits, parts);
     return parts;
   }
@@ -80,7 +80,11 @@ public final class TableRenderer {
   }
 
   private static List<ReadPart> overview(
-      String sheetName, List<String> headers, List<Row> data, ReadLimits limits) {
+      String sheetName,
+      List<String> headers,
+      List<String> rawHeader,
+      List<Row> data,
+      ReadLimits limits) {
     var text = new StringBuilder();
     if (sheetName != null) {
       text.append("Sheet: ").append(sheetName).append('\n');
@@ -88,7 +92,8 @@ public final class TableRenderer {
     text.append("Rows: ").append(data.size()).append('\n');
     List<Integer> shown = new ArrayList<>();
     for (int c = 0; c < headers.size(); c++) {
-      if (data.isEmpty() || !column(data, c).isEmpty()) { // a column with no value says nothing
+      boolean named = c < rawHeader.size() && !rawHeader.get(c).isBlank();
+      if (data.isEmpty() ? named : !column(data, c).isEmpty()) { // a column with no value says nothing
         shown.add(c);
       }
     }

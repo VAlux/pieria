@@ -5,8 +5,8 @@ import javax.xml.stream.XMLStreamReader;
 /** Paragraph content in OpenDocument: whitespace collapsing, spaces, tabs and line breaks. */
 public final class OdfText {
 
-  /** {@code text:s} is layout padding; a run longer than this adds nothing a reader could use. */
-  private static final int MAX_SPACES = 1_000;
+  /** {@code text:s} is layout padding; a run longer than this adds nothing a reader could use, and a small cap keeps many elements from multiplying the text. */
+  private static final int MAX_SPACES = 16;
 
   private OdfText() {}
 
@@ -44,7 +44,13 @@ public final class OdfText {
             count = 1;
           }
         }
-        text.append(" ".repeat(Math.max(0, Math.min(count, MAX_SPACES))));
+        // Consecutive spaces collapse: padding next to whitespace adds nothing, so many elements
+        // cannot multiply the text.
+        int last = text.length() - 1;
+        boolean afterWhitespace = last < 0 || text.charAt(last) == ' ' || text.charAt(last) == '\n';
+        if (!afterWhitespace) {
+          text.append(" ".repeat(Math.max(0, Math.min(count, MAX_SPACES))));
+        }
         return true;
       }
       case "tab" -> {

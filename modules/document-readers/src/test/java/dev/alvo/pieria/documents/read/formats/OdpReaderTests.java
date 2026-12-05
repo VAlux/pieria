@@ -76,6 +76,12 @@ class OdpReaderTests extends DocumentReaderContractTests {
   }
 
   @Test
+  void titleFrameWinsOverANonDefaultPageName() {
+    var doc = read(odp("", page("Roadmap", "", frame("title", "Budget"), frame(null, "Item"))));
+    assertThat(doc.parts().get(0).label()).isEqualTo("slide 1 — Budget");
+  }
+
+  @Test
   void defaultPageNameIsNotATitle() {
     var doc = read(odp("", page("page1", "", frame(null, "Just text"))));
     assertThat(doc.parts().get(0).label()).isEqualTo("slide 1");

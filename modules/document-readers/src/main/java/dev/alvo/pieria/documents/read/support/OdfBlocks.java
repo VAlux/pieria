@@ -35,7 +35,13 @@ public final class OdfBlocks {
   private final List<Block> blocks = new ArrayList<>();
   private final Deque<Paragraph> paragraphs = new ArrayDeque<>();
   private final Deque<Table> tables = new ArrayDeque<>();
+  private final CellBudget budget;
   private int skipping;
+
+  /** @param budget charged for every character of paragraph text, against the total limit */
+  public OdfBlocks(CellBudget budget) {
+    this.budget = budget;
+  }
 
   /** Feed every event of the content, after {@code r.next()}; events of other kinds are ignored. */
   public void accept(XMLStreamReader r) {
@@ -44,7 +50,10 @@ public final class OdfBlocks {
       case XMLStreamConstants.END_ELEMENT -> end(r);
       case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> {
         if (skipping == 0 && !paragraphs.isEmpty()) {
-          OdfText.characters(paragraphs.peek().text, r.getText());
+          StringBuilder text = paragraphs.peek().text;
+          int before = text.length();
+          OdfText.characters(text, r.getText());
+          budget.chars(text.length() - before);
         }
       }
       default -> {}
@@ -87,7 +96,10 @@ public final class OdfBlocks {
         case "h" -> paragraphs.push(new Paragraph(outlineLevel(r)));
         default -> {
           if (!paragraphs.isEmpty()) {
-            OdfText.inline(paragraphs.peek().text, r);
+            StringBuilder text = paragraphs.peek().text;
+            int before = text.length();
+            OdfText.inline(text, r);
+            budget.chars(text.length() - before);
           }
         }
       }

@@ -129,4 +129,20 @@ class OdtReaderTests extends DocumentReaderContractTests {
     assertThat(String.join("", doc.parts().stream().map(ReadPart::text).toList()).replaceAll("\\s", ""))
         .hasSize(("#Big" + line.replace(" ", "").repeat(40)).length());
   }
+
+  @Test
+  void manySpaceElementsAreBoundedInTimeAndOutput() {
+    String paragraph = "<text:p>" + "x<text:s text:c=\"1000\"/>".repeat(100_000) + "</text:p>";
+    long start = System.nanoTime();
+    var doc = read(odt(paragraph));
+    assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(5_000);
+    // 100k elements, each padded by at most 16 spaces
+    assertThat(doc.parts().stream().mapToInt(p -> p.text().length()).sum()).isLessThan(5_000_000);
+  }
+
+  @Test
+  void consecutiveSpaceElementsCollapse() {
+    var doc = read(odt("<text:p>a<text:s text:c=\"3\"/><text:s text:c=\"3\"/>b</text:p>"));
+    assertThat(doc.parts().get(0).text()).isEqualTo("a   b");
+  }
 }

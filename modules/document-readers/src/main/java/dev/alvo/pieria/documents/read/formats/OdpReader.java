@@ -5,8 +5,10 @@ import dev.alvo.pieria.documents.read.DocumentReader;
 import dev.alvo.pieria.documents.read.Probe;
 import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
+import dev.alvo.pieria.documents.read.ReadLimits;
 import dev.alvo.pieria.documents.read.ReadPart;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.OdfBlocks;
 import dev.alvo.pieria.documents.read.support.OdfPackage;
 import dev.alvo.pieria.documents.read.support.SafeXml;
@@ -64,15 +66,15 @@ public final class OdpReader implements DocumentReader {
     OdfPackage pkg = OdfPackage.open(zip);
     try {
       return new ReadDocument(
-          pkg.title(), pkg.date(), slides(pkg.content(), input.limits().maxPartChars()));
+          pkg.title(), pkg.date(), slides(pkg.content(), input.limits()));
     } catch (XMLStreamException broken) {
       throw new UnreadableDocumentException("the file could not be read", broken);
     }
   }
 
-  private static List<ReadPart> slides(byte[] content, int maxPartChars) throws XMLStreamException {
+  private static List<ReadPart> slides(byte[] content, ReadLimits limits) throws XMLStreamException {
     XMLStreamReader r = SafeXml.open(content);
-    OdfBlocks collector = new OdfBlocks();
+    OdfBlocks collector = new OdfBlocks(new CellBudget(limits));
     Set<String> hiddenStyles = new HashSet<>();
     List<ReadPart> parts = new ArrayList<>();
     String styleName = null;
@@ -152,7 +154,7 @@ public final class OdpReader implements DocumentReader {
                 shownTitle,
                 String.join("\n\n", slide),
                 String.join("\n\n", notes),
-                maxPartChars);
+                limits.maxPartChars());
           }
         }
         collector.accept(r);

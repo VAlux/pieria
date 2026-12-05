@@ -33,7 +33,9 @@ import javax.xml.stream.XMLStreamReader;
 public final class OdsReader implements DocumentReader {
 
   private static final String MIMETYPE = "application/vnd.oasis.opendocument.spreadsheet";
-  private static final int MAX_COLUMN = 1 << 20;
+  /** The real column limit of a spreadsheet; a value beyond it is hostile padding. */
+  private static final int MAX_COLUMN = 16_384;
+  private static final long MAX_REPEAT_ATTRIBUTE = 1 << 20;
 
   private static final DocumentFormat FORMAT =
       new DocumentFormat(
@@ -157,11 +159,15 @@ public final class OdsReader implements DocumentReader {
             paragraph = new StringBuilder();
           }
         } else if (inCell && paragraphDepth > 0) {
+          int before = paragraph.length();
           OdfText.inline(paragraph, r);
+          budget.chars(paragraph.length() - before);
         }
       } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
         if (skipping == 0 && inCell && paragraphDepth > 0) {
+          int before = paragraph.length();
           OdfText.characters(paragraph, r.getText());
+          budget.chars(paragraph.length() - before);
         }
       } else if (event == XMLStreamConstants.END_ELEMENT) {
         String ns = r.getNamespaceURI();
@@ -254,16 +260,25 @@ public final class OdsReader implements DocumentReader {
     return parts;
   }
 
-  /** The repeat count of a run; 1 when absent or unreadable, never below 1. */
+  /**
+   * The repeat count of a run: 1 when absent or below 1, at most a million (more only matters to a
+   * run that holds a value, which the limit refuses anyway).
+   *
+   * @throws UnreadableDocumentException when the attribute is not a number
+   */
   private static long repeat(XMLStreamReader r, String attribute) {
     String declared = r.getAttributeValue(OdfPackage.TABLE, attribute);
     if (declared == null) {
       return 1;
     }
     try {
-      return Math.max(1, Long.parseLong(declared.strip()));
+      return Math.min(MAX_REPEAT_ATTRIBUTE, Math.max(1, Long.parseLong(declared.strip())));
     } catch (NumberFormatException notANumber) {
-      return 1;
+      boolean digits = declared.strip().matches("\\d+");
+      if (digits) { // too big for a long
+        return MAX_REPEAT_ATTRIBUTE;
+      }
+      throw new UnreadableDocumentException("the file could not be read", notANumber);
     }
   }
 

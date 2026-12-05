@@ -137,7 +137,8 @@ class OdsReaderTests extends DocumentReaderContractTests {
                     "S",
                     row(str("A"), str("B"), "<table:table-cell table:number-columns-repeated=\"1000000\"/>"),
                     row(str("1"), str("2"), "<table:table-cell table:number-columns-repeated=\"1000000\"/>"))));
-    assertThat(doc.parts()).isNotEmpty();
+    var overview = doc.parts().get(0).text();
+    assertThat(overview).contains("Columns: A, B").doesNotContain("Column C");
   }
 
   @Test
@@ -201,7 +202,8 @@ class OdsReaderTests extends DocumentReaderContractTests {
                     "a.ods",
                     null,
                     ReadLimits.standard()));
-    assertThat(doc.parts()).extracting(ReadPart::label).allMatch(l -> l.contains("Visible"));
+    assertThat(doc.parts()).isNotEmpty();
+    assertThat(doc.parts()).extracting(ReadPart::label).noneMatch(l -> l.contains("Secret"));
   }
 
   @Test
@@ -215,5 +217,73 @@ class OdsReaderTests extends DocumentReaderContractTests {
                     row(str("Note")),
                     row("<table:table-cell office:value-type=\"string\"><text:p>one</text:p><text:p>two</text:p></table:table-cell>"))));
     assertThat(doc.parts().stream().map(ReadPart::text).reduce("", String::concat)).contains("one\ntwo");
+  }
+
+  @Test
+  void aValueFarToTheRightIsRefusedNotPadded() {
+    byte[] bytes =
+        ods(
+            "",
+            sheet(
+                "S",
+                row(
+                    str("A"),
+                    "<table:table-cell table:number-columns-repeated=\"1048000\"/>",
+                    str("far"))));
+    assertThatThrownBy(() -> read(bytes)).isInstanceOf(UnreadableDocumentException.class);
+  }
+
+  @Test
+  void aFarEmptyRunWithNoValueAfterItStaysSmall() {
+    String one =
+        sheet("S", row(str("A"), "<table:table-cell table:number-columns-repeated=\"1048000\"/>"));
+    var doc = read(ods("", one, one.replace("\"S\"", "\"T\""), one.replace("\"S\"", "\"U\"")));
+    assertThat(doc.parts()).hasSize(3);
+    assertThat(doc.parts()).allSatisfy(p -> assertThat(p.text().length()).isLessThan(200));
+  }
+
+  @Test
+  void hugeRepeatCountsDoNotOverflow() {
+    String big = "9223372036854775807";
+    byte[] columns =
+        ods(
+            "",
+            sheet(
+                "S",
+                row(
+                    "<table:table-cell table:number-columns-repeated=\"" + big + "\"/>",
+                    "<table:table-cell table:number-columns-repeated=\"" + big + "\"/>",
+                    str("x"))));
+    byte[] rows =
+        ods(
+            "",
+            sheet(
+                "S",
+                "<table:table-row table:number-rows-repeated=\"" + big + "\"><table:table-cell/></table:table-row>",
+                "<table:table-row table:number-rows-repeated=\"" + big + "\"><table:table-cell/></table:table-row>",
+                row(str("x"))));
+    assertThatThrownBy(() -> read(columns)).isInstanceOf(UnreadableDocumentException.class);
+    assertThat(read(rows).parts()).isNotEmpty();
+  }
+
+  @Test
+  void malformedRepeatAttributesAreUnreadable() {
+    byte[] bytes =
+        ods(
+            "",
+            sheet("S", "<table:table-row table:number-rows-repeated=\"lots\">" + str("x") + "</table:table-row>"));
+    assertThatThrownBy(() -> read(bytes)).isInstanceOf(UnreadableDocumentException.class);
+  }
+
+  @Test
+  void manySpaceElementsInACellAreBounded() {
+    String cell =
+        "<table:table-cell office:value-type=\"string\"><text:p>"
+            + "x<text:s text:c=\"1000\"/>".repeat(50_000)
+            + "</text:p></table:table-cell>";
+    long start = System.nanoTime();
+    var doc = read(ods("", sheet("S", row(str("H")), row(cell))));
+    assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(5_000);
+    assertThat(doc.parts().stream().mapToInt(p -> p.text().length()).sum()).isLessThan(5_000_000);
   }
 }

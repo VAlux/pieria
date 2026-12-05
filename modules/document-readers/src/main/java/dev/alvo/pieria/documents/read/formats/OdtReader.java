@@ -6,6 +6,7 @@ import dev.alvo.pieria.documents.read.Probe;
 import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.OdfBlocks;
 import dev.alvo.pieria.documents.read.support.OdfPackage;
 import dev.alvo.pieria.documents.read.support.SafeXml;
@@ -55,7 +56,7 @@ public final class OdtReader implements DocumentReader {
     SafeZip zip = SafeZip.open(input.bytes(), input.limits());
     OdfPackage pkg = OdfPackage.open(zip);
     try {
-      String markdown = markdown(pkg.content());
+      String markdown = markdown(pkg.content(), new CellBudget(input.limits()));
       return new ReadDocument(
           pkg.title(), pkg.date(), SectionParts.of(markdown, input.limits().maxPartChars()));
     } catch (XMLStreamException broken) {
@@ -63,9 +64,9 @@ public final class OdtReader implements DocumentReader {
     }
   }
 
-  private static String markdown(byte[] content) throws XMLStreamException {
+  private static String markdown(byte[] content, CellBudget budget) throws XMLStreamException {
     XMLStreamReader r = SafeXml.open(content);
-    OdfBlocks collector = new OdfBlocks();
+    OdfBlocks collector = new OdfBlocks(budget);
     while (r.hasNext()) {
       r.next();
       collector.accept(r);
