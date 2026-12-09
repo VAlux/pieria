@@ -232,10 +232,33 @@ class EpubReaderTests extends DocumentReaderContractTests {
   void aBookWhoseTextOutgrowsTheBudgetIsRefused() {
     // 150 nested quotes prefix every line, so a small page renders to far more text than its bytes.
     String page = "<blockquote>".repeat(150) + "a<br>".repeat(2000);
-    ReadLimits limits = new ReadLimits(10_000, 100L << 20, 100_000, 1_000, 2_000_000L, 7_000, 50);
+    ReadLimits limits = new ReadLimits(10_000, 100L << 20, 100_000, 1_000, 2_000_000L, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000);
     byte[] book = Fixtures.epub(List.of(new EpubChapter("c.xhtml", Fixtures.xhtml(page))), null, null, null);
     assertThatThrownBy(() -> new EpubReader().read(new ReadInput(book, "b.epub", null, limits)))
         .isInstanceOf(UnreadableDocumentException.class)
         .hasMessageContaining("too large");
+  }
+
+  @Test
+  void aSmallBookWhoseChapterHoldsMoreElementsThanTheLimitIsRefused() {
+    String chapter = Fixtures.xhtml("<p>a</p>".repeat(600_000));
+    byte[] book = Fixtures.epub(List.of(new EpubChapter("c.xhtml", chapter)), null, null, null);
+
+    assertThat(book.length).isLessThan(100_000);
+    assertThatThrownBy(() -> read(book))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file is too large to read safely");
+  }
+
+  @Test
+  void aTableOfContentsLargerThanTheMarkupLimitIsRefused() {
+    String nav = "<html><body><nav epub:type=\"toc\"><ol>"
+        + "<li><a href=\"c.xhtml\">Chapter</a></li>".repeat(200) + "</ol></nav></body></html>";
+    byte[] book = Fixtures.epub(List.of(new EpubChapter("c.xhtml", Fixtures.xhtml("<p>short</p>"))), nav, null, null);
+    ReadLimits limits = ReadLimits.standard().withMarkup(2_000, 500_000);
+
+    assertThatThrownBy(() -> new EpubReader().read(new ReadInput(book, "b.epub", null, limits)))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file is too large to read safely");
   }
 }

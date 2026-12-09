@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class SafeZipTests {
 
   private static ReadLimits limits(int entries, long entryBytes, long totalBytes) {
-    return new ReadLimits(entries, entryBytes, totalBytes, 1_000, 2_000_000, 7_000, 50);
+    return new ReadLimits(entries, entryBytes, totalBytes, 1_000, 2_000_000, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000);
   }
 
   /** Streams {@code megabytes} MB of zeros through the deflater: tiny on disk, never in memory. */

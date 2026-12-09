@@ -90,7 +90,7 @@ public final class XlsxReader implements DocumentReader {
     OoxmlPackage pkg = OoxmlPackage.open(zip);
     try {
       Workbook workbook = workbook(workbookXml, pkg.relationships(WORKBOOK));
-      CellBudget budget = new CellBudget(limits);
+      CellBudget budget = new CellBudget(input);
       List<String> shared = sharedStrings(zip.bytes(SHARED_STRINGS), budget);
       Styles styles = styles(zip.bytes(STYLES));
       List<ReadPart> parts = new ArrayList<>();

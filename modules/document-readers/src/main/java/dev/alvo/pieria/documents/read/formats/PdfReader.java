@@ -5,17 +5,25 @@ import dev.alvo.pieria.documents.read.DocumentReader;
 import dev.alvo.pieria.documents.read.Probe;
 import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
+import dev.alvo.pieria.documents.read.ReadLimits;
 import dev.alvo.pieria.documents.read.ReadPart;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.SectionSplitter;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.Writer;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
+import org.apache.pdfbox.io.RandomAccessStreamCache;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.apache.tika.exception.EncryptedDocumentException;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
@@ -35,6 +43,12 @@ import org.xml.sax.helpers.DefaultHandler;
  * the pages (bookmarks, embedded-file headers, form values) becomes one extra part labelled
  * {@code bookmarks and form fields}. A PDF that needs a user password is refused (the decryption
  * provider is deliberately not shipped); one with only an owner password is read.
+ *
+ * <p>PDFBox keeps every glyph of a page in memory until the page ends, and a few kilobytes of
+ * compressed content can draw millions of them. So before Tika extracts anything, a counting pass
+ * over the loaded document refuses a page that draws more than {@link ReadLimits#maxPageGlyphs()}
+ * glyphs, and a document whose glyphs outrun {@link ReadLimits#maxTextChars(long)} for its size;
+ * that pass keeps nothing.
  */
 public final class PdfReader implements DocumentReader {
 
@@ -80,11 +94,11 @@ public final class PdfReader implements DocumentReader {
   @Override
   public ReadDocument read(ReadInput input) {
     Metadata metadata = new Metadata();
-    PageHandler handler = new PageHandler(new CellBudget(input.limits()));
+    PageHandler handler = new PageHandler(new CellBudget(input));
     ParseContext context = new ParseContext();
     context.set(PDFParserConfig.class, TEXT_ONLY_CONFIG);
     try (InputStream in = new ByteArrayInputStream(input.bytes())) {
-      new PDFParser().parse(in, handler, metadata, context);
+      new GlyphBoundedParser(input).parse(in, handler, metadata, context);
     } catch (UnreadableDocumentException e) {
       throw e;
     } catch (EncryptedDocumentException e) {
@@ -140,6 +154,65 @@ public final class PdfReader implements DocumentReader {
     Date modified = metadata.getDate(TikaCoreProperties.MODIFIED);
     Date date = modified != null ? modified : metadata.getDate(TikaCoreProperties.CREATED);
     return date == null ? null : date.toInstant();
+  }
+
+  /**
+   * Tika's PDF parser, which checks the document it loaded with {@link GlyphCounter} before it
+   * extracts any text. Tika reads an in-memory stream through this overload.
+   */
+  private static final class GlyphBoundedParser extends PDFParser {
+    private final transient ReadInput input;
+
+    GlyphBoundedParser(ReadInput input) {
+      this.input = input;
+    }
+
+    @Override
+    protected PDDocument getPDDocument(
+        InputStream stream,
+        String password,
+        RandomAccessStreamCache.StreamCacheCreateFunction streamCache,
+        Metadata metadata,
+        ParseContext context)
+        throws IOException {
+      PDDocument document = super.getPDDocument(stream, password, streamCache, metadata, context);
+      try {
+        new GlyphCounter(input).writeText(document, Writer.nullWriter());
+      } catch (IOException | RuntimeException e) {
+        document.close();
+        throw e;
+      }
+      return document;
+    }
+  }
+
+  /**
+   * Counts the glyphs each page draws without keeping them: a page over
+   * {@link ReadLimits#maxPageGlyphs()} is too large, and every glyph is charged to a
+   * {@link CellBudget} for the file, as the extracted characters will be.
+   */
+  private static final class GlyphCounter extends PDFTextStripper {
+    private final int maxPageGlyphs;
+    private final CellBudget budget;
+    private int onPage;
+
+    GlyphCounter(ReadInput input) {
+      this.maxPageGlyphs = input.limits().maxPageGlyphs();
+      this.budget = new CellBudget(input);
+    }
+
+    @Override
+    protected void startPage(PDPage page) {
+      onPage = 0;
+    }
+
+    @Override
+    protected void processTextPosition(TextPosition text) {
+      if (++onPage > maxPageGlyphs) {
+        throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
+      }
+      budget.chars(1);
+    }
   }
 
   /**

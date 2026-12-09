@@ -7,6 +7,8 @@ import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadLimits;
 import dev.alvo.pieria.documents.read.ReadPart;
+import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.SectionParts;
 import dev.alvo.pieria.documents.read.support.TextDecoding;
 import dev.alvo.pieria.tools.html.HtmlToMarkdown;
@@ -20,10 +22,14 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
+import org.jsoup.parser.Parser;
 
 /**
  * Web pages: jsoup parses the page, {@link HtmlToMarkdown} turns it into Markdown, and each heading
  * section ({@code h1} to {@code h6}) is one part. Scripts, styles and hidden content never reach the text.
+ * jsoup builds the whole tree in memory, a few hundred bytes per element, so a page over
+ * {@link ReadLimits#maxMarkupBytes()} or with more than {@link ReadLimits#maxMarkupElements()} start
+ * tags is refused before it is parsed.
  */
 public final class HtmlReader implements DocumentReader {
 
@@ -75,12 +81,41 @@ public final class HtmlReader implements DocumentReader {
 
   @Override
   public ReadDocument read(ReadInput input) {
-    Document page = Jsoup.parse(decode(input.bytes()), input.url() == null ? "" : input.url());
+    Document page = parse(input.bytes(), input.url() == null ? "" : input.url(), input.limits(), Parser.htmlParser());
     String title = page.title().strip();
     return new ReadDocument(
         title.isEmpty() ? null : title,
         null,
-        sections(markdown(page), Map.of(), null, input.limits()));
+        new CellBudget(input).parts(sections(markdown(page), Map.of(), null, input.limits())));
+  }
+
+  /**
+   * Markup parsed with {@code parser}, once it is known to fit the markup limits: its bytes, then its
+   * start tags, counted on the decoded text before jsoup builds anything.
+   *
+   * @throws UnreadableDocumentException when the markup is over a limit
+   */
+  static Document parse(byte[] bytes, String baseUri, ReadLimits limits, Parser parser) {
+    if (bytes.length > limits.maxMarkupBytes()) {
+      throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
+    }
+    String markup = decode(bytes);
+    if (startTags(markup) > limits.maxMarkupElements()) {
+      throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
+    }
+    return Jsoup.parse(markup, baseUri, parser);
+  }
+
+  /** {@code <} followed by a letter: every element jsoup could create starts with one. */
+  private static long startTags(String markup) {
+    long count = 0;
+    for (int at = markup.indexOf('<'); at >= 0 && at + 1 < markup.length(); at = markup.indexOf('<', at + 1)) {
+      char next = markup.charAt(at + 1);
+      if ((next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z')) {
+        count++;
+      }
+    }
+    return count;
   }
 
   /**

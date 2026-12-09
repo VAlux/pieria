@@ -1,6 +1,7 @@
 package dev.alvo.pieria.documents.read.formats;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.alvo.pieria.documents.read.DocumentReader;
 import dev.alvo.pieria.documents.read.DocumentReaderContractTests;
@@ -9,7 +10,9 @@ import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadLimits;
 import dev.alvo.pieria.documents.read.ReadPart;
+import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -153,5 +156,27 @@ class HtmlReaderTests extends DocumentReaderContractTests {
 
   private boolean recognizes(String s) {
     return reader().recognizes(Probe.of(utf8(s), null, ReadLimits.standard()));
+  }
+
+  @Test
+  void aPageWithMoreElementsThanTheLimitIsRefusedBeforeItIsParsed() {
+    byte[] dense = utf8("<html><head><title>t</title></head><body>" + "<p>a</p>".repeat(600_000) + "</body></html>");
+
+    long started = System.nanoTime();
+    assertThatThrownBy(() -> read(dense))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file is too large to read safely");
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+  }
+
+  @Test
+  void aPageLargerThanTheMarkupLimitIsRefused() {
+    byte[] page = utf8("<html><head><title>t</title></head><body><p>" + "word ".repeat(400) + "</p></body></html>");
+    ReadLimits limits = ReadLimits.standard().withMarkup(1_000, 500_000);
+
+    assertThatThrownBy(
+            () -> new HtmlReader().read(new ReadInput(page, "a.html", null, limits)))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file is too large to read safely");
   }
 }

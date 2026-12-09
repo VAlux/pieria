@@ -13,6 +13,16 @@ import org.junit.jupiter.api.Test;
 
 class TableRendererTests {
 
+  /** A table read on its own, from a file large enough that only the total limit applies. */
+  private static List<ReadPart> render(String sheetName, List<Row> rows, ReadLimits limits) {
+    return TableRenderer.render(sheetName, rows, limits, budget(limits));
+  }
+
+  private static CellBudget budget(ReadLimits limits) {
+    return new CellBudget(limits, limits.maxTotalBytes());
+  }
+
+
   private static Row row(int n, String... cells) {
     return new Row(n, List.of(cells));
   }
@@ -24,7 +34,7 @@ class TableRendererTests {
             row(1, "Client", "Amount", "Due"),
             row(2, "Acme", "1200", "2026-12-10"),
             row(3, "Bolt", "80", ""));
-    var parts = TableRenderer.render("Q3", rows, ReadLimits.standard());
+    var parts = render("Q3", rows, ReadLimits.standard());
     assertThat(parts.get(0).label()).isEqualTo("sheet Q3, overview");
     assertThat(parts.get(0).locator()).containsEntry("sheet", "Q3").containsEntry("overview", true);
     assertThat(parts.get(0).text())
@@ -50,7 +60,7 @@ class TableRendererTests {
     for (int i = 2; i <= 121; i++) {
       rows.add(row(i, "v" + i));
     }
-    var parts = TableRenderer.render("S", rows, ReadLimits.standard().withRowsPerPart(50));
+    var parts = render("S", rows, ReadLimits.standard().withRowsPerPart(50));
     assertThat(parts.stream().skip(1).map(ReadPart::label))
         .containsExactly("sheet S, rows 2–51", "sheet S, rows 52–101", "sheet S, rows 102–121");
   }
@@ -61,7 +71,7 @@ class TableRendererTests {
     for (int i = 2; i <= 40; i++) {
       rows.add(row(i, "x".repeat(500)));
     }
-    var parts = TableRenderer.render(null, rows, ReadLimits.standard());
+    var parts = render(null, rows, ReadLimits.standard());
     assertThat(parts.size()).isGreaterThan(3);
     assertThat(parts).allSatisfy(p -> assertThat(p.text().length()).isLessThanOrEqualTo(7_000));
   }
@@ -69,7 +79,7 @@ class TableRendererTests {
   @Test
   void blankAndDuplicateHeaders() {
     var parts =
-        TableRenderer.render(
+        render(
             null,
             List.of(row(1, "", "Name", "Name"), row(2, "a", "b", "c")),
             ReadLimits.standard());
@@ -80,7 +90,7 @@ class TableRendererTests {
   @Test
   void skipsLeadingEmptyRows() {
     var parts =
-        TableRenderer.render(
+        render(
             "S",
             List.of(row(1), row(2, "", " "), row(3, "H"), row(4, "x")),
             ReadLimits.standard());
@@ -91,7 +101,7 @@ class TableRendererTests {
   @Test
   void csvHasNoSheetInLabels() {
     var parts =
-        TableRenderer.render(
+        render(
             null,
             List.of(row(1, "A", "B"), row(2, "x", "1"), row(3, "y", "2")),
             ReadLimits.standard());
@@ -103,10 +113,10 @@ class TableRendererTests {
 
   @Test
   void tooManyCellsIsUnreadable() {
-    var limits = new ReadLimits(10, 1, 1, 1, 3, 7_000, 50);
+    var limits = new ReadLimits(10, 1, 1, 1, 3, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000);
     assertThatThrownBy(
             () ->
-                TableRenderer.render(
+                render(
                     null, List.of(row(1, "a", "b"), row(2, "c", "d")), limits))
         .isInstanceOf(UnreadableDocumentException.class)
         .hasMessage("the file is too large to read safely");
@@ -114,7 +124,7 @@ class TableRendererTests {
 
   @Test
   void noRowsYieldsNoParts() {
-    assertThat(TableRenderer.render(null, List.of(row(1)), ReadLimits.standard())).isEmpty();
+    assertThat(render(null, List.of(row(1)), ReadLimits.standard())).isEmpty();
   }
 
   @Test
@@ -126,7 +136,7 @@ class TableRendererTests {
       values.add("v" + i + "-" + "x".repeat(400));
     }
     var parts =
-        TableRenderer.render(
+        render(
             null, List.of(new Row(1, header), new Row(2, values)), ReadLimits.standard());
     var rowParts = parts.stream().filter(p -> p.label().startsWith("rows")).toList();
     assertThat(rowParts.size()).isGreaterThan(1);
@@ -143,7 +153,7 @@ class TableRendererTests {
   @Test
   void aSingleGiantCellIsHardCut() {
     var parts =
-        TableRenderer.render(
+        render(
             null,
             List.of(row(1, "A"), row(2, "y".repeat(20_000))),
             ReadLimits.standard());
@@ -163,7 +173,7 @@ class TableRendererTests {
       values.add("v");
     }
     var parts =
-        TableRenderer.render(
+        render(
             null, List.of(new Row(1, header), new Row(2, values)), ReadLimits.standard());
     var overview = parts.stream().filter(p -> p.label().equals("overview")).toList();
     assertThat(overview.size()).isGreaterThan(1);
@@ -175,7 +185,7 @@ class TableRendererTests {
   @Test
   void columnsWithNoValuesAreLeftOutOfTheOverview() {
     var rows = List.of(row(1, "Name", "Unused", "Note"), row(2, "Acme", "", "x"), row(3, "Bolt", " ", "y"));
-    String overview = TableRenderer.render("S", rows, ReadLimits.standard()).get(0).text();
+    String overview = render("S", rows, ReadLimits.standard()).get(0).text();
     assertThat(overview).contains("Columns: Name, Note").doesNotContain("Unused");
   }
 
@@ -188,7 +198,12 @@ class TableRendererTests {
         standard.maxRepeat(),
         standard.maxCells(),
         standard.maxPartChars(),
-        standard.rowsPerPart());
+        standard.rowsPerPart(),
+        standard.maxExpansion(),
+        standard.minTextChars(),
+        standard.maxMarkupBytes(),
+        standard.maxMarkupElements(),
+        standard.maxPageGlyphs());
   }
 
   @Test
@@ -199,16 +214,16 @@ class TableRendererTests {
     for (int i = 2; i < 200; i++) {
       rows.add(row(i, "v", "w"));
     }
-    assertThatThrownBy(() -> TableRenderer.render("S", rows, tiny(100_000)))
+    assertThatThrownBy(() -> render("S", rows, tiny(100_000)))
         .isInstanceOf(UnreadableDocumentException.class)
         .hasMessageContaining("too large");
-    assertThat(TableRenderer.render("S", rows, ReadLimits.standard())).isNotEmpty();
+    assertThat(render("S", rows, ReadLimits.standard())).isNotEmpty();
   }
 
   @Test
   void aGiantHeaderIsRefusedBeforeAnythingLargeIsBuilt() {
     var rows = List.of(row(1, "H".repeat(1_000_000), "b"), row(2, "v", "w"));
-    assertThatThrownBy(() -> TableRenderer.render("S", rows, tiny(10_000)))
+    assertThatThrownBy(() -> render("S", rows, tiny(10_000)))
         .isInstanceOf(UnreadableDocumentException.class);
   }
 
@@ -229,7 +244,7 @@ class TableRendererTests {
       rows.add(new Row(r, List.of(cells)));
     }
     long start = System.nanoTime();
-    var parts = TableRenderer.render("S", rows, ReadLimits.standard());
+    var parts = render("S", rows, ReadLimits.standard());
     assertThat((System.nanoTime() - start) / 1_000_000).isLessThan(5_000);
     assertThat(parts.get(0).text()).contains("c2 — numbers from 2 to 2");
   }
@@ -241,7 +256,7 @@ class TableRendererTests {
     for (int i = 2; i < 10_100; i++) {
       rows.add(row(i, "v" + i));
     }
-    String overview = TableRenderer.render("S", rows, ReadLimits.standard()).get(0).text();
+    String overview = render("S", rows, ReadLimits.standard()).get(0).text();
     assertThat(overview).contains("Id — more than 10000 distinct values");
   }
 
@@ -253,8 +268,8 @@ class TableRendererTests {
       rows.add(row(i, "item" + i, "value" + i));
     }
     ReadLimits limits = tiny(10_000);
-    assertThat(TableRenderer.render("One", rows, limits)).isNotEmpty(); // each sheet alone fits
-    CellBudget workbook = new CellBudget(limits);
+    assertThat(render("One", rows, limits)).isNotEmpty(); // each sheet alone fits
+    CellBudget workbook = budget(limits);
     assertThatThrownBy(
             () -> {
               for (String sheet : List.of("One", "Two", "Three", "Four", "Five")) {
@@ -273,7 +288,7 @@ class TableRendererTests {
       rows.add(row(i, "v" + i));
     }
     String name = "N".repeat(100_000);
-    var parts = TableRenderer.render(name, rows, ReadLimits.standard().withRowsPerPart(1));
+    var parts = render(name, rows, ReadLimits.standard().withRowsPerPart(1));
     assertThat(parts).hasSizeGreaterThan(300);
     assertThat(parts).allSatisfy(p -> {
       assertThat(p.label().length()).isLessThan(230);

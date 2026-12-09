@@ -1,6 +1,7 @@
 package dev.alvo.pieria.documents.read.formats;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.alvo.pieria.documents.read.DocumentReader;
 import dev.alvo.pieria.documents.read.DocumentReaderContractTests;
@@ -10,7 +11,9 @@ import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadLimits;
 import dev.alvo.pieria.documents.read.ReadPart;
+import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -179,5 +182,18 @@ class DocxReaderTests extends DocumentReaderContractTests {
     String text = read(Fixtures.docx(body(boxed))).parts().get(0).text();
     assertThat(text).contains("before").contains("inside");
     assertThat(text.indexOf("inside")).isEqualTo(text.lastIndexOf("inside"));
+  }
+
+  @Test
+  void aFewKilobytesThatInflateToMillionsOfCharactersAreRefused() {
+    String paragraph = p("a".repeat(1_000));
+    byte[] bomb = Fixtures.docx(body(Collections.nCopies(3_000, paragraph).toArray(String[]::new)));
+    ReadLimits limits = ReadLimits.standard().withExpansion(50, 0);
+
+    assertThat(bomb.length).isLessThan(30_000);
+    assertThatThrownBy(
+            () -> reader().read(new ReadInput(bomb, "bomb.docx", null, limits)))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage(EXPANDS);
   }
 }

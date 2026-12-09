@@ -7,6 +7,7 @@ import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadPart;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.OoxmlPackage;
 import dev.alvo.pieria.documents.read.support.SafeXml;
 import dev.alvo.pieria.documents.read.support.SafeZip;
@@ -90,7 +91,7 @@ public final class PptxReader implements DocumentReader {
         String notes = notesText(pkg, zip, path);
         SlideParts.add(parts, number, slide.title, slide.text, notes, input.limits().maxPartChars());
       }
-      return new ReadDocument(pkg.title(), pkg.modified(), parts);
+      return new ReadDocument(pkg.title(), pkg.modified(), new CellBudget(input).parts(parts));
     } catch (XMLStreamException broken) {
       throw new UnreadableDocumentException("the file could not be read", broken);
     }

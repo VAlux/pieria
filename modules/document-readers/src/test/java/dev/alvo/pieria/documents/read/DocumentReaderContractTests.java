@@ -85,4 +85,20 @@ public abstract class DocumentReaderContractTests {
       }
     }
   }
+
+  /** The expansion guard is charged by every reader, so a reader that forgets it is caught here. */
+  @Test
+  void textBeyondTheExpansionGuardIsRefused() {
+    ReadLimits none = ReadLimits.standard().withExpansion(0, 0);
+    for (Fixture f : fixtures()) {
+      assertThatThrownBy(() -> reader().read(new ReadInput(f.bytes(), f.fileName(), null, none)))
+          .as(f.fileName())
+          .isInstanceOf(UnreadableDocumentException.class)
+          .hasMessage(EXPANDS);
+    }
+  }
+
+  /** The refusal people see for a file that decodes to far more text than its size allows. */
+  protected static final String EXPANDS =
+      "this file expands to far more text than its size — refusing to read it safely";
 }

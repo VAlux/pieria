@@ -56,7 +56,7 @@ public final class OdtReader implements DocumentReader {
     SafeZip zip = SafeZip.open(input.bytes(), input.limits());
     OdfPackage pkg = OdfPackage.open(zip);
     try {
-      String markdown = markdown(pkg.content(), new CellBudget(input.limits()));
+      String markdown = markdown(pkg.content(), new CellBudget(input));
       return new ReadDocument(
           pkg.title(), pkg.date(), SectionParts.of(markdown, input.limits().maxPartChars()));
     } catch (XMLStreamException broken) {

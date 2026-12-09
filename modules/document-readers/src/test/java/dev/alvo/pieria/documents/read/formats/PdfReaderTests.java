@@ -10,17 +10,22 @@ import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadLimits;
 import dev.alvo.pieria.documents.read.ReadPart;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
@@ -166,7 +171,7 @@ class PdfReaderTests extends DocumentReaderContractTests {
     String line = "word ".repeat(10).strip();
     String text = String.join("\n", java.util.Collections.nCopies(40, line));
     ReadLimits small =
-        new ReadLimits(10_000, 100L << 20, 200L << 20, 1_000, 2_000_000L, 200, 50);
+        new ReadLimits(10_000, 100L << 20, 200L << 20, 1_000, 2_000_000L, 200, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000);
 
     ReadDocument doc = read(pdf(null, text, "Beta page"), small);
 
@@ -222,10 +227,65 @@ class PdfReaderTests extends DocumentReaderContractTests {
 
   @Test
   void extractedTextBeyondTheTotalBudgetIsRefused() {
-    ReadLimits tiny = new ReadLimits(10_000, 100L << 20, 20L, 1_000, 2_000_000L, 7_000, 50);
+    ReadLimits tiny = new ReadLimits(10_000, 100L << 20, 20L, 1_000, 2_000_000L, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000);
 
     assertThatThrownBy(() -> read(pdf(null, "Alpha page and more words than twenty chars"), tiny))
         .isInstanceOf(UnreadableDocumentException.class)
         .hasMessage("the file is too large to read safely");
   }
+
+  /**
+   * {@code pages} pages that all draw one shared, Flate-compressed content stream of
+   * {@code glyphsPerPage} glyphs, so the file stays a few kilobytes however much it draws.
+   */
+  private static byte[] denseText(int pages, int glyphsPerPage) throws IOException {
+    StringBuilder content = new StringBuilder("BT /F1 12 Tf 72 720 Td\n");
+    String line = "(" + "A".repeat(100) + ") Tj\n";
+    for (int drawn = 0; drawn < glyphsPerPage; drawn += 100) {
+      content.append(line);
+    }
+    content.append("ET\n");
+    try (PDDocument doc = new PDDocument()) {
+      PDStream stream =
+          new PDStream(
+              doc,
+              new ByteArrayInputStream(content.toString().getBytes(StandardCharsets.ISO_8859_1)),
+              COSName.FLATE_DECODE);
+      PDResources resources = new PDResources();
+      resources.put(COSName.getPDFName("F1"), new PDType1Font(Standard14Fonts.FontName.HELVETICA));
+      for (int i = 0; i < pages; i++) {
+        PDPage page = new PDPage();
+        page.setResources(resources);
+        page.setContents(stream);
+        doc.addPage(page);
+      }
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      doc.save(out);
+      return out.toByteArray();
+    }
+  }
+
+  @Test
+  void aPageDrawingMoreGlyphsThanTheLimitIsRefusedQuickly() throws IOException {
+    byte[] bomb = denseText(1, 700_000);
+
+    long started = System.nanoTime();
+    assertThat(bomb.length).isLessThan(20_000);
+    assertThatThrownBy(() -> read(bomb))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file is too large to read safely");
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(10));
+  }
+
+  @Test
+  void pagesThatTogetherExpandFarBeyondTheFileSizeAreRefused() throws IOException {
+    byte[] bomb = denseText(40, 100_000);
+    ReadLimits limits = ReadLimits.standard().withExpansion(50, 0);
+
+    assertThat(bomb.length * 50L).isLessThan(4_000_000L);
+    assertThatThrownBy(() -> read(bomb, limits))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage(EXPANDS);
+  }
 }
+

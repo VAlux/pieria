@@ -7,6 +7,7 @@ import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadPart;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.SectionParts;
 import dev.alvo.pieria.documents.read.support.SectionSplitter;
 import dev.alvo.pieria.documents.read.support.TextDecoding;
@@ -86,7 +87,10 @@ public final class RtfReader implements DocumentReader {
   public ReadDocument read(ReadInput input) {
     Tokenizer t = new Tokenizer(input.bytes());
     t.run();
-    return new ReadDocument(t.title(), t.date(), parts(t.paragraphs, input.limits().maxPartChars()));
+    return new ReadDocument(
+        t.title(),
+        t.date(),
+        new CellBudget(input).parts(parts(t.paragraphs, input.limits().maxPartChars())));
   }
 
   private record Paragraph(int level, String text) {}

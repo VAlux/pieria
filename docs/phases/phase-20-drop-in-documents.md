@@ -26,7 +26,8 @@ Pieria keeps the original, ingests it in the background, and stamps every memory
    the drop time (a link uses its fetch time).
 6. Tables share one renderer: a Java-built overview per sheet, then rows in groups, each row written
    with its column headers; spreadsheet dates become ISO dates.
-7. No extraction budget: every part of every document is extracted; the file limit is the only bound.
+7. No extraction budget: every part of every document is extracted. The file limit and the reader
+   safety limits below are the only bounds; a file over one is refused, never cut short.
 8. Link fetching refuses loopback, link-local, unspecified, multicast and reserved addresses; private
    LAN addresses are allowed.
 9. "Open the original": PDF opens in the browser at the cited page, a link opens the live URL, every
@@ -83,6 +84,20 @@ Reader safety limits live in `ReadLimits.standard()`: 10,000 zip entries; 100 MB
 total uncompressed; OpenDocument repeat runs expand at most 1,000 times and only when they hold a
 value; 2,000,000 non-empty cells per workbook; part text at most 7,000 characters. XML goes through
 `SafeXml` (any DOCTYPE is refused), zips through `SafeZip`.
+
+Three more limits keep a small hostile file from exhausting memory or the model:
+
+- **Expansion guard.** A document may produce at most 50 characters per byte of the file, never
+  less than 32,000,000 and never more than the 200 MB total; past it the file is refused with "this
+  file expands to far more text than its size — refusing to read it safely". Every reader charges
+  its text to one `CellBudget` built from the input, so the guard cannot be skipped.
+- **Web pages and e-book chapters.** jsoup builds the whole tree, a few hundred bytes per element,
+  so one page, chapter, nav document or NCX over 25 MB, or with more than 500,000 start tags, is
+  refused before it is parsed.
+- **PDF pages.** PDFBox keeps every glyph of a page until the page ends, so a counting pass over
+  the loaded document, which keeps nothing, refuses a page drawing more than 500,000 glyphs (a dense
+  printed page draws a few thousand) and a document whose glyphs pass the expansion guard, before
+  Tika extracts any text.
 
 ## Endpoints
 

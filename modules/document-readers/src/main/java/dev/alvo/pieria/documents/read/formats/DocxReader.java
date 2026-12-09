@@ -6,6 +6,7 @@ import dev.alvo.pieria.documents.read.Probe;
 import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.OoxmlPackage;
 import dev.alvo.pieria.documents.read.support.SafeXml;
 import dev.alvo.pieria.documents.read.support.SafeZip;
@@ -73,7 +74,9 @@ public final class DocxReader implements DocumentReader {
     try {
       String markdown = markdown(document, headingLevels(zip.bytes(STYLES)));
       return new ReadDocument(
-          pkg.title(), pkg.modified(), SectionParts.of(markdown, input.limits().maxPartChars()));
+          pkg.title(),
+          pkg.modified(),
+          new CellBudget(input).parts(SectionParts.of(markdown, input.limits().maxPartChars())));
     } catch (XMLStreamException broken) {
       throw new UnreadableDocumentException("the file could not be read", broken);
     }

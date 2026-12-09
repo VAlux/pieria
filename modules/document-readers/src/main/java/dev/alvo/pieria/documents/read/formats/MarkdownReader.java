@@ -6,6 +6,7 @@ import dev.alvo.pieria.documents.read.Probe;
 import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadPart;
+import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.SectionParts;
 import dev.alvo.pieria.documents.read.support.TextDecoding;
 import java.util.List;
@@ -41,6 +42,6 @@ public final class MarkdownReader implements DocumentReader {
     Matcher title = TITLE.matcher(text);
     String titleText = title.find() ? title.group(1) : null;
     List<ReadPart> parts = SectionParts.of(text, input.limits().maxPartChars());
-    return new ReadDocument(titleText, null, parts);
+    return new ReadDocument(titleText, null, new CellBudget(input).parts(parts));
   }
 }

@@ -97,7 +97,7 @@ class DelimitedTextReaderTests extends DocumentReaderContractTests {
 
   @Test
   void parsingStopsOnceFieldsExceedMaxCells() {
-    var limits = new ReadLimits(10, 1, 1, 1, 5, 7_000, 50);
+    var limits = new ReadLimits(10, 1, 1, 1, 5, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000);
     String text = "a,b,c\n,,\n,,\n";
     org.assertj.core.api.Assertions.assertThatThrownBy(
             () ->

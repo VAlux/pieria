@@ -93,15 +93,8 @@ public final class TableRenderer {
 
   /**
    * Render {@code rows}; {@code sheetName} is null for CSV/TSV. Empty rows are dropped and the first
-   * remaining row is the header.
-   */
-  public static List<ReadPart> render(String sheetName, List<Row> rows, ReadLimits limits) {
-    return render(sheetName, rows, limits, new CellBudget(limits));
-  }
-
-  /**
-   * As {@link #render(String, List, ReadLimits)}, counting what is rendered against a budget
-   * shared with the other sheets of the same document.
+   * remaining row is the header. What is rendered is counted against {@code budget}, which the
+   * other sheets of the same document share.
    */
   public static List<ReadPart> render(
       String fullSheetName, List<Row> rows, ReadLimits limits, CellBudget budget) {

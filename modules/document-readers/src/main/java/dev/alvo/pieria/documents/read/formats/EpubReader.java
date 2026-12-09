@@ -26,14 +26,14 @@ import java.util.regex.Pattern;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
-import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.parser.Parser;
 
 /**
  * E-books ({@code .epub}): the package's spine gives the chapter order, each chapter is a web page
- * read as Markdown, and every heading section of a chapter is one part. A book whose
+ * read as Markdown, and every heading section of a chapter is one part. Each chapter, the nav
+ * document and the NCX are held to the markup limits on their own, as a web page is. A book whose
  * {@code encryption.xml} protects anything other than fonts is refused as DRM.
  */
 public final class EpubReader implements DocumentReader {
@@ -93,10 +93,10 @@ public final class EpubReader implements DocumentReader {
     }
     Opf opf = parseOpf(opfBytes, limits);
     String folder = folderOf(opfPath);
-    Map<String, String> names = tocNames(zip, opf, folder);
+    Map<String, String> names = tocNames(zip, opf, folder, limits);
 
     List<ReadPart> parts = new ArrayList<>();
-    CellBudget budget = new CellBudget(limits);
+    CellBudget budget = new CellBudget(input);
     Set<String> seen = new HashSet<>();
     int number = 0;
     for (Itemref ref : opf.spine()) {
@@ -110,7 +110,7 @@ public final class EpubReader implements DocumentReader {
         continue;
       }
       number++;
-      String markdown = HtmlReader.markdown(Jsoup.parse(HtmlReader.decode(bytes)));
+      String markdown = HtmlReader.markdown(HtmlReader.parse(bytes, "", limits, Parser.htmlParser()));
       budget.chars(markdown.length());
       if (markdown.isBlank()) {
         continue;
@@ -246,14 +246,14 @@ public final class EpubReader implements DocumentReader {
   }
 
   /** Zip path of a chapter file to its table-of-contents name: the EPUB 3 nav, then the EPUB 2 NCX. */
-  private static Map<String, String> tocNames(SafeZip zip, Opf opf, String opfFolder) {
+  private static Map<String, String> tocNames(SafeZip zip, Opf opf, String opfFolder, ReadLimits limits) {
     Map<String, String> names = new LinkedHashMap<>();
     for (Item item : opf.manifest().values()) {
       if (item.properties() != null && List.of(item.properties().split("\\s+")).contains("nav")) {
         String path = resolve(opfFolder, item.href());
         byte[] bytes = path == null ? null : zip.bytes(path);
         if (bytes != null) {
-          navNames(bytes, folderOf(path), names);
+          navNames(bytes, folderOf(path), names, limits);
         }
       }
     }
@@ -264,15 +264,15 @@ public final class EpubReader implements DocumentReader {
       String path = ncx ? resolve(opfFolder, item.href()) : null;
       byte[] bytes = path == null ? null : zip.bytes(path);
       if (bytes != null) {
-        ncxNames(bytes, folderOf(path), names);
+        ncxNames(bytes, folderOf(path), names, limits);
       }
     }
     return names;
   }
 
   /** The nav document is XHTML, so like a chapter it is read as a web page, not as strict XML. */
-  private static void navNames(byte[] bytes, String folder, Map<String, String> names) {
-    Document page = Jsoup.parse(HtmlReader.decode(bytes));
+  private static void navNames(byte[] bytes, String folder, Map<String, String> names, ReadLimits limits) {
+    Document page = HtmlReader.parse(bytes, "", limits, Parser.htmlParser());
     Element toc = null;
     for (Element nav : page.select("nav")) {
       if (toc == null) {
@@ -300,8 +300,8 @@ public final class EpubReader implements DocumentReader {
    * tables of contents nearly always declare a DOCTYPE, which SafeXml refuses. jsoup resolves no DTD
    * and no external entity, so this still touches no network or file; the NCX only supplies names.
    */
-  private static void ncxNames(byte[] bytes, String folder, Map<String, String> names) {
-    Document ncx = Jsoup.parse(HtmlReader.decode(bytes), "", Parser.xmlParser());
+  private static void ncxNames(byte[] bytes, String folder, Map<String, String> names, ReadLimits limits) {
+    Document ncx = HtmlReader.parse(bytes, "", limits, Parser.xmlParser());
     for (Element point : ncx.select("navPoint")) {
       Element label = point.selectFirst("> navLabel > text");
       Element content = point.selectFirst("> content");

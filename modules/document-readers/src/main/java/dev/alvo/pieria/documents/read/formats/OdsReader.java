@@ -66,17 +66,16 @@ public final class OdsReader implements DocumentReader {
     SafeZip zip = SafeZip.open(input.bytes(), input.limits());
     OdfPackage pkg = OdfPackage.open(zip);
     try {
-      List<ReadPart> parts = sheets(pkg.content(), input.limits());
+      List<ReadPart> parts = sheets(pkg.content(), input.limits(), new CellBudget(input));
       return new ReadDocument(pkg.title(), pkg.date(), parts);
     } catch (XMLStreamException broken) {
       throw new UnreadableDocumentException("the file could not be read", broken);
     }
   }
 
-  private static List<ReadPart> sheets(byte[] content, ReadLimits limits)
+  private static List<ReadPart> sheets(byte[] content, ReadLimits limits, CellBudget budget)
       throws XMLStreamException {
     XMLStreamReader r = SafeXml.open(content);
-    CellBudget budget = new CellBudget(limits);
     Set<String> hiddenStyles = new HashSet<>();
     List<ReadPart> parts = new ArrayList<>();
     String styleName = null;

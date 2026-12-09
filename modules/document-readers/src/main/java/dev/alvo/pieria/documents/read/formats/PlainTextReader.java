@@ -6,6 +6,7 @@ import dev.alvo.pieria.documents.read.Probe;
 import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadPart;
+import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.SectionSplitter;
 import dev.alvo.pieria.documents.read.support.TextDecoding;
 import java.util.ArrayList;
@@ -39,6 +40,6 @@ public final class PlainTextReader implements DocumentReader {
         parts.add(new ReadPart(new LinkedHashMap<>(), "part " + (parts.size() + 1), body));
       }
     }
-    return new ReadDocument(null, null, parts);
+    return new ReadDocument(null, null, new CellBudget(input).parts(parts));
   }
 }

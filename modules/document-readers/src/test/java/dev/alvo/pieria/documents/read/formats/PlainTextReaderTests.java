@@ -60,4 +60,21 @@ class PlainTextReaderTests extends DocumentReaderContractTests {
         reader().read(new ReadInput(utf8("  \n"), "a.txt", null, ReadLimits.standard()));
     assertThat(doc.parts()).isEmpty();
   }
+
+  @Test
+  void aLargeOrdinaryTextFileIsReadUnderTheExpansionGuard() {
+    java.util.Random random = new java.util.Random(7);
+    StringBuilder text = new StringBuilder();
+    while (text.length() < 2_000_000) {
+      for (int i = 0, n = 3 + random.nextInt(8); i < n; i++) {
+        text.append((char) ('a' + random.nextInt(26)));
+      }
+      text.append(random.nextInt(12) == 0 ? "\n\n" : " ");
+    }
+    ReadLimits limits = ReadLimits.standard().withExpansion(50, 0);
+
+    ReadDocument doc = reader().read(new ReadInput(utf8(text.toString()), "big.txt", null, limits));
+
+    assertThat(doc.parts()).hasSizeGreaterThan(250);
+  }
 }

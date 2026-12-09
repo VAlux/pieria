@@ -6,6 +6,7 @@ import dev.alvo.pieria.documents.read.Probe;
 import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.TableRenderer;
 import dev.alvo.pieria.documents.read.support.TableRenderer.Row;
 import dev.alvo.pieria.documents.read.support.TextDecoding;
@@ -58,7 +59,7 @@ public final class DelimitedTextReader implements DocumentReader {
     String text = TextDecoding.decode(input.bytes());
     char delimiter = detectDelimiter ? detectDelimiter(text) : '\t';
     List<Row> rows = parse(text, delimiter, input.limits().maxCells());
-    return new ReadDocument(null, null, TableRenderer.render(null, rows, input.limits()));
+    return new ReadDocument(null, null, TableRenderer.render(null, rows, input.limits(), new CellBudget(input)));
   }
 
   /** {@code ;} when the first record has more {@code ;} than {@code ,} fields, else {@code ,}. */
