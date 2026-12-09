@@ -22,10 +22,14 @@ import java.util.Map;
 import java.util.TimeZone;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDDocumentNameDictionary;
+import org.apache.pdfbox.pdmodel.PDEmbeddedFilesNameTreeNode;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDStream;
+import org.apache.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification;
+import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
@@ -286,6 +290,38 @@ class PdfReaderTests extends DocumentReaderContractTests {
     assertThatThrownBy(() -> read(bomb, limits))
         .isInstanceOf(UnreadableDocumentException.class)
         .hasMessage(EXPANDS);
+  }
+
+  /**
+   * Tika parses attachments with an AutoDetectParser it builds itself when the context names none,
+   * which loads Tika's configuration through ServiceLoader and fails in the native image. The reader
+   * names its own extractor, so an attachment is never parsed and its text never appears.
+   */
+  @Test
+  void anAttachedFileIsNotParsed() throws IOException {
+    byte[] attachment = pdf(null, "Attachment secret words");
+    byte[] bytes;
+    try (PDDocument doc = document(null, "Host page")) {
+      PDEmbeddedFile embedded = new PDEmbeddedFile(doc, new ByteArrayInputStream(attachment));
+      embedded.setSubtype("application/pdf");
+      embedded.setSize(attachment.length);
+      PDComplexFileSpecification file = new PDComplexFileSpecification();
+      file.setFile("inner.pdf");
+      file.setFileUnicode("inner.pdf");
+      file.setEmbeddedFile(embedded);
+      file.setEmbeddedFileUnicode(embedded);
+      PDEmbeddedFilesNameTreeNode tree = new PDEmbeddedFilesNameTreeNode();
+      tree.setNames(Map.of("inner.pdf", file));
+      PDDocumentNameDictionary names = new PDDocumentNameDictionary(doc.getDocumentCatalog());
+      names.setEmbeddedFiles(tree);
+      doc.getDocumentCatalog().setNames(names);
+      bytes = save(doc);
+    }
+
+    ReadDocument doc = read(bytes);
+
+    assertThat(doc.parts()).extracting(ReadPart::label).containsExactly("page 1");
+    assertThat(doc.parts()).allSatisfy(part -> assertThat(part.text()).doesNotContain("Attachment secret"));
   }
 }
 

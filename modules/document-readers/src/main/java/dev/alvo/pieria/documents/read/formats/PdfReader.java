@@ -25,12 +25,16 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.apache.tika.exception.EncryptedDocumentException;
+import org.apache.tika.extractor.EmbeddedDocumentExtractor;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
+import org.apache.tika.parser.EmptyParser;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.pdf.PDFParser;
 import org.apache.tika.parser.pdf.PDFParserConfig;
 import org.xml.sax.Attributes;
+import org.xml.sax.ContentHandler;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
 
@@ -38,10 +42,12 @@ import org.xml.sax.helpers.DefaultHandler;
  * PDF ({@code .pdf}): one part per page that has text, labelled {@code page N}. A page longer than
  * the part size is split into consecutive parts sharing its page locator. Text is taken from
  * Tika's {@link PDFParser} directly (no AutoDetectParser, no ServiceLoader, so it also works in the
- * native image); OCR and image extraction are off, so a scanned PDF yields no parts. The title is the
- * document's metadata title; the date is its modified date, else its created date. Text Tika writes outside
- * the pages (bookmarks, embedded-file headers, form values) becomes one extra part labelled
- * {@code bookmarks and form fields}. A PDF that needs a user password is refused (the decryption
+ * native image); OCR and image extraction are off, so a scanned PDF yields no parts. Files attached
+ * to the PDF are not read: the parse context names an extractor that declines every embedded
+ * document and {@link EmptyParser} as the parser for them, since with neither Tika would build an
+ * AutoDetectParser of its own. The title is the document's metadata title; the date is its modified
+ * date, else its created date. Text Tika writes outside the pages (bookmarks, form values) becomes
+ * one extra part labelled {@code bookmarks and form fields}. A PDF that needs a user password is refused (the decryption
  * provider is deliberately not shipped); one with only an owner password is read.
  *
  * <p>PDFBox keeps every glyph of a page in memory until the page ends, and a few kilobytes of
@@ -97,6 +103,8 @@ public final class PdfReader implements DocumentReader {
     PageHandler handler = new PageHandler(new CellBudget(input));
     ParseContext context = new ParseContext();
     context.set(PDFParserConfig.class, TEXT_ONLY_CONFIG);
+    context.set(EmbeddedDocumentExtractor.class, NoEmbeddedDocuments.INSTANCE);
+    context.set(Parser.class, EmptyParser.INSTANCE);
     try (InputStream in = new ByteArrayInputStream(input.bytes())) {
       new GlyphBoundedParser(input).parse(in, handler, metadata, context);
     } catch (UnreadableDocumentException e) {
@@ -154,6 +162,21 @@ public final class PdfReader implements DocumentReader {
     Date modified = metadata.getDate(TikaCoreProperties.MODIFIED);
     Date date = modified != null ? modified : metadata.getDate(TikaCoreProperties.CREATED);
     return date == null ? null : date.toInstant();
+  }
+
+  /** Declines every embedded document, so none is parsed and no parser is ever built for one. */
+  private enum NoEmbeddedDocuments implements EmbeddedDocumentExtractor {
+    INSTANCE;
+
+    @Override
+    public boolean shouldParseEmbedded(Metadata metadata) {
+      return false;
+    }
+
+    @Override
+    public void parseEmbedded(InputStream stream, ContentHandler handler, Metadata metadata, boolean outputHtml) {
+      // Never asked: shouldParseEmbedded declines everything.
+    }
   }
 
   /**
@@ -217,8 +240,8 @@ public final class PdfReader implements DocumentReader {
 
   /**
    * Starts a page buffer at each {@code <div class="page">} and closes it at the matching
-   * {@code </div>}; body text outside any page (bookmarks, embedded-file headers, form values that
-   * Tika writes after the last page) goes to {@link #outside}. Every character is charged.
+   * {@code </div>}; body text outside any page (bookmarks and form values that Tika writes after the
+   * last page) goes to {@link #outside}. Every character is charged.
    */
   private static final class PageHandler extends DefaultHandler {
     final List<String> pages = new ArrayList<>();

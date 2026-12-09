@@ -76,7 +76,10 @@ keys namespaced to the document, kept out of clusters and the wiki. Files and pa
 `modules/document-readers` is plain Java: no Spring, storage, model or network code. It depends on
 `shared`, Tika's PDF module (moved from `daemon`, exclusions unchanged) and tika-core. One class per
 format behind `DocumentReader`, listed explicitly in `DocumentReaders.standard()`; no
-`AutoDetectParser`, no `ServiceLoader`. `shared` gained jsoup, `HtmlToMarkdown` and `AddressGuard`
+`AutoDetectParser`, no `ServiceLoader`. Tika builds an `AutoDetectParser` (through `TikaConfig` and
+`ServiceLoader`) for a PDF's attachments whenever the parse context names no parser, so `PdfReader`
+names an extractor that declines every embedded document and `EmptyParser`: attachments are not
+read. `shared` gained jsoup, `HtmlToMarkdown` and `AddressGuard`
 (moved from `harvesters`) so there is one copy.
 
 Formats: PDF; Word, Excel and PowerPoint (`.docx`, `.xlsx`, `.pptx` and macro-enabled twins);
