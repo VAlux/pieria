@@ -69,4 +69,26 @@ class SafeXmlTests {
       java.nio.file.Files.deleteIfExists(dtd);
     }
   }
+
+  /**
+   * The JDK's own StAX parser is the one whose hardening SafeXml relies on; a provider named on the
+   * classpath or in a system property (Woodstox, say) must not replace it.
+   */
+  @Test
+  void theJdkParserIsUsedWhateverProviderIsConfigured() throws Exception {
+    String property = "javax.xml.stream.XMLInputFactory";
+    String previous = System.getProperty(property);
+    System.setProperty(property, "com.example.NoSuchXmlInputFactory");
+    try {
+      XMLStreamReader reader = SafeXml.open("<a>text</a>".getBytes(StandardCharsets.UTF_8));
+      assertThat(reader.next()).isEqualTo(XMLStreamConstants.START_ELEMENT);
+    } finally {
+      if (previous == null) {
+        System.clearProperty(property);
+      } else {
+        System.setProperty(property, previous);
+      }
+    }
+  }
 }
+

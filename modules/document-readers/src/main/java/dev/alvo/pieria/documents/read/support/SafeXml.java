@@ -8,7 +8,11 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
-/** StAX with DTDs, external entities and entity expansion off; a DOCTYPE is refused outright. */
+/**
+ * StAX with DTDs, external entities and entity expansion off; a DOCTYPE is refused outright. Always
+ * the JDK's own parser, whose handling of these properties is what this relies on, never a provider
+ * found on the classpath or named in a system property.
+ */
 public final class SafeXml {
 
   private SafeXml() {}
@@ -51,7 +55,7 @@ public final class SafeXml {
   }
 
   private static XMLInputFactory factory(boolean reportDtd) {
-    XMLInputFactory factory = XMLInputFactory.newFactory();
+    XMLInputFactory factory = XMLInputFactory.newDefaultFactory();
     factory.setProperty(XMLInputFactory.SUPPORT_DTD, reportDtd);
     factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
     factory.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);

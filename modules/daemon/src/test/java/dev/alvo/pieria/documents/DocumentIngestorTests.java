@@ -561,6 +561,33 @@ class DocumentIngestorTests {
   }
 
   @Test
+  void aLinkWhoseOriginalWasWrittenButNotRecordedIsFetchedAgain() throws Exception {
+    server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    byte[] page = "<html><head><title>Tea page</title></head><body><h1>Tea</h1><p>Oolong steeps for 3 minutes.</p></body></html>"
+      .getBytes(StandardCharsets.UTF_8);
+    server.createContext("/tea", exchange -> {
+      exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+      exchange.sendResponseHeaders(200, page.length);
+      exchange.getResponseBody().write(page);
+      exchange.close();
+    });
+    server.start();
+    String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/tea";
+    documents.insertIfAbsent(new Document(id("d-half"), profileId, DocumentSource.LINK, null, url, null, url, null, null, null,
+      DocumentTrust.OUTSIDE, DocumentIdentity.sessionId(id("d-half")), null, DocumentStatus.QUEUED, null, 0, 0, null, ADDED,
+      null));
+    // A run stopped between writing the fetched page and recording its format.
+    files.write(profileId, id("d-half"), page);
+
+    run(id("d-half"));
+
+    Document document = stored(id("d-half"));
+    assertThat(document.status()).isEqualTo(DocumentStatus.READY);
+    assertThat(document.format()).isEqualTo("html");
+    assertThat(document.title()).isEqualTo("Tea page");
+  }
+
+  @Test
   void aRedirectedLinkIsReadAtTheAddressItEndedUpAt() throws Exception {
     server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     byte[] page = "<html><body><h1>Guide</h1><p>See the <a href=\"next.html\">next chapter</a> on oolong.</p></body></html>"

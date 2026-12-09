@@ -263,12 +263,15 @@ public class DocumentIngestor {
    * The document's bytes, the reader for them and the address they were read from. A link is dated by
    * its fetch, never by what the page says about itself, so {@code datedByFetch} keeps the reader's
    * date out; {@code url} is where the page ended up after redirects, so relative links resolve there.
+   * A link counts as fetched only once its format is recorded: bytes written by a run that stopped
+   * before recording it are fetched again, since a page's type comes from its response, not its bytes.
    */
   private record Original(Document document, byte[] bytes, DocumentReader reader, String url, boolean datedByFetch) {
   }
 
   private Original original(Document document) {
-    if (document.source() == DocumentSource.LINK && !files.exists(document.profileId(), document.id())) {
+    if (document.source() == DocumentSource.LINK
+      && (document.format() == null || !files.exists(document.profileId(), document.id()))) {
       Fetched page = fetcher.fetch(document.url());
       DocumentReader reader = readers.forLink(page.contentType(), page.finalUrl(), page.body());
       files.write(document.profileId(), document.id(), page.body());
