@@ -58,7 +58,10 @@ keys namespaced to the document, kept out of clusters and the wiki. Files and pa
   unparseable chunk. A failed run forgets nothing.
 - **Failures are retryable and say why.** A model outage ends the document `failed` with "the model
   wasn't available — retry once it's running"; a cancel ends it `failed` with "cancelled — retry to
-  read it again". A document with no extractable text fails with the OCR message, not `ready`.
+  read it again". A document with no extractable text fails with the OCR message, not `ready`. A run
+  that ends with anything else escaping, even an `Error` such as running out of memory, ends the
+  document `failed` with "the file could not be read", so it can be retried and is not re-read at
+  every start.
 - **Links with a user name or password are refused.** The post-redirect URL is used for reading and
   detection but not stored; identity stays the URL that was dropped.
 - **Upload limits.** 25 MB per file (`413 too_large`), up to 100 files per request

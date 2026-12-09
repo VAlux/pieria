@@ -40,6 +40,11 @@ import java.util.function.Predicate;
  * <p>A cancelled run marks its document failed, so the person can retry it and a restart does not
  * quietly undo the cancel; a run stopped because its document or profile is being removed does not,
  * since the row is about to go.
+ *
+ * <p>A run that ends with anything else escaping the ingestor (an {@link Error} such as running out
+ * of memory or a native-image registration error, or an unexpected exception) marks its document
+ * failed with the generic message when the ingestor had not already recorded a failure, so it can
+ * be retried and is not re-read at every start.
  */
 @Component
 public class DocumentWorker {
@@ -128,6 +133,9 @@ public class DocumentWorker {
       return ingestor.run(run.documentId, progress);
     } catch (TaskCancelledException e) {
       markCancelled(run);
+      throw e;
+    } catch (RuntimeException | Error e) {
+      markFailed(run, e);
       throw e;
     } finally {
       release(run);
@@ -246,6 +254,29 @@ public class DocumentWorker {
             .withResult(document.memoryCount(), Instant.now())));
       } catch (RuntimeException e) {
         log.warn("document {}: could not record the cancel", run.documentId, e);
+      }
+    }
+  }
+
+  /**
+   * Marks a run's document failed after {@code failure} escaped the ingestor, unless it is being
+   * forgotten or its profile deleted, or it already ended (the ingestor records the failures it
+   * knows, such as a model outage, before rethrowing them).
+   */
+  private void markFailed(Run run, Throwable failure) {
+    log.warn("document {}: ingest ended abnormally", run.documentId, failure);
+    synchronized (lock) {
+      if (isHeld(run.documentId, run.profileId)) {
+        return;
+      }
+      try {
+        documents.findById(run.documentId)
+          .filter(document -> document.status() == DocumentStatus.READING || document.status() == DocumentStatus.INGESTING)
+          .ifPresent(document -> documents.update(
+            document.withStatus(DocumentStatus.FAILED, DocumentIngestor.UNREADABLE_MESSAGE)
+              .withResult(document.memoryCount(), Instant.now())));
+      } catch (RuntimeException e) {
+        log.warn("document {}: could not record the failure", run.documentId, e);
       }
     }
   }

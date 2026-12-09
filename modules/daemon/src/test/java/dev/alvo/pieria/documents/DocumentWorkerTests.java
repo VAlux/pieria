@@ -49,6 +49,10 @@ class DocumentWorkerTests {
     final BlockingQueue<String> stopped = new LinkedBlockingQueue<>();
     volatile CountDownLatch gate = new CountDownLatch(0);
     volatile boolean ignoreCancel;
+    /** Thrown by the next run once it starts; an {@link Error} or a {@link RuntimeException}. */
+    volatile Throwable failure;
+    /** Recorded on the document as its failure before {@link #failure} is thrown, as the real ingestor does. */
+    volatile String recordedError;
 
     GatedIngestor() {
       super(null, null, null, null, null, null, null, null);
@@ -57,6 +61,18 @@ class DocumentWorkerTests {
     @Override
     public JsonNode run(String documentId, TaskProgress progress) {
       started.add(documentId);
+      Throwable fail = failure;
+      if (fail != null) {
+        failure = null;
+        if (recordedError != null) {
+          documents.update(documents.findById(documentId).orElseThrow().withStatus(DocumentStatus.FAILED, recordedError));
+        }
+        switch (fail) {
+          case Error error -> throw error;
+          case RuntimeException exception -> throw exception;
+          default -> throw new IllegalArgumentException("failure must be unchecked", fail);
+        }
+      }
       try {
         boolean open = false;
         while (!open) {
@@ -347,5 +363,48 @@ class DocumentWorkerTests {
     assertThat(dataRoot.resolve("documents").resolve(profileId)).doesNotExist();
     assertThat(memories.findProfile("p")).isEmpty();
     assertThat(ingestor.started.poll(300, TimeUnit.MILLISECONDS)).as("nothing else started").isNull();
+  }
+
+  @Test
+  void anErrorDuringARunFailsTheDocumentFreesTheWorkerAndCanBeRetried() throws Exception {
+    String broken = queue("broken", Instant.parse("2026-12-01T00:00:00Z"), DocumentStatus.QUEUED);
+    String next = queue("next", Instant.parse("2026-12-02T00:00:00Z"), DocumentStatus.QUEUED);
+    ingestor.failure = new OutOfMemoryError("simulated");
+
+    assertThat(worker.drainOnce()).isTrue();
+
+    Document failed = awaitStatus(broken, DocumentStatus.FAILED);
+    assertThat(failed.error()).isEqualTo("the file could not be read");
+    assertThat(next(ingestor.started)).isEqualTo(broken);
+    assertThat(next(ingestor.started)).as("the worker was freed").isEqualTo(next);
+    assertThat(next(ingestor.finished)).isEqualTo(next);
+    DocumentService service = new DocumentService(memories, documents, files, null, null, worker, null);
+    assertThat(service.retry("p", broken).status()).isEqualTo(DocumentStatus.QUEUED);
+    assertThat(next(ingestor.started)).as("read again").isEqualTo(broken);
+  }
+
+  @Test
+  void anUnexpectedExceptionFailsADocumentStillBeingRead() throws Exception {
+    String id = queue("doc", Instant.parse("2026-12-01T00:00:00Z"), DocumentStatus.QUEUED);
+    ingestor.failure = new IllegalStateException("simulated");
+
+    worker.drainOnce();
+
+    assertThat(awaitStatus(id, DocumentStatus.FAILED).error()).isEqualTo("the file could not be read");
+  }
+
+  @Test
+  void aFailureTheIngestorAlreadyRecordedKeepsItsMessage() throws Exception {
+    String id = queue("doc", Instant.parse("2026-12-01T00:00:00Z"), DocumentStatus.QUEUED);
+    String after = queue("after", Instant.parse("2026-12-02T00:00:00Z"), DocumentStatus.QUEUED);
+    ingestor.recordedError = "the model wasn't available — retry once it's running";
+    ingestor.failure = new IllegalStateException("model down");
+
+    worker.drainOnce();
+    assertThat(next(ingestor.started)).isEqualTo(id);
+    assertThat(next(ingestor.started)).as("the run has ended").isEqualTo(after);
+
+    assertThat(documents.findById(id).orElseThrow().error())
+      .isEqualTo("the model wasn't available — retry once it's running");
   }
 }
