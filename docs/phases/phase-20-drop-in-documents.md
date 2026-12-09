@@ -102,10 +102,17 @@ Three more limits keep a small hostile file from exhausting memory or the model:
 - **Web pages and e-book chapters.** jsoup builds the whole tree, a few hundred bytes per element,
   so one page, chapter, nav document or NCX over 25 MB, or with more than 500,000 start tags, is
   refused before it is parsed.
-- **PDF pages.** PDFBox keeps every glyph of a page until the page ends, so a counting pass over
-  the loaded document, which keeps nothing, refuses a page drawing more than 500,000 glyphs (a dense
-  printed page draws a few thousand) and a document whose glyphs pass the expansion guard, before
-  Tika extracts any text.
+- **PDF pages.** PDFBox decodes a page's content whole and parses it into tokens before it draws
+  anything, and a few kilobytes of compressed content can decode to gigabytes, all one string or
+  operand list. So before Tika extracts any text, a first pass decodes each page's content streams,
+  and the Form XObjects its resources reach, into a counter that keeps none of the bytes. It refuses
+  a page whose content decodes to more than 32 MB, and a document whose pages together decode to
+  more than the 200 MB total. Parsing 32 MB of one operand list, the worst case the limit allows,
+  fits in a 192 MB heap; 64 MB needed between 256 and 512 MB. A content stream compressed with an
+  image filter is refused, because decoding it would run an image codec. A second pass then parses
+  the pages without keeping their glyphs. PDFBox keeps every glyph of a page until the page ends, so
+  this pass refuses a page that draws more than 500,000 glyphs (a dense printed page draws a few
+  thousand), and a document whose glyphs pass the expansion guard.
 
 ## Endpoints
 

@@ -113,7 +113,7 @@ class TableRendererTests {
 
   @Test
   void tooManyCellsIsUnreadable() {
-    var limits = new ReadLimits(10, 1, 1, 1, 3, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000);
+    var limits = new ReadLimits(10, 1, 1, 1, 3, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000, 32L << 20);
     assertThatThrownBy(
             () ->
                 render(
@@ -203,7 +203,8 @@ class TableRendererTests {
         standard.minTextChars(),
         standard.maxMarkupBytes(),
         standard.maxMarkupElements(),
-        standard.maxPageGlyphs());
+        standard.maxPageGlyphs(),
+        standard.maxPageContentBytes());
   }
 
   @Test

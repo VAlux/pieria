@@ -19,6 +19,9 @@ package dev.alvo.pieria.documents.read;
  *                          tree's size follows
  * @param maxPageGlyphs     glyphs drawn on one PDF page, which the PDF text extractor keeps in
  *                          memory until the page ends
+ * @param maxPageContentBytes decoded bytes of the content streams one PDF page draws (its own and
+ *                          those of the forms its resources reach), which PDFBox decodes whole and
+ *                          parses into tokens before any glyph is drawn
  */
 public record ReadLimits(
     int maxZipEntries,
@@ -32,7 +35,8 @@ public record ReadLimits(
     long minTextChars,
     long maxMarkupBytes,
     int maxMarkupElements,
-    int maxPageGlyphs) {
+    int maxPageGlyphs,
+    long maxPageContentBytes) {
 
   public static ReadLimits standard() {
     return new ReadLimits(
@@ -47,7 +51,8 @@ public record ReadLimits(
         32_000_000L,
         25L << 20,
         500_000,
-        500_000);
+        500_000,
+        32L << 20);
   }
 
   public ReadLimits withRowsPerPart(int rows) {
@@ -63,7 +68,8 @@ public record ReadLimits(
         minTextChars,
         maxMarkupBytes,
         maxMarkupElements,
-        maxPageGlyphs);
+        maxPageGlyphs,
+        maxPageContentBytes);
   }
 
   /** As these limits, with a different expansion guard; see {@link #maxTextChars(long)}. */
@@ -80,7 +86,8 @@ public record ReadLimits(
         minChars,
         maxMarkupBytes,
         maxMarkupElements,
-        maxPageGlyphs);
+        maxPageGlyphs,
+        maxPageContentBytes);
   }
 
   /** As these limits, with different bounds on what reaches the HTML parser. */
@@ -97,7 +104,26 @@ public record ReadLimits(
         minTextChars,
         bytes,
         elements,
-        maxPageGlyphs);
+        maxPageGlyphs,
+        maxPageContentBytes);
+  }
+
+  /** As these limits, with different bounds on what one PDF page may draw. */
+  public ReadLimits withPdfPages(int glyphs, long contentBytes) {
+    return new ReadLimits(
+        maxZipEntries,
+        maxEntryBytes,
+        maxTotalBytes,
+        maxRepeat,
+        maxCells,
+        maxPartChars,
+        rowsPerPart,
+        maxExpansion,
+        minTextChars,
+        maxMarkupBytes,
+        maxMarkupElements,
+        glyphs,
+        contentBytes);
   }
 
   /**

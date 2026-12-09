@@ -220,7 +220,7 @@ class XlsxReaderTests extends DocumentReaderContractTests {
     for (int i = 1; i <= 30; i++) {
       rows.append(row(i, n("A" + i, "1"), n("B" + i, "2")));
     }
-    ReadLimits tight = new ReadLimits(10_000, 100L << 20, 200L << 20, 1_000, 20, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000);
+    ReadLimits tight = new ReadLimits(10_000, 100L << 20, 200L << 20, 1_000, 20, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000, 32L << 20);
     assertThatThrownBy(() -> read(Fixtures.xlsx("S", rows.toString()), tight))
         .isInstanceOf(UnreadableDocumentException.class)
         .hasMessage("the file is too large to read safely");
@@ -267,7 +267,7 @@ class XlsxReaderTests extends DocumentReaderContractTests {
             null,
             false,
             Fixtures.XLSX_MAIN);
-    ReadLimits tight = new ReadLimits(10_000, 100L << 20, 50_000, 1_000, 2_000_000L, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000);
+    ReadLimits tight = new ReadLimits(10_000, 100L << 20, 50_000, 1_000, 2_000_000L, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000, 32L << 20);
     assertThatThrownBy(() -> read(book, tight))
         .isInstanceOf(UnreadableDocumentException.class)
         .hasMessage("the file is too large to read safely");

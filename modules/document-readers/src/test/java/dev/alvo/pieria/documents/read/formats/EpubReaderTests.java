@@ -232,7 +232,7 @@ class EpubReaderTests extends DocumentReaderContractTests {
   void aBookWhoseTextOutgrowsTheBudgetIsRefused() {
     // 150 nested quotes prefix every line, so a small page renders to far more text than its bytes.
     String page = "<blockquote>".repeat(150) + "a<br>".repeat(2000);
-    ReadLimits limits = new ReadLimits(10_000, 100L << 20, 100_000, 1_000, 2_000_000L, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000);
+    ReadLimits limits = new ReadLimits(10_000, 100L << 20, 100_000, 1_000, 2_000_000L, 7_000, 50, 50, 32_000_000L, 25L << 20, 500_000, 500_000, 32L << 20);
     byte[] book = Fixtures.epub(List.of(new EpubChapter("c.xhtml", Fixtures.xhtml(page))), null, null, null);
     assertThatThrownBy(() -> new EpubReader().read(new ReadInput(book, "b.epub", null, limits)))
         .isInstanceOf(UnreadableDocumentException.class)

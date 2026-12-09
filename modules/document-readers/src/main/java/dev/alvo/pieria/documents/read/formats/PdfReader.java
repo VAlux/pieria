@@ -11,17 +11,31 @@ import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import dev.alvo.pieria.documents.read.support.CellBudget;
 import dev.alvo.pieria.documents.read.support.SectionSplitter;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.Writer;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
+import org.apache.pdfbox.filter.Filter;
+import org.apache.pdfbox.filter.FilterFactory;
 import org.apache.pdfbox.io.RandomAccessStreamCache;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.apache.tika.exception.EncryptedDocumentException;
@@ -50,11 +64,17 @@ import org.xml.sax.helpers.DefaultHandler;
  * one extra part labelled {@code bookmarks and form fields}. A PDF that needs a user password is refused (the decryption
  * provider is deliberately not shipped); one with only an owner password is read.
  *
- * <p>PDFBox keeps every glyph of a page in memory until the page ends, and a few kilobytes of
- * compressed content can draw millions of them. So before Tika extracts anything, a counting pass
- * over the loaded document refuses a page that draws more than {@link ReadLimits#maxPageGlyphs()}
- * glyphs, and a document whose glyphs outrun {@link ReadLimits#maxTextChars(long)} for its size;
- * that pass keeps nothing.
+ * <p>A few kilobytes of compressed content can decode to gigabytes, and PDFBox decodes a page's
+ * content whole and parses it into tokens before anything is drawn, so one huge string or operand
+ * list exhausts memory during parsing. Before Tika extracts anything, two passes run over the
+ * loaded document. The first decodes each page's content streams, and the Form XObjects its
+ * resources reach, into a counter that keeps none of the decoded bytes. It refuses a page whose
+ * content decodes to more than {@link ReadLimits#maxPageContentBytes()} and a document whose pages
+ * together decode to more than {@link ReadLimits#maxTotalBytes()}. Only then does the second pass
+ * parse the pages: PDFBox keeps every glyph of a page until the page ends, so it refuses a page that
+ * draws more than {@link ReadLimits#maxPageGlyphs()} glyphs, and a document whose glyphs outrun
+ * {@link ReadLimits#maxTextChars(long)} for its size. The second pass keeps no glyphs. What its
+ * parsing holds at once is bounded by the first pass's per-page limit.
  */
 public final class PdfReader implements DocumentReader {
 
@@ -112,8 +132,8 @@ public final class PdfReader implements DocumentReader {
     } catch (EncryptedDocumentException e) {
       throw new UnreadableDocumentException(ENCRYPTED_MESSAGE, e);
     } catch (Exception | LinkageError | StackOverflowError e) {
-      if (handler.tooLarge) {
-        throw new UnreadableDocumentException(CellBudget.TOO_LARGE, e);
+      if (handler.refusal != null) {
+        throw new UnreadableDocumentException(handler.refusal.getMessage(), e);
       }
       throw new UnreadableDocumentException(UNREADABLE_MESSAGE, e);
     }
@@ -180,8 +200,9 @@ public final class PdfReader implements DocumentReader {
   }
 
   /**
-   * Tika's PDF parser, which checks the document it loaded with {@link GlyphCounter} before it
-   * extracts any text. Tika reads an in-memory stream through this overload.
+   * Tika's PDF parser, which checks the document it loaded with {@link ContentMeasure} and then
+   * {@link GlyphCounter} before it extracts any text. Tika reads an in-memory stream through this
+   * overload.
    */
   private static final class GlyphBoundedParser extends PDFParser {
     private final transient ReadInput input;
@@ -200,12 +221,188 @@ public final class PdfReader implements DocumentReader {
         throws IOException {
       PDDocument document = super.getPDDocument(stream, password, streamCache, metadata, context);
       try {
+        new ContentMeasure(input.limits()).measure(document);
         new GlyphCounter(input).writeText(document, Writer.nullWriter());
       } catch (IOException | RuntimeException e) {
         document.close();
         throw e;
       }
       return document;
+    }
+  }
+
+  /**
+   * Measures what each page's content decodes to without keeping it. It counts the page's content
+   * streams and every Form XObject its resources reach, recursively. Each form is counted once per
+   * page, and the walk stops at the depth past which PDFBox skips forms. These are the streams text
+   * extraction parses. It never runs Type 3 glyph procedures or annotation appearances, and it
+   * skips images. A stream is decoded filter by filter into a counter rather than through
+   * {@link COSStream#createInputStream()}, which would decode it whole into memory first. A filter
+   * chain's intermediate result is held, and refused past the page limit. Only the filters a content
+   * stream can carry are run: a content stream compressed with an image filter is refused, because
+   * decoding it would run an image codec. Data that fails to decode is counted up to the failure,
+   * and parsing meets the same failure later.
+   */
+  private static final class ContentMeasure {
+    /** PDFBox skips a form nested deeper than this when it draws one. */
+    private static final int MAX_FORM_DEPTH = 50;
+
+    private static final Set<COSName> CONTENT_FILTERS =
+        Set.of(
+            COSName.FLATE_DECODE,
+            COSName.FLATE_DECODE_ABBREVIATION,
+            COSName.LZW_DECODE,
+            COSName.LZW_DECODE_ABBREVIATION,
+            COSName.ASCII_HEX_DECODE,
+            COSName.ASCII_HEX_DECODE_ABBREVIATION,
+            COSName.ASCII85_DECODE,
+            COSName.ASCII85_DECODE_ABBREVIATION,
+            COSName.RUN_LENGTH_DECODE,
+            COSName.RUN_LENGTH_DECODE_ABBREVIATION,
+            COSName.CRYPT);
+
+    private final long maxPage;
+    private final long maxTotal;
+    private long onPage;
+    private long total;
+
+    ContentMeasure(ReadLimits limits) {
+      this.maxPage = limits.maxPageContentBytes();
+      this.maxTotal = limits.maxTotalBytes();
+    }
+
+    void measure(PDDocument document) throws IOException {
+      for (PDPage page : document.getPages()) {
+        onPage = 0;
+        COSBase contents = page.getCOSObject().getDictionaryObject(COSName.CONTENTS);
+        if (contents instanceof COSStream stream) {
+          measure(stream);
+        } else if (contents instanceof COSArray array) {
+          for (int i = 0; i < array.size(); i++) {
+            if (array.getObject(i) instanceof COSStream stream) {
+              measure(stream);
+            }
+          }
+        }
+        PDResources resources = page.getResources();
+        if (resources != null) {
+          forms(resources.getCOSObject(), Collections.newSetFromMap(new IdentityHashMap<>()), 1);
+        }
+      }
+    }
+
+    private void forms(COSDictionary resources, Set<COSStream> seen, int depth) throws IOException {
+      if (resources == null || depth > MAX_FORM_DEPTH) {
+        return;
+      }
+      COSDictionary xobjects = resources.getCOSDictionary(COSName.XOBJECT);
+      if (xobjects == null) {
+        return;
+      }
+      for (COSName name : xobjects.keySet()) {
+        if (xobjects.getDictionaryObject(name) instanceof COSStream form
+            && COSName.FORM.equals(form.getCOSName(COSName.SUBTYPE))
+            && seen.add(form)) {
+          measure(form);
+          forms(form.getCOSDictionary(COSName.RESOURCES), seen, depth + 1);
+        }
+      }
+    }
+
+    private void measure(COSStream stream) throws IOException {
+      List<Filter> filters = filters(stream);
+      OutputStream counter = new Counter();
+      try (InputStream raw = stream.createRawInputStream()) {
+        InputStream in = raw;
+        for (int i = 0; i < filters.size(); i++) {
+          if (i == filters.size() - 1) {
+            filters.get(i).decode(in, counter, stream, i);
+            return;
+          }
+          Held held = new Held(maxPage);
+          filters.get(i).decode(in, held, stream, i);
+          in = held.toInputStream();
+        }
+        in.transferTo(counter);
+      } catch (IOException e) {
+        // Broken data: what decoded is counted, and parsing meets the same failure.
+      }
+    }
+
+    /** The stream's filters, once each in order as PDFBox applies them; refused if any is not a content filter. */
+    private static List<Filter> filters(COSStream stream) throws IOException {
+      COSBase named = stream.getFilters();
+      List<COSName> names = new ArrayList<>();
+      if (named instanceof COSName name) {
+        names.add(name);
+      } else if (named instanceof COSArray array) {
+        for (int i = 0; i < array.size(); i++) {
+          if (!(array.getObject(i) instanceof COSName name)) {
+            throw new UnreadableDocumentException(UNREADABLE_MESSAGE);
+          }
+          names.add(name);
+        }
+      }
+      Set<Filter> filters = new LinkedHashSet<>();
+      for (COSName name : names) {
+        if (!CONTENT_FILTERS.contains(name)) {
+          throw new UnreadableDocumentException(UNREADABLE_MESSAGE);
+        }
+        filters.add(FilterFactory.INSTANCE.getFilter(name));
+      }
+      return List.copyOf(filters);
+    }
+
+    private void charge(int bytes) {
+      onPage += bytes;
+      total += bytes;
+      if (onPage > maxPage || total > maxTotal) {
+        throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
+      }
+    }
+
+    /** Counts what is written to it and keeps none of it. */
+    private final class Counter extends OutputStream {
+      @Override
+      public void write(int b) {
+        charge(1);
+      }
+
+      @Override
+      public void write(byte[] b, int off, int len) {
+        charge(len);
+      }
+    }
+
+    /** One stage of a filter chain, held for the next and refused past the page limit. */
+    private static final class Held extends ByteArrayOutputStream {
+      private final long max;
+
+      Held(long max) {
+        this.max = max;
+      }
+
+      @Override
+      public synchronized void write(int b) {
+        check(1);
+        super.write(b);
+      }
+
+      @Override
+      public synchronized void write(byte[] b, int off, int len) {
+        check(len);
+        super.write(b, off, len);
+      }
+
+      private void check(int more) {
+        if ((long) count + more > max) {
+          throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
+        }
+      }
+
+      InputStream toInputStream() {
+        return new ByteArrayInputStream(buf, 0, count);
+      }
     }
   }
 
@@ -250,7 +447,7 @@ public final class PdfReader implements DocumentReader {
     StringBuilder page;
     int divDepth;
     boolean inBody;
-    boolean tooLarge;
+    UnreadableDocumentException refusal;
 
     PageHandler(CellBudget budget) {
       this.budget = budget;
@@ -298,7 +495,7 @@ public final class PdfReader implements DocumentReader {
       try {
         budget.chars(text.length());
       } catch (UnreadableDocumentException e) {
-        tooLarge = true;
+        refusal = e;
         throw new IllegalStateException(e.getMessage(), e);
       }
       target.append(text);
