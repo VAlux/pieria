@@ -15,8 +15,9 @@ package dev.alvo.pieria.documents.read;
  *                          {@code minTextChars}; see {@link #maxTextChars(long)}
  * @param minTextChars      characters any document may produce whatever its size
  * @param maxMarkupBytes    bytes of one web page or e-book chapter handed to the HTML parser
- * @param maxMarkupElements start tags in one web page or e-book chapter, which is what the parsed
- *                          tree's size follows
+ * @param maxMarkupElements markup starts ({@code <} before a letter, {@code !}, {@code ?} or
+ *                          {@code /}) in one web page, e-book chapter, nav document or NCX; every node
+ *                          of the parsed tree, text included, follows from one
  * @param maxPageGlyphs     glyphs drawn on one PDF page, which the PDF text extractor keeps in
  *                          memory until the page ends
  * @param maxPageContentBytes decoded bytes of the content streams one PDF page draws (its own and

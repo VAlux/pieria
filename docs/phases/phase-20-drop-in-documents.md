@@ -99,9 +99,11 @@ Three more limits keep a small hostile file from exhausting memory or the model:
   less than 32,000,000 and never more than the 200 MB total; past it the file is refused with "this
   file expands to far more text than its size — refusing to read it safely". Every reader charges
   its text to one `CellBudget` built from the input, so the guard cannot be skipped.
-- **Web pages and e-book chapters.** jsoup builds the whole tree, a few hundred bytes per element,
-  so one page, chapter, nav document or NCX over 25 MB, or with more than 500,000 start tags, is
-  refused before it is parsed.
+- **Web pages and e-book chapters.** jsoup builds the whole tree, a few hundred bytes per node,
+  so one page, chapter, nav document or NCX over 25 MB, or with more than 500,000 markup starts, is
+  refused before it is parsed. A markup start is `<` followed by a letter, `!`, `?` or `/`, so
+  comments, bogus comments and end tags count as well as elements, and the text nodes between them
+  are bounded by the same count.
 - **PDF pages.** PDFBox decodes a page's content whole and parses it into tokens before it draws
   anything, and a few kilobytes of compressed content can decode to gigabytes, all one string or
   operand list. So before Tika extracts any text, a first pass decodes each page's content streams,

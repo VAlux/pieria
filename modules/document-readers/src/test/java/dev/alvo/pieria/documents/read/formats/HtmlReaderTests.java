@@ -16,6 +16,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class HtmlReaderTests extends DocumentReaderContractTests {
 
@@ -161,6 +163,22 @@ class HtmlReaderTests extends DocumentReaderContractTests {
   @Test
   void aPageWithMoreElementsThanTheLimitIsRefusedBeforeItIsParsed() {
     byte[] dense = utf8("<html><head><title>t</title></head><body>" + "<p>a</p>".repeat(600_000) + "</body></html>");
+
+    long started = System.nanoTime();
+    assertThatThrownBy(() -> read(dense))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file is too large to read safely");
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+  }
+
+  /**
+   * Comments, bogus comments and stray end tags build no element, but jsoup still makes a node for
+   * each, and one for the text between them: every markup start counts against the limit.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"a<!---->", "<?x>", "<!x>", "a</x>"})
+  void aPageWithMoreMarkupThanTheLimitIsRefusedBeforeItIsParsed(String unit) {
+    byte[] dense = utf8("<html><head><title>t</title></head><body>" + unit.repeat(600_000) + "</body></html>");
 
     long started = System.nanoTime();
     assertThatThrownBy(() -> read(dense))

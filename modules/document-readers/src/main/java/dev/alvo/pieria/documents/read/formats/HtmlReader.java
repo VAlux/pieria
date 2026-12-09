@@ -91,7 +91,7 @@ public final class HtmlReader implements DocumentReader {
 
   /**
    * Markup parsed with {@code parser}, once it is known to fit the markup limits: its bytes, then its
-   * start tags, counted on the decoded text before jsoup builds anything.
+   * markup starts, counted on the decoded text before jsoup builds anything.
    *
    * @throws UnreadableDocumentException when the markup is over a limit
    */
@@ -100,18 +100,23 @@ public final class HtmlReader implements DocumentReader {
       throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
     }
     String markup = decode(bytes);
-    if (startTags(markup) > limits.maxMarkupElements()) {
+    if (markupStarts(markup) > limits.maxMarkupElements()) {
       throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
     }
     return Jsoup.parse(markup, baseUri, parser);
   }
 
-  /** {@code <} followed by a letter: every element jsoup could create starts with one. */
-  private static long startTags(String markup) {
+  /**
+   * {@code <} followed by a letter, {@code !}, {@code ?} or {@code /}: every element, comment,
+   * bogus comment, doctype or end tag jsoup reads starts with one. A text node is what lies between
+   * two of them, so the node count jsoup builds is at most about twice this count.
+   */
+  private static long markupStarts(String markup) {
     long count = 0;
     for (int at = markup.indexOf('<'); at >= 0 && at + 1 < markup.length(); at = markup.indexOf('<', at + 1)) {
       char next = markup.charAt(at + 1);
-      if ((next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z')) {
+      if ((next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z')
+          || next == '!' || next == '?' || next == '/') {
         count++;
       }
     }

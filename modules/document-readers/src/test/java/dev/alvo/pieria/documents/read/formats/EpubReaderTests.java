@@ -17,6 +17,8 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class EpubReaderTests extends DocumentReaderContractTests {
 
@@ -248,6 +250,37 @@ class EpubReaderTests extends DocumentReaderContractTests {
     assertThatThrownBy(() -> read(book))
         .isInstanceOf(UnreadableDocumentException.class)
         .hasMessage("the file is too large to read safely");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"a<!---->", "<?x>"})
+  void aSmallBookWhoseChapterHoldsMoreMarkupThanTheLimitIsRefused(String unit) {
+    String chapter = Fixtures.xhtml(unit.repeat(600_000));
+    byte[] book = Fixtures.epub(List.of(new EpubChapter("c.xhtml", chapter)), null, null, null);
+
+    assertThat(book.length).isLessThan(100_000);
+    assertThatThrownBy(() -> read(book))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file is too large to read safely");
+  }
+
+  @Test
+  void aTableOfContentsWithMoreMarkupThanTheLimitIsRefused() {
+    String chapter = Fixtures.xhtml("<p>short</p>");
+    String nav = "<html><body><nav epub:type=\"toc\"><ol><li><a href=\"c.xhtml\">Chapter</a></li>"
+        + "a<!---->".repeat(2_000) + "</ol></nav></body></html>";
+    String ncx = "<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\"><navMap>"
+        + "<navPoint id=\"n1\"><navLabel><text>Chapter</text></navLabel><content src=\"c.xhtml\"/></navPoint>"
+        + "<?x?>".repeat(2_000) + "</navMap></ncx>";
+    ReadLimits limits = ReadLimits.standard().withMarkup(25L << 20, 1_000);
+
+    for (byte[] book : List.of(
+        Fixtures.epub(List.of(new EpubChapter("c.xhtml", chapter)), nav, null, null),
+        Fixtures.epub(List.of(new EpubChapter("c.xhtml", chapter)), null, ncx, null))) {
+      assertThatThrownBy(() -> new EpubReader().read(new ReadInput(book, "b.epub", null, limits)))
+          .isInstanceOf(UnreadableDocumentException.class)
+          .hasMessage("the file is too large to read safely");
+    }
   }
 
   @Test
