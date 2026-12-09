@@ -1,17 +1,29 @@
 package dev.alvo.pieria.task;
 
+import dev.alvo.pieria.audit.AuditCaller;
+import dev.alvo.pieria.audit.AuditRecorder;
+import dev.alvo.pieria.audit.AuditRequestContext;
 import dev.alvo.pieria.model.ModelUnavailableException;
 import dev.alvo.pieria.task.TaskRegistry.CancelOutcome;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /**
  * Tests for {@link TaskRegistry}: submitted work runs on a background thread, its terminal state and
@@ -105,6 +117,62 @@ class TaskRegistryTests {
     TaskSnapshot s = awaitTerminal(id);
     assertThat(s.status()).isEqualTo(TaskStatus.FAILED);
     assertThat(s.errorKind()).isEqualTo("model-unavailable");
+  }
+
+  @Test
+  void stalledIngestRecordsItsLastProgressAndCanBeRetriedAfterStopping() throws Exception {
+    AuditRecorder audit = mock(AuditRecorder.class);
+    AuditRequestContext origin = new AuditRequestContext("p", "ingest.transcript.async", "trace-1",
+      new AuditCaller("cli", "codex", "cli", null, "127.0.0.1"));
+    TaskRegistry watched = new TaskRegistry(audit, "PT0.2S");
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch interrupted = new CountDownLatch(1);
+    CountDownLatch finishCleanup = new CountDownLatch(1);
+    AtomicInteger attempts = new AtomicInteger();
+    try (var ignored = AuditRequestContext.bind(origin)) {
+      UUID id = watched.submitIngest("ingest-transcript", "p", progress -> {
+        if (attempts.incrementAndGet() == 1) {
+          var lane = progress.lane("ingest");
+          lane.onPhase("extract", 0, 2);
+          var originalProgress = watched.find(progress.taskId()).orElseThrow().lastProgressAt();
+          lane.onPhase("extract", 0, 2);
+          assertThat(watched.find(progress.taskId()).orElseThrow().lastProgressAt()).isEqualTo(originalProgress);
+          started.countDown();
+          try {
+            finishCleanup.await();
+          } catch (InterruptedException e) {
+            interrupted.countDown();
+            await(finishCleanup);
+          }
+        }
+        return mapper.createObjectNode();
+      });
+
+      assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+      watched.startSweeper();
+      Awaitility.await().atMost(Duration.ofSeconds(5))
+        .until(() -> watched.find(id).orElseThrow().status() == TaskStatus.FAILED);
+      var failed = watched.findInfo(id).orElseThrow();
+      assertThat(failed.snapshot().errorKind()).isEqualTo("task-stalled");
+      assertThat(failed.snapshot().errorMessage()).contains("No progress", "extract (0/2)");
+      assertThat(failed.snapshot().lanes()).extracting(TaskLaneSnapshot::state).containsExactly(TaskLaneState.FAILED);
+      assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(failed.retryable()).isFalse();
+      assertThat(watched.retryFailed(List.of(id))).isZero();
+      Awaitility.await().untilAsserted(() -> verify(audit).recordTaskTerminal(eq(origin), eq(id.toString()),
+        eq("ingest-transcript"), any(), any(), eq("FAILED"), isNull(), eq("task-stalled"), eq(failed.snapshot().errorMessage())));
+
+      finishCleanup.countDown();
+      Awaitility.await().until(() -> watched.findInfo(id).orElseThrow().retryable());
+      UUID retried = watched.retry(id);
+      Awaitility.await().until(() -> watched.find(retried).orElseThrow().status() == TaskStatus.SUCCEEDED);
+      assertThat(watched.find(id).orElseThrow().errorKind()).isEqualTo("task-stalled");
+      assertThat(watched.retryFailed(List.of(id))).isZero();
+      assertThat(attempts).hasValue(2);
+    } finally {
+      finishCleanup.countDown();
+      watched.shutdown();
+    }
   }
 
   @Test

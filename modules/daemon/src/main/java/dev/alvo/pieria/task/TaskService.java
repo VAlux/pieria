@@ -39,4 +39,9 @@ public class TaskService {
   public UUID retry(UUID id) {
     return tasks.retry(id);
   }
+
+  /** Restarts the eligible failed attempts in a client's selection. */
+  public int retryFailed(List<UUID> ids) {
+    return tasks.retryFailed(ids);
+  }
 }

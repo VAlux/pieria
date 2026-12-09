@@ -109,6 +109,7 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
       };
       case "ingest" -> "ingest";
       case "ingest/transcript" -> "ingest.transcript";
+      case "ingest/transcript/async" -> "ingest.transcript.async";
       case "ingest/async" -> "ingest.async";
       case "memories" -> method.equals("POST") ? "memory.remember" : "memory.list";
       case "memories/search" -> "memory.search";

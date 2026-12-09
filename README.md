@@ -646,6 +646,7 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | DELETE | `/v1/profiles/{name}/documents/{id}`  | Forget a document, its memories and its file. |
 | GET    | `/v1/document-formats`                | Formats the daemon can read.                |
 | GET/DELETE | `/v1/tasks`, `/v1/tasks/{id}`     | List, inspect, and cancel daemon tasks.     |
+| POST | `/v1/tasks/{id}/retry`, `/v1/tasks/retry-failed` | Retry one attempt or send a JSON array of failed task IDs for bulk retry. Bulk retry returns the number restarted. |
 | GET    | `/pieria-health`, `/pieria-status`    | Liveness and daemon status.                 |
 
 Task status and task-list entries intentionally have no root-level scalar progress fields. Their

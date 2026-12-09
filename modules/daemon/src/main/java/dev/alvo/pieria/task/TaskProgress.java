@@ -4,7 +4,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BooleanSupplier;
 
 /**
  * Mutable task-scoped owner of ordered, named progress lanes.
@@ -13,13 +12,11 @@ public final class TaskProgress {
 
   private final UUID taskId;
   private final AtomicReference<TaskSnapshot> snapshot;
-  private final BooleanSupplier cancelled;
   private final Map<String, TaskLane> lanes = new LinkedHashMap<>();
 
-  TaskProgress(UUID taskId, AtomicReference<TaskSnapshot> snapshot, BooleanSupplier cancelled) {
+  TaskProgress(UUID taskId, AtomicReference<TaskSnapshot> snapshot) {
     this.taskId = taskId;
     this.snapshot = snapshot;
-    this.cancelled = cancelled;
   }
 
   /**
@@ -46,7 +43,7 @@ public final class TaskProgress {
   }
 
   public void checkCancelled() {
-    if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) {
+    if (snapshot.get().isTerminal() || Thread.currentThread().isInterrupted()) {
       throw new TaskCancelledException();
     }
   }

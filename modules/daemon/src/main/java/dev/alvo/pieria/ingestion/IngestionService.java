@@ -33,6 +33,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +43,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -202,7 +204,7 @@ public class IngestionService {
     }
   }
 
-  private static ExtractionPassResult extractWithTiming(Semaphore gate, Chunk chunk,
+  private static ExtractionPassResult extractWithTiming(Semaphore gate, Chunk chunk, int order,
                                                         Callable<List<UnifiedCandidate>> task) throws Exception {
     Timed<List<UnifiedCandidate>> timed = Timed.measure(() -> {
       try {
@@ -212,7 +214,7 @@ public class IngestionService {
       }
     });
     List<UnifiedCandidate> candidates = timed.value() == null ? List.of() : timed.value();
-    return new ExtractionPassResult(chunk.index(), candidates, timed.millis());
+    return new ExtractionPassResult(chunk.index(), order, candidates, timed.millis());
   }
 
   /** An unreadable chunk yields nothing, and is left out of the ledger so a later ingest tries it again. */
@@ -234,9 +236,9 @@ public class IngestionService {
     }
   }
 
-  private static ExtractionPassResult awaitExtraction(Future<ExtractionPassResult> future) {
+  private static ExtractionPassResult awaitExtraction(ExecutorCompletionService<ExtractionPassResult> completed) {
     try {
-      return future.get();
+      return completed.take().get();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new ModelUnavailableException("extraction interrupted", e);
@@ -818,8 +820,8 @@ public class IngestionService {
     Semaphore gate = new Semaphore(maxConcurrency);
     // Bind on this fold thread so the synchronous classify/graph calls below record their usage;
     // the verify calls run on worker threads and bind via tracked(...).
-    try (InferenceUsageSink.Binding ignored = InferenceUsageSink.bind(usage);
-         ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor()) {
+    ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor();
+    try (InferenceUsageSink.Binding ignored = InferenceUsageSink.bind(usage)) {
       // One batched verify call per chunk over its suspects only, bounded-parallel across chunks.
       List<Integer> chunkOrder = new ArrayList<>(partitions.keySet());
       Map<Integer, Future<List<VerificationResult>>> verifyFutures = new LinkedHashMap<>();
@@ -988,6 +990,9 @@ public class IngestionService {
           recordChunkProcessed(plan, profileId, sessionId, pending.index());
         }
       }
+    } finally {
+      // Only the fold thread writes memories. Stop outstanding model calls without waiting on them.
+      exec.shutdownNow();
     }
 
     return new VerifyStoreResult(stored, passed, autoPassed, corrected, dropped,
@@ -1079,30 +1084,34 @@ public class IngestionService {
       chunks.size(), samples, maxExtractionConcurrency, chunks.size() * samples);
 
     Semaphore gate = new Semaphore(maxExtractionConcurrency);
-    List<UnifiedCandidate> results = new ArrayList<>();
-
-    try (ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor()) {
-      List<Future<ExtractionPassResult>> futures = new ArrayList<>();
+    List<ExtractionPassResult> passes = new ArrayList<>();
+    ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor();
+    try {
+      var completed = new ExecutorCompletionService<ExtractionPassResult>(exec);
+      int total = chunks.size() * samples;
+      progress.onPhase("extract", 0, total);
+      int submitted = 0;
       for (Chunk chunk : chunks) {
         for (int sample = 0; sample < samples; sample++) {
-          futures.add(exec.submit(tracked(usage,
-            () -> extractWithTiming(gate, chunk, () -> extractNotingUnreadable(chunk, origin, incompleteChunks)))));
+          int order = submitted++;
+          completed.submit(tracked(usage,
+            () -> extractWithTiming(gate, chunk, order, () -> extractNotingUnreadable(chunk, origin, incompleteChunks))));
         }
       }
-      int total = futures.size();
-      int done = 0;
-      // Announce the phase and its size up front: extraction calls are slow, so without this the
-      // client shows an opaque "starting 0/0" until the first call returns. Emitting 0/total lets it
-      // render "extract 0/N" immediately so the user can gauge the scale of the run.
-      progress.onPhase("extract", 0, total);
-      for (Future<ExtractionPassResult> f : futures) {
-        ExtractionPassResult result = awaitExtraction(f);
+      for (int done = 0; done < total; done++) {
+        ExtractionPassResult result = awaitExtraction(completed);
         log.info("ingest extraction chunk={} candidates={} done={}/{} ms={}",
           result.chunkIndex(), result.candidates().size(), done + 1, total, result.millis());
-        results.addAll(result.candidates());
-        progress.onPhase("extract", ++done, total);
+        passes.add(result);
+        progress.onPhase("extract", done + 1, total);
       }
+    } finally {
+      exec.shutdownNow();
     }
+    // Report each completed call immediately, then merge candidates in the original chunk/sample order.
+    passes.sort(Comparator.comparingInt(ExtractionPassResult::order));
+    List<UnifiedCandidate> results = new ArrayList<>();
+    passes.forEach(pass -> results.addAll(pass.candidates()));
     return results;
   }
 
@@ -1156,7 +1165,7 @@ public class IngestionService {
   /**
    * Result of one extraction model call, keeping chunk metadata for detailed logging.
    */
-  private record ExtractionPassResult(int chunkIndex, List<UnifiedCandidate> candidates, long millis) {
+  private record ExtractionPassResult(int chunkIndex, int order, List<UnifiedCandidate> candidates, long millis) {
   }
 
   /**

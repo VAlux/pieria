@@ -25,7 +25,7 @@
 
 .scroll { overflow-x: auto; }
 .table { min-width: 820px; }
-.grid { display: grid; grid-template-columns: 22px 170px 150px 110px 100px 90px minmax(160px, 1fr); gap: 12px; align-items: center; }
+.grid { display: grid; grid-template-columns: 22px 155px 145px 100px 132px 80px minmax(160px, 1fr); gap: 12px; align-items: center; }
 .head {
   padding: 8px 16px;
   border-top: 1px solid var(--border);

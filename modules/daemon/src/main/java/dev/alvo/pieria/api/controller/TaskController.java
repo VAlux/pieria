@@ -2,6 +2,7 @@ package dev.alvo.pieria.api.controller;
 
 import dev.alvo.pieria.api.response.TaskLaneProgress;
 import dev.alvo.pieria.api.response.TaskListResponse;
+import dev.alvo.pieria.api.response.TaskRetryResponse;
 import dev.alvo.pieria.api.response.TaskStatusResponse;
 import dev.alvo.pieria.api.response.TaskSubmitResponse;
 import dev.alvo.pieria.api.response.TaskSummary;
@@ -11,6 +12,7 @@ import dev.alvo.pieria.task.TaskResultSummaries;
 import dev.alvo.pieria.task.TaskService;
 import dev.alvo.pieria.task.TaskSnapshot;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -111,5 +113,12 @@ public class TaskController {
   @ResponseStatus(HttpStatus.ACCEPTED)
   public TaskSubmitResponse retry(@PathVariable String taskId, @RequestBody JsonNode ignored) {
     return new TaskSubmitResponse(tasks.retry(parse(taskId)).toString());
+  }
+
+  /** Returns how many of the selected failed attempts were still eligible and restarted. */
+  @PostMapping(path = "/retry-failed", consumes = MediaType.APPLICATION_JSON_VALUE)
+  @ResponseStatus(HttpStatus.ACCEPTED)
+  public TaskRetryResponse retryFailed(@RequestBody List<UUID> taskIds) {
+    return new TaskRetryResponse(tasks.retryFailed(taskIds));
   }
 }

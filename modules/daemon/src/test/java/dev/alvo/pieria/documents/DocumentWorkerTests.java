@@ -102,9 +102,9 @@ class DocumentWorkerTests {
     volatile CountDownLatch beforeWork = new CountDownLatch(0);
 
     @Override
-    public UUID submit(String kind, String profile, Function<TaskProgress, JsonNode> work) {
+    public UUID submitOnce(String kind, String profile, Function<TaskProgress, JsonNode> work) {
       CountDownLatch gate = beforeWork;
-      return super.submit(kind, profile, progress -> {
+      return super.submitOnce(kind, profile, progress -> {
         try {
           gate.await();
         } catch (InterruptedException e) {

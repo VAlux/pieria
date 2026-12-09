@@ -1,6 +1,7 @@
 package dev.alvo.pieria.task;
 
 import java.time.Instant;
+import java.util.Objects;
 
 /**
  * Immutable internal snapshot of one task lane.
@@ -14,7 +15,7 @@ public record TaskLaneSnapshot(
   Instant phaseStartedAt) {
 
   TaskLaneSnapshot withState(TaskLaneState next, String nextPhase, int nextDone, int nextTotal) {
-    if (state.terminal()) {
+    if (state.terminal() || (state == next && Objects.equals(phase, nextPhase) && done == nextDone && total == nextTotal)) {
       return this;
     }
     Instant phaseStart = nextPhase != null && nextPhase.equals(phase)

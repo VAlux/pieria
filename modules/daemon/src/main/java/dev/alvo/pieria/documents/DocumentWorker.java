@@ -108,7 +108,7 @@ public class DocumentWorker {
       CompletableFuture<Void> claimed = new CompletableFuture<>();
       inFlight = run;
       try {
-        run.taskId = tasks.submit(TASK_KIND, profileName, progress -> body(run, claimed, progress));
+        run.taskId = tasks.submitOnce(TASK_KIND, profileName, progress -> body(run, claimed, progress));
         documents.update(next.withTask(run.taskId.toString()).withStatus(DocumentStatus.READING, null));
         claimed.complete(null);
       } catch (RuntimeException e) {
