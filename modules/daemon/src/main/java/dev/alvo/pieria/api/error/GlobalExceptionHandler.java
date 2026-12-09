@@ -10,11 +10,15 @@ import dev.alvo.pieria.model.ModelFailures;
 import dev.alvo.pieria.model.ModelUnavailableException;
 import dev.alvo.pieria.storage.TemporalConflictException;
 import jakarta.validation.ConstraintViolationException;
+import org.apache.tomcat.util.http.fileupload.impl.FileCountLimitExceededException;
+import org.apache.tomcat.util.http.fileupload.impl.FileSizeLimitExceededException;
+import org.apache.tomcat.util.http.fileupload.impl.SizeLimitExceededException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -32,6 +36,10 @@ public class GlobalExceptionHandler {
   /** The per-file limit the 413 message names; the default matches {@code pieria.documents.max-file-bytes}. */
   @Value("${pieria.documents.max-file-bytes:26214400}")
   private long maxFileBytes = 26214400L;
+
+  /** The per-request limit the 413 message names; the default matches {@code spring.servlet.multipart.max-request-size}. */
+  @Value("${spring.servlet.multipart.max-request-size:104857600B}")
+  private DataSize maxRequestSize = DataSize.ofBytes(104857600L);
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
   public ResponseEntity<ErrorResponse> handleInvalidBody(MethodArgumentNotValidException ex) {
@@ -84,19 +92,34 @@ public class GlobalExceptionHandler {
   }
 
   /**
-   * Spring's own multipart limits, which refuse an upload before the service sees it. The container
-   * reports both a part that is too big and too many parts as this exception, with no size (-1), so
-   * the message comes from the configured file limit and the cause tells the two apart.
+   * Spring's own multipart limits, which refuse an upload before the service sees it. Tomcat reports
+   * a file that is too big, a request that is too big and too many parts all as this exception, with
+   * no size (-1), so its cause tells them apart and the message comes from the configured limits.
    */
   @ExceptionHandler(MaxUploadSizeExceededException.class)
   public ResponseEntity<ErrorResponse> handleUploadLimit(MaxUploadSizeExceededException ex) {
     for (Throwable cause = ex; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
-      if (cause.getClass().getSimpleName().equals("FileCountLimitExceededException")) {
-        return tooManyFiles();
+      switch (cause) {
+        case FileCountLimitExceededException ignored -> {
+          return tooManyFiles();
+        }
+        case SizeLimitExceededException ignored -> {
+          return tooLarge("The upload is larger than " + size(maxRequestSize.toBytes())
+            + " in total \u2014 add fewer files at a time");
+        }
+        case FileSizeLimitExceededException file when file.getFileName() != null && !file.getFileName().isBlank() -> {
+          return tooLarge(file.getFileName() + " is larger than the " + size(maxFileBytes) + " limit");
+        }
+        default -> {
+        }
       }
     }
-    long megabytes = maxFileBytes / (1024 * 1024);
-    return tooLarge("The upload is larger than " + (megabytes > 0 ? megabytes + " MB" : maxFileBytes + " bytes"));
+    return tooLarge("The upload is larger than " + size(maxFileBytes));
+  }
+
+  private static String size(long bytes) {
+    long megabytes = bytes / (1024 * 1024);
+    return megabytes > 0 ? megabytes + " MB" : bytes + " bytes";
   }
 
   @ExceptionHandler(TooManyFilesException.class)

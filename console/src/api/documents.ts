@@ -4,6 +4,47 @@ import { profileUrl } from '../lib/routes';
 /** Most files one drop may hold; the daemon refuses more with 413 `too_many_files`. */
 export const MAX_DROP_FILES = 100;
 
+/** Largest file the daemon accepts (`pieria.documents.max-file-bytes`). */
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Largest request the daemon accepts (`spring.servlet.multipart.max-request-size`); a bigger one fails
+ * as a whole, or the connection is reset before any answer.
+ */
+export const MAX_DROP_BYTES = 100 * 1024 * 1024;
+
+/** Room for each file's part headers and its `lastModified` part in a request. */
+const PART_OVERHEAD_BYTES = 2048;
+
+/**
+ * The files of one drop as requests the daemon will take, in order, each a list of indexes into
+ * `files`: at most {@link MAX_DROP_FILES} files and {@link MAX_DROP_BYTES} per request. A file over
+ * {@link MAX_FILE_BYTES} goes alone, so its refusal names it and fails nothing else.
+ */
+export function dropBatches(files: File[]): number[][] {
+  const batches: number[][] = [];
+  let current: number[] = [];
+  let bytes = 0;
+  const flush = () => {
+    if (current.length) batches.push(current);
+    current = [];
+    bytes = 0;
+  };
+  files.forEach((file, i) => {
+    const cost = file.size + PART_OVERHEAD_BYTES;
+    if (file.size > MAX_FILE_BYTES) {
+      flush();
+      batches.push([i]);
+      return;
+    }
+    if (current.length === MAX_DROP_FILES || bytes + cost > MAX_DROP_BYTES) flush();
+    current.push(i);
+    bytes += cost;
+  });
+  flush();
+  return batches;
+}
+
 /** Where in a document a memory came from; a citation without `part` is document-level. */
 export interface Citation {
   documentId: string;

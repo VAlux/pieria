@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { errorMessage } from '../../api/client';
-import { MAX_DROP_FILES, addFiles, addLink, addText, documentUrl } from '../../api/documents';
+import { addFiles, addLink, addText, documentUrl, dropBatches } from '../../api/documents';
 import type { AddedDocument } from '../../api/documents';
 import { qk, useDocumentFormats } from '../../api/queries';
 import { dayMonth, plural } from '../../lib/format';
@@ -83,10 +83,10 @@ export function AddDrawer({ profile, initialFiles, onClose }: AddDrawerProps) {
 
   const submitFiles = async (files: File[], asOwn: boolean) => {
     const rows = start(files.map(f => f.name));
-    for (let from = 0; from < files.length; from += MAX_DROP_FILES) {
-      const batch = rows.slice(from, from + MAX_DROP_FILES);
+    for (const indexes of dropBatches(files)) {
+      const batch = indexes.map(i => rows[i]);
       try {
-        settle(batch, await addFiles(profile, files.slice(from, from + MAX_DROP_FILES), asOwn));
+        settle(batch, await addFiles(profile, indexes.map(i => files[i]), asOwn));
       } catch (error) {
         fail(batch, error);
       }

@@ -56,6 +56,33 @@ describe('AddDrawer', () => {
     expect(sizes).toEqual([100, 100, 50]);
   });
 
+  it('largeFilesAreSentInBatchesThatFitTheRequestLimit', async () => {
+    const MB = 1024 * 1024;
+    const sized = (name: string, size: number) => {
+      const f = file(name);
+      Object.defineProperty(f, 'size', { value: size });
+      return f;
+    };
+    const calls = mockApi({ ...base, '/v1/profiles/work/documents': (_u: URL, init?: RequestInit) =>
+      (init?.body as FormData).getAll('file').map((f, i) => ({ documentId: `d${i}`, status: 'added', fileName: (f as File).name, addedAt: '2026-12-06T10:00:00Z' })) });
+    const files = [
+      ...Array.from({ length: 5 }, (_, i) => sized(`big${i}.pdf`, 24 * MB)),
+      sized('huge.pdf', 30 * MB),
+      sized('small.pdf', 1000)
+    ];
+    drawer(files);
+    await userEvent.click(await addFilesButton(7));
+    await waitFor(() => expect(screen.getAllByText('queued')).toHaveLength(7));
+    const batches = calls.filter(c => c.init?.method === 'POST')
+      .map(c => (c.init!.body as FormData).getAll('file').map(f => (f as File).name));
+    expect(batches).toEqual([
+      ['big0.pdf', 'big1.pdf', 'big2.pdf', 'big3.pdf'],
+      ['big4.pdf'],
+      ['huge.pdf'],
+      ['small.pdf']
+    ]);
+  });
+
   it('stagedFilesAreNotUploadedUntilAdd', async () => {
     const calls = mockApi({ ...base, '/v1/profiles/work/documents': [{ documentId: 'd1', status: 'added', addedAt: '2026-12-06T10:00:00Z' }] });
     drawer([file('a.pdf')]);

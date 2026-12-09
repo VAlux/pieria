@@ -103,6 +103,6 @@ class DocumentUploadLimitTests {
     assertThat(response.statusCode()).isEqualTo(413);
     JsonNode body = json.readTree(response.body());
     assertThat(body.get("error").asText()).isEqualTo("too_large");
-    assertThat(body.get("message").asText()).endsWith("larger than 25 MB");
+    assertThat(body.get("message").asText()).isEqualTo("big.md is larger than the 25 MB limit");
   }
 }

@@ -15,6 +15,8 @@ import dev.alvo.pieria.documents.read.UnsupportedFormatException;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.error.PayloadTooLargeException;
+import org.apache.tomcat.util.http.fileupload.impl.FileSizeLimitExceededException;
+import org.apache.tomcat.util.http.fileupload.impl.SizeLimitExceededException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -130,6 +132,30 @@ class DocumentControllerTests {
       .andExpect(status().isPayloadTooLarge())
       .andExpect(jsonPath("$.error", is("too_large")))
       .andExpect(jsonPath("$.message", is("The upload is larger than 25 MB")));
+  }
+
+  @Test
+  void aRequestOverTheTotalLimitSaysSoAndHowToFixIt() throws Exception {
+    when(service.addFiles(any(), any(), anyBoolean())).thenThrow(new MaxUploadSizeExceededException(-1,
+      new IllegalStateException(new SizeLimitExceededException("request too large", 120L << 20, 100L << 20))));
+
+    mvc.perform(multipart(BASE).file(new MockMultipartFile("file", "big.pdf", "application/pdf", new byte[] {'x'})))
+      .andExpect(status().isPayloadTooLarge())
+      .andExpect(jsonPath("$.error", is("too_large")))
+      .andExpect(jsonPath("$.message", is("The upload is larger than 100 MB in total \u2014 add fewer files at a time")));
+  }
+
+  @Test
+  void aFileOverTheFileLimitIsNamed() throws Exception {
+    FileSizeLimitExceededException tooBig = new FileSizeLimitExceededException("file too large", 30L << 20, 25L << 20);
+    tooBig.setFileName("big.pdf");
+    when(service.addFiles(any(), any(), anyBoolean()))
+      .thenThrow(new MaxUploadSizeExceededException(-1, new IllegalStateException(tooBig)));
+
+    mvc.perform(multipart(BASE).file(new MockMultipartFile("file", "big.pdf", "application/pdf", new byte[] {'x'})))
+      .andExpect(status().isPayloadTooLarge())
+      .andExpect(jsonPath("$.error", is("too_large")))
+      .andExpect(jsonPath("$.message", is("big.pdf is larger than the 25 MB limit")));
   }
 
   @Test

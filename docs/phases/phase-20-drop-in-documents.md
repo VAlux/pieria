@@ -64,8 +64,10 @@ keys namespaced to the document, kept out of clusters and the wiki. Files and pa
   every start.
 - **Links with a user name or password are refused.** The post-redirect URL is used for reading and
   detection but not stored; identity stays the URL that was dropped.
-- **Upload limits.** 25 MB per file (`413 too_large`), up to 100 files per request
-  (`413 too_many_files`), `415 unsupported_format`. The console sends bigger drops in batches of 100.
+- **Upload limits.** 25 MB per file (`413 too_large`, naming the file), 100 MB and up to 100 files
+  per request (`413 too_large` "… in total — add fewer files at a time", `413 too_many_files`),
+  `415 unsupported_format`. The console sends a bigger drop in batches of at most 100 files and
+  100 MB, and a file over 25 MB alone, so one refusal fails only its own batch.
 - `GET .../documents/{id}?parts=false` returns the document without part text (citation chips use
   it); `DocumentAddedResponse` carries `addedAt`.
 - The Add drawer stages files until "Add N files", so "These are my own notes" applies to them; a
