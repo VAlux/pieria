@@ -550,8 +550,13 @@ class PdfReaderTests extends DocumentReaderContractTests {
 
   /** A stream object's body: {@code <<dictionary /Length n>>stream ... endstream}. */
   private static byte[] stream(String dictionary, byte[] data) {
+    return stream(dictionary, data, ">>stream\n");
+  }
+
+  /** As {@link #stream(String, byte[])}, with {@code close} written between the dictionary and the data. */
+  private static byte[] stream(String dictionary, byte[] data, String close) {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
-    write(out, "<<" + dictionary + "/Length " + data.length + ">>stream\n");
+    write(out, "<<" + dictionary + "/Length " + data.length + close);
     out.writeBytes(data);
     write(out, "\nendstream\n");
     return out.toByteArray();
@@ -646,6 +651,14 @@ class PdfReaderTests extends DocumentReaderContractTests {
   @ParameterizedTest
   @ValueSource(longs = {40L << 20, 10L << 20})
   void anObjectStreamThatDecodesBeyondItsLimitIsRefusedBeforeTheFileIsLoaded(long decoded) throws IOException {
+    assertRefusedQuickly(catalogInObjectStream(decoded, "", ">>stream\n"));
+  }
+
+  /**
+   * The catalog in a Flate object stream padded to {@code decoded} bytes, with {@code extra} in its
+   * dictionary and {@code close} between the dictionary and the data; a cross-reference stream finds it.
+   */
+  private static byte[] catalogInObjectStream(long decoded, String extra, String close) throws IOException {
     String header = "1 0 ";
     byte[] objstm = deflated(header + "<</Type/Catalog/Pages 2 0 R>>", " ", decoded, "");
     ByteArrayOutputStream pdf = new ByteArrayOutputStream();
@@ -655,7 +668,7 @@ class PdfReaderTests extends DocumentReaderContractTests {
     int o3 = pdf.size();
     write(pdf, "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n");
     int o4 = pdf.size();
-    write(pdf, "4 0 obj<</Type/ObjStm/N 1/First " + header.length() + "/Filter/FlateDecode/Length " + objstm.length + ">>stream\n");
+    write(pdf, "4 0 obj<</Type/ObjStm/N 1/First " + header.length() + extra + "/Filter/FlateDecode/Length " + objstm.length + close);
     pdf.writeBytes(objstm);
     write(pdf, "\nendstream endobj\n");
     int o5 = pdf.size();
@@ -668,8 +681,7 @@ class PdfReaderTests extends DocumentReaderContractTests {
     write(pdf, "5 0 obj<</Type/XRef/Size 6/W[1 4 2]/Root 1 0 R/Length " + xref.capacity() + ">>stream\n");
     pdf.writeBytes(xref.array());
     write(pdf, "\nendstream endobj\nstartxref\n" + o5 + "\n%%EOF\n");
-
-    assertRefusedQuickly(pdf.toByteArray());
+    return pdf.toByteArray();
   }
 
   /** XMP parsing slows sharply with size; metadata over its limit is left out and the text still read. */
@@ -773,6 +785,123 @@ class PdfReaderTests extends DocumentReaderContractTests {
     assertThat(new String(bytes, StandardCharsets.ISO_8859_1)).contains("/ToUnicode").contains("/FontFile2");
 
     assertThat(read(bytes).parts()).extracting(ReadPart::text).containsExactly("Embedded Ünïcödé text");
+  }
+
+  // ---- round 3: scan bypasses ----
+
+  private static final String CMAP_FONT = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/ToUnicode 6 0 R>>";
+  private static final String TRUETYPE_FONT = "<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 65/Widths[500]"
+      + "/FontDescriptor<</Type/FontDescriptor/FontName/X/Flags 32/FontBBox[0 0 1 1]/ItalicAngle 0"
+      + "/Ascent 1/Descent 0/CapHeight 1/StemV 1/FontFile2 6 0 R>>>>";
+
+  /** One page whose font reads object 6, written with {@code dictionary} and {@code close}. */
+  private static byte[] sideStream(String font, String dictionary, String close) throws IOException {
+    Map<Integer, byte[]> objects = onePage(SHOW_A, font, "", "");
+    objects.put(6, stream(dictionary, deflated("", font.equals(TRUETYPE_FONT) ? "\0" : " ", 40L << 20, ""), close));
+    return assemble(objects);
+  }
+
+  /** PDFBox reads a CMap or a font program whatever {@code /Subtype} the stream claims. */
+  @ParameterizedTest
+  @ValueSource(strings = {"cmap", "font"})
+  void aSideStreamClaimingToBeAnImageIsStillMeasured(String kind) throws IOException {
+    String font = kind.equals("cmap") ? CMAP_FONT : TRUETYPE_FONT;
+
+    assertRefusedQuickly(sideStream(font, "/Subtype/Image/Filter/FlateDecode", ">>stream\n"));
+  }
+
+  @Test
+  void anObjectStreamClaimingToBeAnImageIsStillMeasured() throws IOException {
+    assertRefusedQuickly(catalogInObjectStream(40L << 20, "/Subtype/Image", ">>stream\n"));
+  }
+
+  /** The filters before an image codec still run in full, so what they produce is measured. */
+  @Test
+  void theFiltersBeforeAnImageCodecAreMeasured() throws IOException {
+    assertRefusedQuickly(sideStream(CMAP_FONT, "/Filter[/FlateDecode/DCTDecode]", ">>stream\n"));
+  }
+
+  /** PDFBox skips a comment between the dictionary and {@code stream}. */
+  @Test
+  void aCommentBeforeTheStreamKeywordDoesNotHideTheStream() throws IOException {
+    assertRefusedQuickly(sideStream(CMAP_FONT, "/Filter/FlateDecode", ">>%x\nstream\n"));
+    assertRefusedQuickly(catalogInObjectStream(40L << 20, "", ">> % comment\r\n%another\nstream\n"));
+  }
+
+  /** A {@code /Filter} stored in an object stream can't be resolved from the bytes, so the stream is refused. */
+  @Test
+  void aStreamWhoseFilterIsStoredInAnObjectStreamIsRefused() throws IOException {
+    byte[] big = deflated("", " ", 40L << 20, "");
+    String catalog = "<</Type/Catalog/Pages 2 0 R>>";
+    String header = "1 0 9 " + (catalog.length() + 1) + " ";
+    String packed = header + catalog + " /FlateDecode";
+    ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+    write(pdf, "%PDF-1.5\n");
+    int[] offsets = new int[10];
+    offsets[2] = pdf.size();
+    write(pdf, "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n");
+    offsets[3] = pdf.size();
+    write(pdf, "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n");
+    offsets[4] = pdf.size();
+    write(pdf, "4 0 obj");
+    pdf.writeBytes(stream("", object(SHOW_A)));
+    write(pdf, "endobj\n");
+    offsets[5] = pdf.size();
+    write(pdf, "5 0 obj" + CMAP_FONT + "endobj\n");
+    offsets[6] = pdf.size();
+    write(pdf, "6 0 obj<</Filter 9 0 R/Length " + big.length + ">>stream\n");
+    pdf.writeBytes(big);
+    write(pdf, "\nendstream endobj\n");
+    offsets[7] = pdf.size();
+    write(pdf, "7 0 obj<</Type/ObjStm/N 2/First " + header.length() + "/Length " + packed.length() + ">>stream\n" + packed + "\nendstream endobj\n");
+    int o8 = pdf.size();
+    java.nio.ByteBuffer xref = java.nio.ByteBuffer.allocate(10 * 7);
+    int[][] rows = {{0, 0, 65535}, {2, 7, 0}, {1, offsets[2], 0}, {1, offsets[3], 0}, {1, offsets[4], 0}, {1, offsets[5], 0},
+        {1, offsets[6], 0}, {1, offsets[7], 0}, {1, o8, 0}, {2, 7, 1}};
+    for (int[] row : rows) {
+      xref.put((byte) row[0]).putInt(row[1]).putShort((short) row[2]);
+    }
+    write(pdf, "8 0 obj<</Type/XRef/Size 10/W[1 4 2]/Root 1 0 R/Length " + xref.capacity() + ">>stream\n");
+    pdf.writeBytes(xref.array());
+    write(pdf, "\nendstream endobj\nstartxref\n" + o8 + "\n%%EOF\n");
+
+    assertThatThrownBy(() -> read(pdf.toByteArray()))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file could not be read");
+  }
+
+  /**
+   * After loading, every font's ToUnicode map and font program is measured whatever it claims to be.
+   * In an encrypted file the byte scan sees only ciphertext, so this is the check that catches it.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"ToUnicode", "FontFile2"})
+  void anEncryptedFilesFontStreamsAreMeasuredWhateverTheyClaimToBe(String key) throws IOException {
+    byte[] bytes;
+    try (PDDocument doc = document(null, "Alpha page")) {
+      org.apache.pdfbox.cos.COSStream side = doc.getDocument().createCOSStream();
+      try (java.io.OutputStream raw = side.createRawOutputStream()) {
+        raw.write(deflated("", " ", 40L << 20, ""));
+      }
+      side.setItem(COSName.FILTER, COSName.FLATE_DECODE);
+      side.setItem(COSName.SUBTYPE, COSName.IMAGE);
+      PDPage page = doc.getPage(0);
+      for (COSName name : page.getResources().getFontNames()) {
+        org.apache.pdfbox.cos.COSDictionary font = page.getResources().getFont(name).getCOSObject();
+        if (key.equals("ToUnicode")) {
+          font.setItem(COSName.TO_UNICODE, side);
+        } else {
+          org.apache.pdfbox.cos.COSDictionary descriptor = new org.apache.pdfbox.cos.COSDictionary();
+          descriptor.setItem(COSName.TYPE, COSName.FONT_DESC);
+          descriptor.setItem(COSName.FONT_FILE2, side);
+          font.setItem(COSName.FONT_DESC, descriptor);
+        }
+      }
+      doc.protect(new StandardProtectionPolicy("owner", "", new AccessPermission()));
+      bytes = save(doc);
+    }
+
+    assertRefusedQuickly(bytes);
   }
 }
 

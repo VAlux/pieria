@@ -93,10 +93,11 @@ total uncompressed; OpenDocument repeat runs expand at most 1,000 times and only
 value; 2,000,000 non-empty cells per workbook; part text at most 7,000 characters. XML goes through
 `SafeXml` (any DOCTYPE is refused), zips through `SafeZip`.
 
-Three more limits bound what a small hostile file can make a reader build. They were measured
-against the hostile files we know of: at the standard limits, the worst case each allows was read
-or refused within a 256 MB heap. They are not a proof that no file can exceed them, so a backstop
-sits behind them (below).
+The limits below bound what a small hostile file can make a reader build, with one known gap:
+an encrypted PDF's object streams (see PDF streams). They were measured against the hostile files
+we know of. At the standard limits, the worst case each allows was read or refused within a
+256 MB heap. They bound time as well as memory, but not to seconds (see PDF pages). They are not a
+proof that no file can exceed them, so a backstop sits behind them (below).
 
 - **Expansion guard.** A document may produce at most 50 characters per byte of the file, never
   less than 32,000,000 and never more than the 200 MB total; past it the file is refused with "this
@@ -113,10 +114,18 @@ sits behind them (below).
   every stream, runs its filters into a counter that keeps nothing, and refuses one over 32 MB
   decoded, an object stream over 8 MB, or a file over the 200 MB total.
   - The scan covers object streams decoded while the file loads, and ToUnicode CMaps, embedded
-    fonts and XMP metadata decoded during extraction.
-  - It skips image XObjects and image codecs, which text extraction never decodes.
-  - A `stream` keyword whose dictionary cannot be found is refused as unreadable, because what
-    PDFBox would decode can't be known.
+    fonts and XMP metadata decoded during extraction. It finds a `stream` keyword after `>>` and
+    any whitespace or comments, as PDFBox does.
+  - It skips streams marked `/Subtype /Image`, unless they have `/N` and `/First`: PDFBox reads an
+    object stream whatever its subtype. A CMap or font program that claims to be an image is
+    caught by the check after loading (below).
+  - In a filter chain it runs the filters before the first image codec, because they run in full
+    whatever follows, and measures their output. An image codec first leaves nothing to measure.
+  - These are refused as unreadable, because what PDFBox would decode can't be known:
+    - a `stream` keyword whose dictionary can't be found;
+    - an indirect `/Filter` that can't be resolved from the bytes, for example one stored in an
+      object stream;
+    - an indirect `/Filter` or `/DecodeParms` defined more than once.
   - Sizes: 32 MB holds the largest embedded fonts in common use. A PDF embedding the whole 23 MB
     Arial Unicode font reads in under a second in a 256 MB heap. Of the denser things PDFBox builds
     from a stream, a 32 MB 4-byte CMap fits in 256 MB. An object stream costs
@@ -124,9 +133,14 @@ sits behind them (below).
   - XMP metadata over 1 MB is left out of the read, because Tika's time to parse it grows faster
     than its size: 1 MB took about 4 seconds. Title and dates come from the document information
     dictionary as well.
-  - An encrypted file's streams are measured the same way once PDFBox has decrypted them. Its
-    object streams are the one gap: PDFBox decrypts and decodes them while it loads the file,
-    before any check can run.
+  - After loading, a second layer measures every font the pages and their forms use, once per
+    document, whatever `/Subtype` its streams claim. It covers the ToUnicode map, an embedded
+    encoding CMap, a CID font's CIDToGIDMap and `/FontFile`, `/FontFile2` and `/FontFile3`, with the
+    same limits. It also measures the catalog's `/Metadata` the same way.
+  - An encrypted file's streams are measured once PDFBox has decrypted them.
+  - **Known gap, accepted by the owner:** an encrypted file's object streams. PDFBox decrypts and
+    decodes them while it loads the file, before any check can run, so a small encrypted file can
+    still make PDFBox decode one whole. Only the backstop below stands behind that.
 - **PDF pages.** PDFBox parses a page's content into tokens before it draws anything, so one huge
   string or operand list fills memory. Each page's content, with every Form XObject it reaches at any
   depth, is refused past 32 MB decoded. Parsing 32 MB of one operand list fits in a 192 MB heap;
@@ -140,8 +154,14 @@ sits behind them (below).
     200 MB.
 
   PDFBox parses a form again every time it draws one, and forms drawing each other ten times over
-  reach a million draws in 2 KB. A draw costs about 3 µs, so 100,000 take about a third of a second.
-  Every pass stops once the read's thread is interrupted, so cancelling a document stops its read.
+  reach a million draws in 2 KB. An empty draw costs about 3 µs, so 100,000 of them take about a
+  third of a second.
+
+  These limits bound time but don't make it short. The slowest file we know of stays inside every
+  limit: one page drawing a 2 KB form 99,999 times, for about 200 MB of parsing. It took about
+  35 seconds here and about 50 seconds in review. Every pass stops within milliseconds once the
+  read's thread is interrupted, so cancelling a document stops its read: about 5 ms after the
+  interrupt, in that file.
 
 **Backstop.** Every read goes through `DocumentReaders.read`. If a read runs out of memory anyway,
 the error is caught there and the document fails as "the file could not be read". By then the read

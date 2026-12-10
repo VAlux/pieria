@@ -70,20 +70,25 @@ import org.xml.sax.helpers.DefaultHandler;
  *
  * <p>A few kilobytes of compressed data can decode to gigabytes, and PDFBox decodes a stream whole
  * wherever it reads one. Before PDFBox sees the file, {@link PdfStreamScan} finds every stream in
- * its bytes and runs each through its filters into a counter that keeps nothing. That covers object
- * streams decoded while the file loads, and ToUnicode CMaps, embedded fonts and XMP metadata decoded
- * during extraction. It refuses a stream over {@link ReadLimits#maxDecodedBytes()}, an object stream
- * over {@value PdfStreamScan#MAX_OBJECT_STREAM_BYTES} bytes, and a file over
- * {@link ReadLimits#maxTotalBytes()} decoded in all. Once the file is loaded, three checks run
- * before Tika extracts anything:
+ * its bytes and runs its filters into a counter that keeps nothing. It refuses a stream over
+ * {@link ReadLimits#maxDecodedBytes()}, an object stream over
+ * {@value PdfStreamScan#MAX_OBJECT_STREAM_BYTES} bytes, and a file over
+ * {@link ReadLimits#maxTotalBytes()} decoded in all. The scan skips image XObjects other than
+ * object streams; its javadoc lists what else it skips and refuses. Once the file is loaded, these
+ * checks run before Tika extracts anything:
  *
  * <ul>
  *   <li>An encrypted file's streams, which the scan could not decrypt, are measured the same way.
- *       XMP metadata over {@value #MAX_METADATA_BYTES} bytes is left out, because Tika's time to
- *       parse it grows faster than its size.
+ *   <li>The catalog's XMP metadata is measured whatever it claims to be. Over
+ *       {@value #MAX_METADATA_BYTES} bytes it is left out, because Tika's time to parse it grows
+ *       faster than its size.
  *   <li>Each page's content, with every Form XObject it reaches at any depth, is decoded again into a
- *       counter. A page over {@link ReadLimits#maxDecodedBytes()} is refused, since PDFBox parses a
+ *       counter. A page over {@link ReadLimits#maxDecodedBytes()} is refused, because PDFBox parses a
  *       page's content into tokens and one string or operand list can fill memory.
+ *   <li>Every font those pages and forms use is checked once, whatever {@code /Subtype} its streams
+ *       claim. Its ToUnicode map, an embedded encoding CMap, a CID font's CIDToGIDMap and its font
+ *       programs ({@code /FontFile}, {@code /FontFile2}, {@code /FontFile3}) are measured against
+ *       the same limits. PDFBox decodes each of them whole when it loads the font.
  *   <li>A counting pass parses the pages without keeping their glyphs. PDFBox keeps every glyph of a
  *       page until the page ends, so it refuses a page that draws more than
  *       {@link ReadLimits#maxPageGlyphs()} glyphs, and a document whose glyphs outrun
@@ -93,11 +98,18 @@ import org.xml.sax.helpers.DefaultHandler;
  *       form again each time it draws one.
  * </ul>
  *
- * <p>Every pass stops once its thread is interrupted, and leaves the interrupt set for the caller.
- * What any pass holds at once is bounded by the per-stream and per-page limits. Measured worst cases
- * at the standard limits fit a 256 MB heap: 32 MB of one operand list, a dense 32 MB CMap and a dense
- * 8 MB object stream. An encrypted file's object streams are the exception. PDFBox decrypts and
- * decodes them while it loads the file, before any check here can measure them.
+ * <p>What any pass holds at once is bounded by the per-stream and per-page limits. Measured worst
+ * cases at the standard limits fit a 256 MB heap: 32 MB of one operand list, a dense 32 MB CMap and
+ * a dense 8 MB object stream. Time is bounded but not short. A page drawing one 2 KB form 99,999
+ * times stays inside every limit and takes about 35 seconds here (about 50 in review). Every pass
+ * stops within milliseconds once its thread is interrupted, and leaves the interrupt set, so
+ * cancelling the document stops it.
+ *
+ * <p>One gap is known and accepted, not fixed: an encrypted file's object streams. PDFBox decrypts
+ * and decodes them while it loads the file, before any check here can measure them, so a small
+ * encrypted file can still exhaust memory that way. Running out of memory is then caught at
+ * {@code DocumentReaders.read}, which fails the document as unreadable, and that is a backstop, not
+ * a guarantee.
  */
 public final class PdfReader implements DocumentReader {
 
@@ -283,12 +295,14 @@ public final class PdfReader implements DocumentReader {
     for (COSObjectKey key : new ArrayList<>(cos.getXrefTable().keySet())) {
       PdfStreams.checkInterrupted();
       COSObject object = cos.getObjectFromPool(key);
-      if (!(object.getObject() instanceof COSStream stream)
-          || COSName.IMAGE.equals(stream.getCOSName(COSName.SUBTYPE))
-          || PdfStreams.hasImageFilter(stream.getFilters())) {
+      if (!(object.getObject() instanceof COSStream stream)) {
         continue;
       }
-      boolean objectStream = COSName.OBJ_STM.equals(stream.getCOSName(COSName.TYPE));
+      boolean objectStream = COSName.OBJ_STM.equals(stream.getCOSName(COSName.TYPE))
+          || (stream.containsKey(COSName.N) && stream.containsKey(COSName.FIRST));
+      if (COSName.IMAGE.equals(stream.getCOSName(COSName.SUBTYPE)) && !objectStream) {
+        continue; // Never decoded as text; a font stream claiming to be an image is measured by ContentMeasure.
+      }
       long max = objectStream ? Math.min(PdfStreamScan.MAX_OBJECT_STREAM_BYTES, limits.maxDecodedBytes()) : limits.maxDecodedBytes();
       decodedSize(stream, max, new PdfStreams.Counter(max) {
         @Override
@@ -302,11 +316,14 @@ public final class PdfReader implements DocumentReader {
     }
   }
 
-  /** What {@code stream} decodes to, counted by {@code counter}; a stream PDFBox cannot decode as text counts as nothing. */
+  /**
+   * What {@code stream} decodes to, counted by {@code counter}: the filters before any image codec
+   * run in full. A stream PDFBox cannot decode counts as nothing.
+   */
   private static long decodedSize(COSStream stream, long maxHeld, PdfStreams.Counter counter) {
     List<Filter> filters;
     try {
-      filters = PdfStreams.filters(stream.getFilters());
+      filters = PdfStreams.beforeImageCodec(stream.getFilters());
     } catch (IOException e) {
       return 0;
     }
@@ -331,8 +348,11 @@ public final class PdfReader implements DocumentReader {
     private final long maxPage;
     private final long maxTotal;
     private final Map<COSStream, Long> formSizes = new IdentityHashMap<>();
+    private final Set<COSDictionary> fontsSeen = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<COSStream> fontStreamsSeen = Collections.newSetFromMap(new IdentityHashMap<>());
     private long onPage;
     private long total;
+    private long fontTotal;
 
     ContentMeasure(ReadLimits limits) {
       this.maxPage = limits.maxDecodedBytes();
@@ -365,7 +385,9 @@ public final class PdfReader implements DocumentReader {
       Deque<COSDictionary> pending = new ArrayDeque<>();
       pending.push(pageResources);
       while (!pending.isEmpty()) {
-        COSDictionary xobjects = pending.pop().getCOSDictionary(COSName.XOBJECT);
+        COSDictionary held = pending.pop();
+        fonts(held);
+        COSDictionary xobjects = held.getCOSDictionary(COSName.XOBJECT);
         if (xobjects == null) {
           continue;
         }
@@ -381,6 +403,59 @@ public final class PdfReader implements DocumentReader {
           }
         }
       }
+    }
+
+    /**
+     * Every font in {@code resources}, once per document: its ToUnicode map, an embedded encoding
+     * CMap, a CID font's CIDToGIDMap and every font program. PDFBox decodes each whole when the
+     * font loads, whatever the stream's {@code /Subtype} says, so each is measured here whatever it
+     * claims to be, against {@link ReadLimits#maxDecodedBytes()} and, together,
+     * {@link ReadLimits#maxTotalBytes()}.
+     */
+    private void fonts(COSDictionary resources) {
+      COSDictionary fonts = resources.getCOSDictionary(COSName.FONT);
+      if (fonts == null) {
+        return;
+      }
+      for (COSName name : fonts.keySet()) {
+        if (!(fonts.getDictionaryObject(name) instanceof COSDictionary font) || !fontsSeen.add(font)) {
+          continue;
+        }
+        fontStream(font.getDictionaryObject(COSName.TO_UNICODE));
+        fontStream(font.getDictionaryObject(COSName.ENCODING));
+        fontPrograms(font);
+        if (font.getDictionaryObject(COSName.DESCENDANT_FONTS) instanceof COSArray descendants) {
+          for (int i = 0; i < descendants.size(); i++) {
+            if (descendants.getObject(i) instanceof COSDictionary descendant) {
+              fontStream(descendant.getDictionaryObject(COSName.CID_TO_GID_MAP));
+              fontPrograms(descendant);
+            }
+          }
+        }
+      }
+    }
+
+    private void fontPrograms(COSDictionary font) {
+      if (font.getDictionaryObject(COSName.FONT_DESC) instanceof COSDictionary descriptor) {
+        fontStream(descriptor.getDictionaryObject(COSName.FONT_FILE));
+        fontStream(descriptor.getDictionaryObject(COSName.FONT_FILE2));
+        fontStream(descriptor.getDictionaryObject(COSName.FONT_FILE3));
+      }
+    }
+
+    private void fontStream(COSBase value) {
+      if (!(value instanceof COSStream stream) || !fontStreamsSeen.add(stream)) {
+        return;
+      }
+      decodedSize(stream, maxPage, new PdfStreams.Counter(maxPage) {
+        @Override
+        void charged(int bytes) {
+          fontTotal += bytes;
+          if (fontTotal > maxTotal) {
+            throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
+          }
+        }
+      });
     }
 
     private long measure(COSStream stream) throws IOException {

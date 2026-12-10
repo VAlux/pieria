@@ -74,6 +74,27 @@ final class PdfStreams {
     return List.copyOf(filters);
   }
 
+  /**
+   * The text filters PDFBox runs before the first image codec in a stream's chain, each once. All of
+   * them run in full whatever follows, so their output is what to measure; an image codec first
+   * leaves nothing to measure.
+   *
+   * @throws IOException when one of them is no filter PDFBox knows, so it decodes nothing either
+   */
+  static List<Filter> beforeImageCodec(COSBase named) throws IOException {
+    Set<Filter> filters = new LinkedHashSet<>();
+    for (COSName name : names(named)) {
+      if (IMAGE_FILTERS.contains(name.getName())) {
+        break;
+      }
+      if (!TEXT_FILTERS.containsKey(name.getName())) {
+        throw new IOException("not a text filter: " + name.getName());
+      }
+      filters.add(FilterFactory.INSTANCE.getFilter(name));
+    }
+    return List.copyOf(filters);
+  }
+
   private static List<COSName> names(COSBase named) {
     List<COSName> names = new ArrayList<>();
     if (named instanceof COSName name) {

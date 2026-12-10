@@ -26,27 +26,45 @@ import org.apache.pdfbox.filter.Filter;
  * the file, ToUnicode CMaps, embedded fonts and XMP metadata while Tika extracts text. A few
  * kilobytes of compressed data can decode to gigabytes.
  *
- * <p>The scan is tolerant and linear in the file. It indexes every {@code N G obj} header, then
- * finds every {@code stream} keyword that follows a dictionary's {@code >>}. For each keyword it
- * parses the dictionary from the nearest header before it whose dictionary ends exactly there,
- * trying earlier headers within {@value #MAX_DICTIONARY_BYTES} bytes (a header can appear inside a
- * string). Only the keys that decide decoding are kept: {@code /Filter}, {@code /DecodeParms},
+ * <p>The scan is tolerant and linear in the file. It indexes every {@code N G obj} header. Then
+ * it finds every {@code stream} keyword that follows a dictionary's {@code >>} and any whitespace
+ * and comments between them, as PDFBox's {@code skipSpaces} reads them. For each keyword it parses
+ * the dictionary from the nearest header whose dictionary ends exactly there, trying earlier
+ * headers within {@value #MAX_DICTIONARY_BYTES} bytes, since a header can appear inside a string.
+ * Only the keys that decide decoding are kept: {@code /Filter}, {@code /DecodeParms},
  * {@code /Length}, {@code /Type}, {@code /Subtype}, {@code /N} and {@code /First}. The data is run
- * through PDFBox's own filters into a counter that keeps nothing. It starts after the keyword and
- * ends at a direct {@code /Length} that {@code endstream} follows, as PDFBox reads it, and at the end
- * of the file otherwise, so the scan never decodes less than PDFBox would.
+ * through PDFBox's own filters into a counter that keeps nothing. It starts after the keyword. It
+ * ends at a direct {@code /Length} that {@code endstream} follows, as PDFBox reads it, or otherwise
+ * at the end of the file, so the scan never decodes less than PDFBox would. Work walking back over
+ * comments and parsing dictionaries is charged to one budget of four times the file.
  *
- * <p>Image XObjects, streams compressed with an image codec and unfiltered streams are skipped:
- * text extraction never decodes the first two, and the last is no larger than the file. A stream is
- * refused past {@link ReadLimits#maxDecodedBytes()}, an object stream ({@code /N} and
- * {@code /First}) past {@value #MAX_OBJECT_STREAM_BYTES} bytes, and the file past
- * {@link ReadLimits#maxTotalBytes()} decoded in all. A {@code stream} keyword whose dictionary
- * cannot be found, or an indirect {@code /Filter} or {@code /DecodeParms} defined more than once, is
- * refused as unreadable, since what PDFBox would decode cannot be known.
+ * <p>What is skipped:
  *
- * <p>An encrypted file's streams decode to nothing here, because the scan cannot decrypt them;
- * {@link PdfReader} measures those after loading. Its object streams are decoded while PDFBox loads
- * it, before that check can run.
+ * <ul>
+ *   <li>A stream with {@code /Subtype /Image}, unless it has {@code /N} and {@code /First}, because
+ *       PDFBox reads an object stream whatever its subtype. Text extraction never decodes an image.
+ *       A CMap or font program claiming to be an image is measured after loading by
+ *       {@link PdfReader}, which reaches it through the fonts that use it.
+ *   <li>Image codecs. Only the filters before the first image codec in a chain run, because they
+ *       run in full whatever follows, so an image codec first leaves nothing to measure.
+ *   <li>Unfiltered streams, which are no larger than the file.
+ * </ul>
+ *
+ * <p>A stream is refused past {@link ReadLimits#maxDecodedBytes()}, an object stream past
+ * {@value #MAX_OBJECT_STREAM_BYTES} bytes, and the file past {@link ReadLimits#maxTotalBytes()}
+ * decoded in all. These are refused as unreadable, because what PDFBox would decode can't be
+ * known:
+ *
+ * <ul>
+ *   <li>a {@code stream} keyword whose dictionary can't be found;
+ *   <li>an indirect {@code /Filter} that can't be resolved from the bytes, for example one stored in
+ *       an object stream;
+ *   <li>an indirect {@code /Filter} or {@code /DecodeParms} defined more than once.
+ * </ul>
+ *
+ * <p>An encrypted file's streams decode to nothing here, because the scan can't decrypt them.
+ * {@link PdfReader} measures those after loading, except its object streams, which PDFBox decrypts
+ * and decodes while it loads the file, before any check can run.
  */
 final class PdfStreamScan {
 
@@ -106,7 +124,12 @@ final class PdfStreamScan {
 
   private static final byte[] STREAM = bytes("stream");
 
-  /** {@code stream} not part of {@code endstream}, after a dictionary's {@code >>}. */
+  /**
+   * {@code stream} not part of {@code endstream}, after a dictionary's {@code >>} and any whitespace
+   * and comments, as PDFBox's {@code skipSpaces} reads them. Walking back over a comment, a line
+   * holding a {@code %} is cut at its first one. Each step back is charged to the parse budget, so
+   * a file of comments cannot make this quadratic.
+   */
   private boolean isKeyword(int at) {
     if (at >= 3 && pdf[at - 3] == 'e' && pdf[at - 2] == 'n' && pdf[at - 1] == 'd') {
       return false;
@@ -116,10 +139,33 @@ final class PdfStreamScan {
       return false;
     }
     int before = at - 1;
-    while (before >= 0 && isWhitespace(pdf[before])) {
-      before--;
+    while (true) {
+      int from = before;
+      while (before >= 0 && isWhitespace(pdf[before])) {
+        before--;
+      }
+      if (before >= 1 && pdf[before] == '>' && pdf[before - 1] == '>') {
+        charge(from - before);
+        return true;
+      }
+      int lineStart = before;
+      while (lineStart >= 0 && pdf[lineStart] != '\n' && pdf[lineStart] != '\r') {
+        lineStart--;
+      }
+      int comment = indexOf((byte) '%', lineStart + 1, before + 1);
+      charge(from - lineStart);
+      if (before < 0 || comment < 0) {
+        return false;
+      }
+      before = comment - 1;
     }
-    return before >= 1 && pdf[before] == '>' && pdf[before - 1] == '>';
+  }
+
+  private void charge(long bytes) {
+    parsed += bytes;
+    if (parsed > 4L * pdf.length + MAX_DICTIONARY_BYTES) {
+      throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
+    }
   }
 
   // ---- object headers ----
@@ -221,10 +267,7 @@ final class PdfStreamScan {
 
   @SuppressWarnings("unchecked")
   private Map<String, Object> dictionaryAt(int start, int keyword) {
-    parsed += keyword - start;
-    if (parsed > 4L * pdf.length + MAX_DICTIONARY_BYTES) {
-      throw new UnreadableDocumentException(CellBudget.TOO_LARGE);
-    }
+    charge(keyword - start);
     pos = start;
     kept = 0;
     try {
@@ -458,18 +501,27 @@ final class PdfStreamScan {
   // ---- measuring ----
 
   private void measure(int keyword, Map<String, Object> dictionary) {
-    if (isName(dictionary.get("Subtype"), "Image")) {
-      return;
+    boolean objectStream = isName(dictionary.get("Type"), "ObjStm")
+        || (dictionary.containsKey("N") && dictionary.containsKey("First"));
+    if (isName(dictionary.get("Subtype"), "Image") && !objectStream) {
+      return; // Text extraction never decodes an image; a CMap or font claiming to be one is measured after loading.
     }
-    COSBase filters = filters(resolve(dictionary.get("Filter")));
-    if (filters == null || PdfStreams.hasImageFilter(filters)) {
+    Object named = dictionary.get("Filter");
+    if (named instanceof Ref) {
+      named = resolve(named);
+      if (named == null) {
+        throw new UnreadableDocumentException(UNREADABLE); // PDFBox would find it, perhaps in an object stream.
+      }
+    }
+    COSBase filters = filters(named);
+    if (filters == null) {
       return;
     }
     List<Filter> chain;
     try {
-      chain = PdfStreams.filters(filters);
+      chain = PdfStreams.beforeImageCodec(filters);
     } catch (IOException e) {
-      return; // A filter PDFBox can't run as text: it decodes nothing from this stream either.
+      return; // A filter PDFBox doesn't know: it decodes nothing from this stream either.
     }
     if (chain.isEmpty()) {
       return;
@@ -481,8 +533,6 @@ final class PdfStreamScan {
     if (decodeParms != null) {
       parameters.setItem(COSName.DECODE_PARMS, decodeParms);
     }
-    boolean objectStream = isName(dictionary.get("Type"), "ObjStm")
-        || (dictionary.containsKey("N") && dictionary.containsKey("First"));
     long max = objectStream ? Math.min(MAX_OBJECT_STREAM_BYTES, limits.maxDecodedBytes()) : limits.maxDecodedBytes();
     int start = dataStart(keyword);
     int end = dataEnd(start, dictionary.get("Length"));
