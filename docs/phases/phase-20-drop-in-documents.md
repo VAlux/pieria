@@ -93,7 +93,10 @@ total uncompressed; OpenDocument repeat runs expand at most 1,000 times and only
 value; 2,000,000 non-empty cells per workbook; part text at most 7,000 characters. XML goes through
 `SafeXml` (any DOCTYPE is refused), zips through `SafeZip`.
 
-Three more limits keep a small hostile file from exhausting memory or the model:
+Three more limits bound what a small hostile file can make a reader build. They were measured
+against the hostile files we know of: at the standard limits, the worst case each allows was read
+or refused within a 256 MB heap. They are not a proof that no file can exceed them, so a backstop
+sits behind them (below).
 
 - **Expansion guard.** A document may produce at most 50 characters per byte of the file, never
   less than 32,000,000 and never more than the 200 MB total; past it the file is refused with "this
@@ -103,18 +106,47 @@ Three more limits keep a small hostile file from exhausting memory or the model:
   so one page, chapter, nav document or NCX over 25 MB, or with more than 500,000 markup starts, is
   refused before it is parsed. A markup start is `<` followed by a letter, `!`, `?` or `/`, so
   comments, bogus comments and end tags count as well as elements, and the text nodes between them
-  are bounded by the same count.
-- **PDF pages.** PDFBox decodes a page's content whole and parses it into tokens before it draws
-  anything, and a few kilobytes of compressed content can decode to gigabytes, all one string or
-  operand list. So before Tika extracts any text, a first pass decodes each page's content streams,
-  and the Form XObjects its resources reach, into a counter that keeps none of the bytes. It refuses
-  a page whose content decodes to more than 32 MB, and a document whose pages together decode to
-  more than the 200 MB total. Parsing 32 MB of one operand list, the worst case the limit allows,
-  fits in a 192 MB heap; 64 MB needed between 256 and 512 MB. A content stream compressed with an
-  image filter is refused, because decoding it would run an image codec. A second pass then parses
-  the pages without keeping their glyphs. PDFBox keeps every glyph of a page until the page ends, so
-  this pass refuses a page that draws more than 500,000 glyphs (a dense printed page draws a few
-  thousand), and a document whose glyphs pass the expansion guard.
+  are bounded by the same count. One tag with millions of attributes still costs about 350–400 MB
+  within the 25 MB limit.
+- **PDF streams.** PDFBox decodes a stream whole wherever it reads one, and a few kilobytes of
+  compressed data can decode to gigabytes. So before PDFBox sees the file, a scan of its bytes finds
+  every stream, runs its filters into a counter that keeps nothing, and refuses one over 32 MB
+  decoded, an object stream over 8 MB, or a file over the 200 MB total.
+  - The scan covers object streams decoded while the file loads, and ToUnicode CMaps, embedded
+    fonts and XMP metadata decoded during extraction.
+  - It skips image XObjects and image codecs, which text extraction never decodes.
+  - A `stream` keyword whose dictionary cannot be found is refused as unreadable, because what
+    PDFBox would decode can't be known.
+  - Sizes: 32 MB holds the largest embedded fonts in common use. A PDF embedding the whole 23 MB
+    Arial Unicode font reads in under a second in a 256 MB heap. Of the denser things PDFBox builds
+    from a stream, a 32 MB 4-byte CMap fits in 256 MB. An object stream costs
+    15–25 bytes of heap per byte, so 4 MB fits in 128 MB and 8.7 MB needs more.
+  - XMP metadata over 1 MB is left out of the read, because Tika's time to parse it grows faster
+    than its size: 1 MB took about 4 seconds. Title and dates come from the document information
+    dictionary as well.
+  - An encrypted file's streams are measured the same way once PDFBox has decrypted them. Its
+    object streams are the one gap: PDFBox decrypts and decodes them while it loads the file,
+    before any check can run.
+- **PDF pages.** PDFBox parses a page's content into tokens before it draws anything, so one huge
+  string or operand list fills memory. Each page's content, with every Form XObject it reaches at any
+  depth, is refused past 32 MB decoded. Parsing 32 MB of one operand list fits in a 192 MB heap;
+  64 MB needed 256–512 MB. A content stream compressed with an image filter is refused, because
+  decoding it would run an image codec. A counting pass then parses the pages without keeping their
+  glyphs. PDFBox keeps every glyph of a page until the page ends, so this pass refuses:
+  - a page that draws more than 500,000 glyphs (a dense printed page draws a few thousand), and a
+    document whose glyphs pass the expansion guard;
+  - a page that draws forms more than 100,000 times;
+  - a document whose form draws, each charged the form's decoded size and at least 64 bytes, pass
+    200 MB.
+
+  PDFBox parses a form again every time it draws one, and forms drawing each other ten times over
+  reach a million draws in 2 KB. A draw costs about 3 µs, so 100,000 take about a third of a second.
+  Every pass stops once the read's thread is interrupted, so cancelling a document stops its read.
+
+**Backstop.** Every read goes through `DocumentReaders.read`. If a read runs out of memory anyway,
+the error is caught there and the document fails as "the file could not be read". By then the read
+has unwound and what it built is unreachable, so the heap recovers. This is a backstop, not a
+guarantee: another thread allocating at the same moment can be the one that runs out.
 
 ## Endpoints
 

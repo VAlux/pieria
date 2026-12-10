@@ -15,6 +15,7 @@ import dev.alvo.pieria.documents.read.UnreadableDocumentException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
@@ -525,6 +526,253 @@ class PdfReaderTests extends DocumentReaderContractTests {
     assertThatThrownBy(() -> read(bytes, limits))
         .isInstanceOf(UnreadableDocumentException.class)
         .hasMessage(EXPANDS);
+  }
+
+  // ---- round 2: every stream PDFBox decodes, form depth, form draws ----
+
+  /** {@code unit} repeated to {@code decodedBytes}, between {@code prefix} and {@code suffix}, Flate-compressed as it is written. */
+  private static byte[] deflated(String prefix, String unit, long decodedBytes, String suffix) throws IOException {
+    ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+    try (DeflaterOutputStream out = new DeflaterOutputStream(compressed, new Deflater(9))) {
+      byte[] units = unit.getBytes(StandardCharsets.ISO_8859_1);
+      byte[] chunk = new byte[1 << 16];
+      for (int i = 0; i < chunk.length; i++) {
+        chunk[i] = units[i % units.length];
+      }
+      out.write(prefix.getBytes(StandardCharsets.ISO_8859_1));
+      for (long written = 0; written < decodedBytes; written += chunk.length) {
+        out.write(chunk);
+      }
+      out.write(suffix.getBytes(StandardCharsets.ISO_8859_1));
+    }
+    return compressed.toByteArray();
+  }
+
+  /** A stream object's body: {@code <<dictionary /Length n>>stream ... endstream}. */
+  private static byte[] stream(String dictionary, byte[] data) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    write(out, "<<" + dictionary + "/Length " + data.length + ">>stream\n");
+    out.writeBytes(data);
+    write(out, "\nendstream\n");
+    return out.toByteArray();
+  }
+
+  private static byte[] object(String body) {
+    return body.getBytes(StandardCharsets.ISO_8859_1);
+  }
+
+  /** A PDF of the given numbered object bodies with a classic cross-reference table; object 1 is the catalog. */
+  private static byte[] assemble(Map<Integer, byte[]> objects) {
+    java.util.TreeMap<Integer, byte[]> sorted = new java.util.TreeMap<>(objects);
+    ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+    write(pdf, "%PDF-1.4\n");
+    int max = sorted.lastKey();
+    long[] offsets = new long[max + 1];
+    for (Map.Entry<Integer, byte[]> entry : sorted.entrySet()) {
+      offsets[entry.getKey()] = pdf.size();
+      write(pdf, entry.getKey() + " 0 obj");
+      pdf.writeBytes(entry.getValue());
+      write(pdf, "endobj\n");
+    }
+    int xref = pdf.size();
+    StringBuilder table = new StringBuilder("xref\n0 " + (max + 1) + "\n0000000000 65535 f \n");
+    for (int i = 1; i <= max; i++) {
+      table.append(offsets[i] == 0 ? "0000000000 65535 f \n" : String.format("%010d 00000 n \n", offsets[i]));
+    }
+    table.append("trailer<</Size ").append(max + 1).append("/Root 1 0 R>>\nstartxref\n").append(xref).append("\n%%EOF\n");
+    write(pdf, table.toString());
+    return pdf.toByteArray();
+  }
+
+  /** One page drawing {@code content} with Helvetica, or {@code font}, as {@code /F1}; object 5 is the font, 6 and up are free. */
+  private static Map<Integer, byte[]> onePage(String content, String font, String xobjects, String catalogExtra) {
+    Map<Integer, byte[]> objects = new java.util.HashMap<>();
+    objects.put(1, object("<</Type/Catalog/Pages 2 0 R" + catalogExtra + ">>"));
+    objects.put(2, object("<</Type/Pages/Kids[3 0 R]/Count 1>>"));
+    objects.put(3, object("<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>"
+        + (xobjects.isEmpty() ? "" : "/XObject<<" + xobjects + ">>") + ">>>>"));
+    objects.put(4, stream("", content.getBytes(StandardCharsets.ISO_8859_1)));
+    objects.put(5, object(font == null ? "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>" : font));
+    return objects;
+  }
+
+  private static final String SHOW_A = "BT /F1 12 Tf 72 720 Td (Alpha) Tj ET\n";
+  private static final String TOO_LARGE = "the file is too large to read safely";
+
+  private void assertRefusedQuickly(byte[] pdf) {
+    long started = System.nanoTime();
+    long allocated = allocatedWhileRefusing(() -> read(pdf), TOO_LARGE);
+    assertThat(allocated).as("bytes allocated").isLessThan(48L << 20);
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(10));
+  }
+
+  /**
+   * A form first reached at the end of a 49-form chain is also drawn by the page directly, and the
+   * form it draws holds 40 MB of one string: every reachable form is measured, however deep.
+   */
+  @Test
+  void aFormReachedFirstDeepInAChainIsMeasuredWithEverythingItDraws() throws IOException {
+    Map<Integer, byte[]> objects = onePage("/X Do\n", null, "/A 10 0 R/X 6 0 R", "");
+    objects.put(6, stream("/Type/XObject/Subtype/Form/BBox[0 0 10 10]/Resources<</XObject<</Y 7 0 R>>>>", object("/Y Do\n")));
+    objects.put(7, stream("/Type/XObject/Subtype/Form/BBox[0 0 10 10]/Resources<</Font<</F1 5 0 R>>>>/Filter/FlateDecode",
+        deflated("BT /F1 12 Tf (", "A", 40L << 20, ") Tj ET\n")));
+    for (int k = 1; k <= 49; k++) {
+      String next = k < 49 ? "/N " + (10 + k) + " 0 R" : "/X 6 0 R";
+      objects.put(9 + k, stream("/Type/XObject/Subtype/Form/BBox[0 0 10 10]/Resources<</XObject<<" + next + ">>>>", new byte[0]));
+    }
+
+    assertRefusedQuickly(assemble(objects));
+  }
+
+  /** PDFBox decodes a ToUnicode CMap, an embedded font and XMP metadata whole; each 40 MB one is refused first. */
+  @ParameterizedTest
+  @ValueSource(strings = {"cmap", "font", "xmp"})
+  void aSideStreamThatDecodesBeyondTheLimitIsRefusedBeforeItIsRead(String kind) throws IOException {
+    String font = switch (kind) {
+      case "cmap" -> "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/ToUnicode 6 0 R>>";
+      case "font" -> "<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 65/LastChar 65/Widths[500]"
+          + "/FontDescriptor<</Type/FontDescriptor/FontName/X/Flags 32/FontBBox[0 0 1 1]/ItalicAngle 0"
+          + "/Ascent 1/Descent 0/CapHeight 1/StemV 1/FontFile2 6 0 R>>>>";
+      default -> null;
+    };
+    Map<Integer, byte[]> objects = onePage(SHOW_A, font, "", kind.equals("xmp") ? "/Metadata 6 0 R" : "");
+    objects.put(6, stream((kind.equals("xmp") ? "/Type/Metadata/Subtype/XML" : "") + "/Filter/FlateDecode",
+        deflated("", kind.equals("font") ? "\0" : " ", 40L << 20, "")));
+
+    assertRefusedQuickly(assemble(objects));
+  }
+
+  /** The catalog sits in an object stream PDFBox decodes while it loads the file. */
+  @ParameterizedTest
+  @ValueSource(longs = {40L << 20, 10L << 20})
+  void anObjectStreamThatDecodesBeyondItsLimitIsRefusedBeforeTheFileIsLoaded(long decoded) throws IOException {
+    String header = "1 0 ";
+    byte[] objstm = deflated(header + "<</Type/Catalog/Pages 2 0 R>>", " ", decoded, "");
+    ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+    write(pdf, "%PDF-1.5\n");
+    int o2 = pdf.size();
+    write(pdf, "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n");
+    int o3 = pdf.size();
+    write(pdf, "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n");
+    int o4 = pdf.size();
+    write(pdf, "4 0 obj<</Type/ObjStm/N 1/First " + header.length() + "/Filter/FlateDecode/Length " + objstm.length + ">>stream\n");
+    pdf.writeBytes(objstm);
+    write(pdf, "\nendstream endobj\n");
+    int o5 = pdf.size();
+    java.nio.ByteBuffer xref = java.nio.ByteBuffer.allocate(6 * 7);
+    xref.put((byte) 0).putInt(0).putShort((short) -1);
+    xref.put((byte) 2).putInt(4).putShort((short) 0);
+    for (int offset : new int[] {o2, o3, o4, o5}) {
+      xref.put((byte) 1).putInt(offset).putShort((short) 0);
+    }
+    write(pdf, "5 0 obj<</Type/XRef/Size 6/W[1 4 2]/Root 1 0 R/Length " + xref.capacity() + ">>stream\n");
+    pdf.writeBytes(xref.array());
+    write(pdf, "\nendstream endobj\nstartxref\n" + o5 + "\n%%EOF\n");
+
+    assertRefusedQuickly(pdf.toByteArray());
+  }
+
+  /** XMP parsing slows sharply with size; metadata over its limit is left out and the text still read. */
+  @Test
+  void largeXmpMetadataIsLeftOutAndTheTextStillRead() throws IOException {
+    StringBuilder xmp = new StringBuilder("<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
+        + "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" "
+        + "xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:subject><rdf:Bag>");
+    for (int i = 0; xmp.length() < 2 << 20; i++) {
+      xmp.append("<rdf:li>k").append(i).append("</rdf:li>");
+    }
+    xmp.append("</rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>");
+    Map<Integer, byte[]> objects = onePage(SHOW_A, null, "", "/Metadata 6 0 R");
+    objects.put(6, stream("/Type/Metadata/Subtype/XML", object(xmp.toString())));
+    byte[] pdf = assemble(objects);
+
+    ReadDocument doc = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> read(pdf));
+
+    assertThat(doc.parts()).extracting(ReadPart::text).containsExactly("Alpha");
+  }
+
+  /** Forms that each draw the next ten times: a few kilobytes that would take PDFBox hours to draw. */
+  private static byte[] fan(int depth) {
+    Map<Integer, byte[]> objects = onePage("/N Do\n", null, "/N 10 0 R", "");
+    for (int k = 1; k <= depth; k++) {
+      String resources = k < depth ? "/Resources<</XObject<</N " + (10 + k) + " 0 R>>>>" : "";
+      objects.put(9 + k, stream("/Type/XObject/Subtype/Form/BBox[0 0 10 10]" + resources,
+          object(k < depth ? "/N Do ".repeat(10) : "0 0 m")));
+    }
+    return assemble(objects);
+  }
+
+  @Test
+  void aPageDrawingFormsMoreTimesThanTheLimitIsRefusedQuickly() {
+    byte[] pdf = fan(50);
+
+    assertThat(pdf.length).isLessThan(20_000);
+    assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThatThrownBy(() -> read(pdf))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage(TOO_LARGE));
+  }
+
+  @Test
+  void anInterruptedReadStopsAndKeepsTheInterrupt() {
+    byte[] pdf = fan(6);
+    try {
+      Thread.currentThread().interrupt();
+      assertThatThrownBy(() -> read(pdf)).isInstanceOf(UnreadableDocumentException.class)
+          .hasMessage("reading the file was stopped");
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
+  /** An owner-password PDF is read, so its streams are measured once PDFBox has decrypted them. */
+  @Test
+  void anEncryptedFilesSideStreamIsMeasuredOnceDecrypted() throws IOException {
+    byte[] bytes;
+    try (PDDocument doc = document(null, "Alpha page")) {
+      org.apache.pdfbox.cos.COSStream cmap = doc.getDocument().createCOSStream();
+      try (java.io.OutputStream raw = cmap.createRawOutputStream()) {
+        raw.write(deflated("", " ", 40L << 20, ""));
+      }
+      cmap.setItem(COSName.FILTER, COSName.FLATE_DECODE);
+      PDPage page = doc.getPage(0);
+      for (COSName name : page.getResources().getFontNames()) {
+        page.getResources().getFont(name).getCOSObject().setItem(COSName.TO_UNICODE, cmap);
+      }
+      AccessPermission permission = new AccessPermission();
+      StandardProtectionPolicy policy = new StandardProtectionPolicy("owner", "", permission);
+      doc.protect(policy);
+      bytes = save(doc);
+    }
+
+    assertRefusedQuickly(bytes);
+  }
+
+  /** A real document with an embedded TrueType subset and its ToUnicode CMap still reads. */
+  @Test
+  void aDocumentWithAnEmbeddedFontAndToUnicodeMapIsRead() throws IOException {
+    byte[] bytes;
+    try (PDDocument doc = new PDDocument()) {
+      PDPage page = new PDPage();
+      doc.addPage(page);
+      org.apache.pdfbox.pdmodel.font.PDType0Font font;
+      try (InputStream ttf = PDDocument.class.getResourceAsStream("/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
+        font = org.apache.pdfbox.pdmodel.font.PDType0Font.load(doc, ttf);
+      }
+      try (PDPageContentStream content = new PDPageContentStream(doc, page)) {
+        content.beginText();
+        content.setFont(font, 12);
+        content.newLineAtOffset(72, 720);
+        content.showText("Embedded Ünïcödé text");
+        content.endText();
+      }
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      doc.save(out, org.apache.pdfbox.pdfwriter.compress.CompressParameters.NO_COMPRESSION);
+      bytes = out.toByteArray();
+    }
+    assertThat(new String(bytes, StandardCharsets.ISO_8859_1)).contains("/ToUnicode").contains("/FontFile2");
+
+    assertThat(read(bytes).parts()).extracting(ReadPart::text).containsExactly("Embedded Ünïcödé text");
   }
 }
 

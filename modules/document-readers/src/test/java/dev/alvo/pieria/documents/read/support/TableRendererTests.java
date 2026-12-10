@@ -204,7 +204,7 @@ class TableRendererTests {
         standard.maxMarkupBytes(),
         standard.maxMarkupElements(),
         standard.maxPageGlyphs(),
-        standard.maxPageContentBytes());
+        standard.maxDecodedBytes());
   }
 
   @Test

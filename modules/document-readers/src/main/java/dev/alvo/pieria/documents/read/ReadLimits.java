@@ -20,9 +20,10 @@ package dev.alvo.pieria.documents.read;
  *                          of the parsed tree, text included, follows from one
  * @param maxPageGlyphs     glyphs drawn on one PDF page, which the PDF text extractor keeps in
  *                          memory until the page ends
- * @param maxPageContentBytes decoded bytes of the content streams one PDF page draws (its own and
- *                          those of the forms its resources reach), which PDFBox decodes whole and
- *                          parses into tokens before any glyph is drawn
+ * @param maxDecodedBytes   decoded bytes of one PDF stream, and of the content one PDF page draws
+ *                          (its own and that of the forms its resources reach): PDFBox decodes a
+ *                          stream whole wherever it reads one, and parses content into tokens before
+ *                          any glyph is drawn
  */
 public record ReadLimits(
     int maxZipEntries,
@@ -37,7 +38,7 @@ public record ReadLimits(
     long maxMarkupBytes,
     int maxMarkupElements,
     int maxPageGlyphs,
-    long maxPageContentBytes) {
+    long maxDecodedBytes) {
 
   public static ReadLimits standard() {
     return new ReadLimits(
@@ -70,7 +71,7 @@ public record ReadLimits(
         maxMarkupBytes,
         maxMarkupElements,
         maxPageGlyphs,
-        maxPageContentBytes);
+        maxDecodedBytes);
   }
 
   /** As these limits, with a different expansion guard; see {@link #maxTextChars(long)}. */
@@ -88,7 +89,7 @@ public record ReadLimits(
         maxMarkupBytes,
         maxMarkupElements,
         maxPageGlyphs,
-        maxPageContentBytes);
+        maxDecodedBytes);
   }
 
   /** As these limits, with different bounds on what reaches the HTML parser. */
@@ -106,10 +107,10 @@ public record ReadLimits(
         bytes,
         elements,
         maxPageGlyphs,
-        maxPageContentBytes);
+        maxDecodedBytes);
   }
 
-  /** As these limits, with different bounds on what one PDF page may draw. */
+  /** As these limits, with different bounds on PDF pages' glyphs and on decoded PDF streams. */
   public ReadLimits withPdfPages(int glyphs, long contentBytes) {
     return new ReadLimits(
         maxZipEntries,
