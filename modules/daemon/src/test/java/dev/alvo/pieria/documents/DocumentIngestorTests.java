@@ -12,7 +12,11 @@ import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.config.HarvestProperties;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.VerifyMode;
+import dev.alvo.pieria.documents.read.DocumentFormat;
+import dev.alvo.pieria.documents.read.DocumentReader;
 import dev.alvo.pieria.documents.read.DocumentReaders;
+import dev.alvo.pieria.documents.read.Probe;
+import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadLimits;
 import dev.alvo.pieria.documents.read.UnreadableDocumentException;
@@ -61,6 +65,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -133,6 +138,7 @@ class DocumentIngestorTests {
   private DocumentFiles files;
   private TurnReadingGateway model;
   private DocumentIngestor ingestor;
+  private Function<DocumentReaders, DocumentIngestor> ingestorReading;
   private TaskRegistry tasks;
   private String profileId;
   private HttpServer server;
@@ -170,8 +176,9 @@ class DocumentIngestorTests {
     DocumentProperties documentProperties = new DocumentProperties(1 << 20, 50, Duration.ofSeconds(10), 2000, false, true);
     HarvestProperties harvestProperties = new HarvestProperties(true, 30_000, 1, 1, Duration.ofHours(6), 0.2, 2,
       Duration.ofHours(24), "", "");
-    ingestor = new DocumentIngestor(documents, files, DocumentReaders.standard(), new LinkFetcher(documentProperties),
+    ingestorReading = readers -> new DocumentIngestor(documents, files, readers, new LinkFetcher(documentProperties),
       ingestion, memories, harvestProperties, documentProperties);
+    ingestor = ingestorReading.apply(DocumentReaders.standard());
     tasks = new TaskRegistry();
     profileId = memories.getOrCreateProfile("p").id();
   }
@@ -491,6 +498,36 @@ class DocumentIngestorTests {
       Thread.sleep(10);
     }
     throw new AssertionError("task did not finish");
+  }
+
+  @Test
+  void aReaderRunningOutOfMemoryFailsTheDocumentAsUnreadable() throws Exception {
+    ingestor = ingestorReading.apply(new DocumentReaders(List.of(new ExhaustingReader())));
+    file(id("d-oom"), "oom", "bomb.oom", DocumentTrust.OWN, null, new byte[] {1, 2, 3});
+
+    JsonNode result = run(id("d-oom"));
+
+    assertThat(result.get("status").asString()).isEqualTo("failed");
+    assertThat(stored(id("d-oom")).status()).isEqualTo(DocumentStatus.FAILED);
+    assertThat(stored(id("d-oom")).error()).isEqualTo(DocumentIngestor.UNREADABLE_MESSAGE);
+  }
+
+  /** A reader that runs out of memory, as a hostile file can make one do. */
+  private static final class ExhaustingReader implements DocumentReader {
+    @Override
+    public DocumentFormat format() {
+      return new DocumentFormat("oom", "Exhausting", List.of("oom"), List.of("application/x-oom"), "application/x-oom", true);
+    }
+
+    @Override
+    public boolean recognizes(Probe probe) {
+      return false;
+    }
+
+    @Override
+    public ReadDocument read(ReadInput input) {
+      throw new OutOfMemoryError("Java heap space");
+    }
   }
 
   @Test

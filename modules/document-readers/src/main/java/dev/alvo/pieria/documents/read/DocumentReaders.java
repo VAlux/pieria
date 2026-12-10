@@ -52,6 +52,26 @@ public final class DocumentReaders {
             new EpubReader()));
   }
 
+  /** What a file a reader cannot finish reading is reported as. */
+  public static final String UNREADABLE_MESSAGE = "the file could not be read";
+
+  /**
+   * Reads {@code input} with {@code reader}. Running out of memory while reading fails this file as
+   * unreadable rather than escaping. By the time the error is caught, the read has unwound and what
+   * it built is unreachable, so the heap can recover; the error itself is not kept. This is a
+   * backstop, not a guarantee: the limits are what keep a hostile file small, and another thread
+   * allocating at the same moment can be the one that runs out.
+   *
+   * @throws UnreadableDocumentException when the file can't be read, or reading it ran out of memory
+   */
+  public static ReadDocument read(DocumentReader reader, ReadInput input) {
+    try {
+      return reader.read(input);
+    } catch (OutOfMemoryError e) {
+      throw new UnreadableDocumentException(UNREADABLE_MESSAGE);
+    }
+  }
+
   public List<DocumentFormat> formats() {
     return readers.stream().map(DocumentReader::format).toList();
   }

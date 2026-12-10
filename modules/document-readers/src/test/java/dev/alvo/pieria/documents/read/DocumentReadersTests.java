@@ -188,4 +188,33 @@ class DocumentReadersTests {
     assertThatThrownBy(() -> standard.forFile("a.html", "%PDF-1.4 <html>".getBytes(StandardCharsets.UTF_8)))
         .isInstanceOf(UnsupportedFormatException.class);
   }
+
+  /** A reader that runs out of memory, as a hostile file can make one do. */
+  static final class ExhaustingReader implements DocumentReader {
+    @Override
+    public DocumentFormat format() {
+      return new DocumentFormat("oom", "Exhausting", List.of("oom"), List.of("application/x-oom"), "application/x-oom", true);
+    }
+
+    @Override
+    public boolean recognizes(Probe probe) {
+      return false;
+    }
+
+    @Override
+    public ReadDocument read(ReadInput input) {
+      throw new OutOfMemoryError("Java heap space");
+    }
+  }
+
+  @Test
+  void runningOutOfMemoryWhileReadingIsAnUnreadableFile() {
+    ReadInput input = new ReadInput(new byte[] {1, 2, 3}, "a.oom", null, ReadLimits.standard());
+
+    assertThatThrownBy(() -> DocumentReaders.read(new ExhaustingReader(), input))
+        .isInstanceOf(UnreadableDocumentException.class)
+        .hasMessage("the file could not be read")
+        .hasNoCause();
+  }
 }
+

@@ -1,5 +1,6 @@
 package dev.alvo.pieria.onboarding;
 
+import dev.alvo.pieria.documents.read.DocumentReaders;
 import dev.alvo.pieria.documents.read.ReadDocument;
 import dev.alvo.pieria.documents.read.ReadInput;
 import dev.alvo.pieria.documents.read.ReadLimits;
@@ -35,7 +36,7 @@ public class TikaPdfExtractor implements PdfExtractor {
     try {
       byte[] bytes = Files.readAllBytes(pdf);
       ReadDocument document =
-          reader.read(new ReadInput(bytes, pdf.getFileName().toString(), null, ReadLimits.standard()));
+          DocumentReaders.read(reader, new ReadInput(bytes, pdf.getFileName().toString(), null, ReadLimits.standard()));
       String title = document.title();
       String text = pageTexts(document).stream().collect(Collectors.joining("\n\n"));
       return new ExtractedPdf(title == null ? "" : title.strip(), text);

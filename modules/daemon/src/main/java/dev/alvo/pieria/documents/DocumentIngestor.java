@@ -189,7 +189,8 @@ public class DocumentIngestor {
     Original original = original(document);
     Document current = original.document();
     ReadLimits limits = ReadLimits.standard().withRowsPerPart(properties.spreadsheetRowsPerPart());
-    ReadDocument read = original.reader().read(new ReadInput(original.bytes(), current.fileName(), original.url(), limits));
+    ReadDocument read =
+      DocumentReaders.read(original.reader(), new ReadInput(original.bytes(), current.fileName(), original.url(), limits));
     List<ReadPart> parts = read.parts() == null ? List.of() : read.parts();
     if (parts.isEmpty()) {
       throw new DocumentFailure(NO_TEXT_MESSAGE);
