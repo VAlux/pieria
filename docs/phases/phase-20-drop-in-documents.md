@@ -93,8 +93,9 @@ total uncompressed; OpenDocument repeat runs expand at most 1,000 times and only
 value; 2,000,000 non-empty cells per workbook; part text at most 7,000 characters. XML goes through
 `SafeXml` (any DOCTYPE is refused), zips through `SafeZip`.
 
-The limits below bound what a small hostile file can make a reader build, with one known gap:
-an encrypted PDF's object streams (see PDF streams). They were measured against the hostile files
+The limits below bound what a small hostile file can make a reader build, with two known gaps:
+an encrypted PDF's object streams, and a Type 3 font's glyph procedures marked as images (see PDF
+streams). They were measured against the hostile files
 we know of. At the standard limits, the worst case each allows was read or refused within a
 256 MB heap. They bound time as well as memory, but not to seconds (see PDF pages). They are not a
 proof that no file can exceed them, so a backstop sits behind them (below).
@@ -138,9 +139,13 @@ proof that no file can exceed them, so a backstop sits behind them (below).
     encoding CMap, a CID font's CIDToGIDMap and `/FontFile`, `/FontFile2` and `/FontFile3`, with the
     same limits. It also measures the catalog's `/Metadata` the same way.
   - An encrypted file's streams are measured once PDFBox has decrypted them.
-  - **Known gap, accepted by the owner:** an encrypted file's object streams. PDFBox decrypts and
-    decodes them while it loads the file, before any check can run, so a small encrypted file can
-    still make PDFBox decode one whole. Only the backstop below stands behind that.
+  - **Known gap:** an encrypted file's object streams. PDFBox decrypts and decodes them while it
+    loads the file, before any check can run, so a small encrypted file can still make PDFBox decode
+    one whole. Only the backstop below stands behind that.
+  - **Known gap:** a Type 3 font with no `/Widths`. PDFBox parses each glyph procedure in
+    `/CharProcs` to find its width. A glyph procedure marked `/Subtype /Image` is skipped by the raw
+    scan, and the second layer does not look at `/CharProcs`, so PDFBox decodes it whole. Only the
+    backstop below stands behind that. The follow-up is to measure `/CharProcs` in the second layer.
 - **PDF pages.** PDFBox parses a page's content into tokens before it draws anything, so one huge
   string or operand list fills memory. Each page's content, with every Form XObject it reaches at any
   depth, is refused past 32 MB decoded. Parsing 32 MB of one operand list fits in a 192 MB heap;
