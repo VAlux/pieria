@@ -18,13 +18,14 @@ public record TaskSnapshot(
   TaskStatus status,
   List<TaskLaneSnapshot> lanes,
   Instant startedAt,
+  Instant lastProgressAt,
   Instant finishedAt,
   String errorKind,
   String errorMessage,
   JsonNode result) {
 
   static TaskSnapshot running(Instant now) {
-    return new TaskSnapshot(TaskStatus.RUNNING, List.of(), now, null, null, null, null);
+    return new TaskSnapshot(TaskStatus.RUNNING, List.of(), now, now, null, null, null, null);
   }
 
   /**
@@ -39,7 +40,7 @@ public record TaskSnapshot(
     }
     List<TaskLaneSnapshot> updated = new ArrayList<>(lanes);
     updated.add(new TaskLaneSnapshot(name, TaskLaneState.QUEUED, null, 0, 0, null));
-    return new TaskSnapshot(status, List.copyOf(updated), startedAt, finishedAt,
+    return new TaskSnapshot(status, List.copyOf(updated), startedAt, Instant.now(), finishedAt,
       errorKind, errorMessage, result);
   }
 
@@ -50,7 +51,10 @@ public record TaskSnapshot(
     List<TaskLaneSnapshot> updated = lanes.stream()
       .map(lane -> lane.name().equals(name) ? lane.withState(state, phase, done, total) : lane)
       .toList();
-    return new TaskSnapshot(status, updated, startedAt, finishedAt, errorKind, errorMessage, result);
+    if (updated.equals(lanes)) {
+      return this;
+    }
+    return new TaskSnapshot(status, updated, startedAt, Instant.now(), finishedAt, errorKind, errorMessage, result);
   }
 
   TaskSnapshot succeeded(JsonNode result, Instant now) {
@@ -78,7 +82,7 @@ public record TaskSnapshot(
   private TaskSnapshot terminal(TaskStatus taskStatus, TaskLaneState laneState,
                                 String kind, String message, JsonNode terminalResult, Instant now) {
     List<TaskLaneSnapshot> normalized = lanes.stream().map(lane -> lane.terminal(laneState)).toList();
-    return new TaskSnapshot(taskStatus, normalized, startedAt, now, kind, message, terminalResult);
+    return new TaskSnapshot(taskStatus, normalized, startedAt, lastProgressAt, now, kind, message, terminalResult);
   }
 
   boolean isTerminal() {

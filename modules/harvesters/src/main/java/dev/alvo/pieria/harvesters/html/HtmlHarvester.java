@@ -9,6 +9,8 @@ import dev.alvo.pieria.harvester.protocol.HarvestRecord;
 import dev.alvo.pieria.harvester.protocol.HarvestRequest;
 import dev.alvo.pieria.harvester.protocol.ProtocolLimits;
 import dev.alvo.pieria.tools.Hash;
+import dev.alvo.pieria.tools.html.HtmlToMarkdown;
+import dev.alvo.pieria.tools.net.AddressGuard;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;

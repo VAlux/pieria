@@ -48,6 +48,17 @@ class GlobalConfigServiceTests {
   }
 
   @Test
+  void onlyLoopbackBindAddressesCanBeSaved() {
+    assertThatThrownBy(() -> service.apply(Map.of("pieria.daemon.host", "0.0.0.0"), false))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("loopback");
+    assertThat(Files.exists(propertiesFile)).isFalse();
+
+    service.apply(Map.of("pieria.daemon.host", "::1"), false);
+    assertThat(entry("pieria.daemon.host").fileValue()).isEqualTo("::1");
+  }
+
+  @Test
   void reportsTheRunningValueAndMarksUntouchedKeysAsDefault() {
     GlobalConfigEntry port = entry("pieria.daemon.port");
 

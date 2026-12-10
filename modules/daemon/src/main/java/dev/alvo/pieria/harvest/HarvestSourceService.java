@@ -59,6 +59,9 @@ public class HarvestSourceService {
     if (draft.id() == null || !draft.id().matches(MemoryOrigin.SOURCE_ID_REGEX)) {
       throw new IllegalArgumentException("invalid source id: " + draft.id());
     }
+    if (draft.id().startsWith("doc-")) {
+      throw new IllegalArgumentException("source ids starting with doc- are reserved for documents");
+    }
     RegisteredHarvester harvester = registry.find(draft.harvesterId())
       .orElseThrow(() -> new IllegalArgumentException("harvester not installed: " + draft.harvesterId()));
     Map<String, String> suppliedSecrets = draft.secrets() == null ? Map.of() : draft.secrets();
@@ -97,10 +100,11 @@ public class HarvestSourceService {
   }
 
   public HarvestSource update(String profile, String id, SourceUpdate update) {
+    return scheduler.updateWhenIdle(id, () -> applyUpdate(profile, id, update));
+  }
+
+  private HarvestSource applyUpdate(String profile, String id, SourceUpdate update) {
     HarvestSource source = get(profile, id);
-    if (scheduler.isRunning(id)) {
-      throw new ConflictException("source " + id + " is running; try again when it finishes");
-    }
     requireValidSchedule(update.intervalSeconds(), update.maxItemsPerRun(), update.maxCharsPerRun());
     ObjectNode config = config(source);
     if (update.config() != null) {
@@ -116,8 +120,8 @@ public class HarvestSourceService {
       update.intervalSeconds() == null ? source.intervalSeconds() : update.intervalSeconds(),
       update.maxItemsPerRun() == null ? source.maxItemsPerRun() : update.maxItemsPerRun(),
       update.maxCharsPerRun() == null ? source.maxCharsPerRun() : update.maxCharsPerRun(),
-      source.status(), update.resetCursor() ? null : source.cursorJson(), source.nextRunAt(), source.consecutiveFailures(),
-      source.sweepBlockedCount(), source.createdAt()));
+      source.status(), source.cursorJson(), source.nextRunAt(), source.consecutiveFailures(),
+      source.sweepBlockedCount(), source.createdAt()), update.resetCursor());
     return store.findSource(id).orElseThrow();
   }
 

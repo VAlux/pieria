@@ -11,12 +11,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class LoopbackRequestFilterTests {
 
-  private final LoopbackRequestFilter filter = new LoopbackRequestFilter("127.0.0.1");
+  private final LoopbackRequestFilter filter = new LoopbackRequestFilter();
 
   private record Outcome(int status, boolean passedOn, String body) {
   }
 
-  private static Outcome send(LoopbackRequestFilter filter, String host, String origin) throws Exception {
+  private Outcome send(String host, String origin) throws Exception {
     MockHttpServletRequest request = new MockHttpServletRequest("POST", "/v1/harvesters");
     if (host != null) {
       request.addHeader("Host", host);
@@ -28,10 +28,6 @@ class LoopbackRequestFilterTests {
     MockFilterChain chain = new MockFilterChain();
     filter.doFilter(request, response, chain);
     return new Outcome(response.getStatus(), chain.getRequest() != null, response.getContentAsString());
-  }
-
-  private Outcome send(String host, String origin) throws Exception {
-    return send(filter, host, origin);
   }
 
   @ParameterizedTest
@@ -70,15 +66,4 @@ class LoopbackRequestFilterTests {
     assertThat(send(null, null).passedOn()).isTrue();
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"localhost", "127.0.0.1", "::1", "[::1]", "127.0.0.2"})
-  void everyLoopbackBindIsEnforced(String bound) throws Exception {
-    assertThat(send(new LoopbackRequestFilter(bound), "evil.example", null).status()).isEqualTo(403);
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"0.0.0.0", "10.0.0.5", "memory.internal"})
-  void aDaemonBoundElsewhereIsNotRestricted(String bound) throws Exception {
-    assertThat(send(new LoopbackRequestFilter(bound), "memory.internal:8077", "https://console.internal").passedOn()).isTrue();
-  }
 }

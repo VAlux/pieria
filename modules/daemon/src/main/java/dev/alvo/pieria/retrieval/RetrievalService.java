@@ -757,6 +757,7 @@ public class RetrievalService {
   private List<RecallCandidate> temporalCandidates(List<RecallCandidate> candidates,
       TemporalSnapshot snapshot) {
     return candidates.stream().map(candidate -> {
+      if (candidate.memory().isRawHarvestEvidence()) return candidate;
       var selected = store.selectedValidity(candidate.memory().id(), snapshot);
       if (selected.isEmpty()) return store.supportsTemporalHistory() ? null : candidate;
       Memory m = candidate.memory();

@@ -379,6 +379,20 @@ class HtmlHarvesterTests {
   }
 
   @Test
+  void anUnreadablePreviouslyHarvestedPagePreventsTheSweep() {
+    site.page("/", links("/a"));
+    site.page("/a", links());
+    JsonNode cursor = run(config("/")).cursor();
+    site.respond("/a", 200, Map.of("Content-Type", "text/html", "Content-Encoding", "gzip"), "invalid gzip");
+
+    Run second = run(config("/"), cursor);
+
+    assertThat(second.code()).isZero();
+    assertThat(second.documentIds()).containsExactly(url("/"));
+    assertThat(second.swept()).isFalse();
+  }
+
+  @Test
   void aNotModifiedPageKeepsItsChildrenAlive() {
     site.respond("/", 200, Map.of("Content-Type", "text/html", "ETag", "\"r\""), links("/a"));
     site.respond("/a", 200, Map.of("Content-Type", "text/html", "ETag", "\"a\""), links());

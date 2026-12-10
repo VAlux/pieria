@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { errorMessage } from '../../api/client';
 import { qk } from '../../api/queries';
-import { cancelTask, listTasks, retryTask, type TaskSummary } from '../../api/tasks';
-import { clock, duration, elapsed, integer } from '../../lib/format';
+import { cancelTask, listTasks, retryFailedTasks, retryTask, type TaskSummary } from '../../api/tasks';
+import { dateTime, duration, elapsed, integer } from '../../lib/format';
 import { profileUrl } from '../../lib/routes';
 import { Button, Segmented, cx } from '../../ui/controls';
 import { Badge, Card, CardHeader, EmptyState, ErrorBanner, Kpi, Page, PageHeader, ProgressLane, SectionLabel, SkeletonRows, type Tone } from '../../ui/display';
@@ -47,6 +47,8 @@ function useNow(active: boolean): number {
 
 export function TasksPage() {
   const profile = useProfile();
+  const client = useQueryClient();
+  const toast = useToast();
   const [params, setParams] = useSearchParams();
   const scope = params.get('scope') === 'profile' ? profile : null;
   const outcome = params.get('outcome') ?? 'all';
@@ -65,7 +67,16 @@ export function TasksPage() {
   const running = active.filter(t => !isWaiting(t)).length;
   const waiting = active.length - running;
   const failed = finished.filter(t => t.status === 'FAILED').length;
+  const retryableFailures = finished.filter(t => t.status === 'FAILED' && t.retryable).map(t => t.id);
   const succeeded = finished.filter(t => t.status === 'SUCCEEDED').length;
+  const retryAll = useMutation({
+    mutationFn: retryFailedTasks,
+    onSuccess: ({ retried }) => {
+      toast.show(retried === 1 ? '1 task restarted' : `${integer(retried)} tasks restarted`);
+      return client.invalidateQueries({ queryKey: ['tasks'] });
+    },
+    onError: e => toast.show('Could not retry failed tasks', errorMessage(e), 'error')
+  });
   const now = useNow(active.length > 0);
   const set = (key: string, value: string | null) => setParams(p => {
     const next = new URLSearchParams(p);
@@ -92,7 +103,7 @@ export function TasksPage() {
         <Kpi label="Running" value={integer(running)} valueColor={running ? 'var(--accent)' : undefined} />
         <Kpi label="Waiting to start" value={integer(waiting)} valueColor={waiting ? 'var(--info-fg)' : undefined}
           note="started, all lanes queued" />
-        <Kpi label="Failed · last 10 min" value={integer(failed)} valueColor={failed ? 'var(--fail-fg)' : undefined} />
+        <Kpi label="Failed · last 24 h" value={integer(failed)} valueColor={failed ? 'var(--fail-fg)' : undefined} />
         <Kpi label="Succeeded · last 10 min" value={integer(succeeded)} valueColor={succeeded ? 'var(--ok-fg)' : undefined} />
       </section>
 
@@ -102,8 +113,7 @@ export function TasksPage() {
       {tasks.isSuccess && active.length === 0 && (
         <EmptyState title="Nothing running"
           actions={<Link to={profileUrl(profile, 'activity')}>See request history in Activity →</Link>}>
-          Ingests, code indexing, onboarding and wiki builds show up here while they work, then stay for ten minutes
-          after they finish. Polling slows to every 15 s while idle.
+          Ingests, code indexing, onboarding and wiki builds show up here while they work.
         </EmptyState>
       )}
 
@@ -115,19 +125,24 @@ export function TasksPage() {
       )}
 
       <Card flush aria-labelledby="rec-h">
-        <CardHeader id="rec-h" title="Recent" sub="finished in the last ten minutes; older runs are in Activity"
+        <CardHeader id="rec-h" title="Recent" sub="Failures stay for 24 hours or until the daemon restarts."
           actions={(
-            <Segmented label="Outcome" value={outcome} onChange={v => set('outcome', v === 'all' ? null : v)}
-              options={[{ value: 'all', label: 'All' }, { value: 'ok', label: 'Succeeded' }, { value: 'failed', label: 'Failed' }]} />
+            <>
+              <Segmented label="Outcome" value={outcome} onChange={v => set('outcome', v === 'all' ? null : v)}
+                options={[{ value: 'all', label: 'All' }, { value: 'ok', label: 'Succeeded' }, { value: 'failed', label: 'Failed' }]} />
+              {failed > 0 && <Button size="sm" variant="primary" disabled={retryableFailures.length === 0 || retryAll.isPending}
+                onClick={() => retryAll.mutate(retryableFailures)}>Retry all failed ({integer(retryableFailures.length)})</Button>}
+            </>
           )} />
         <div className={styles.scroll}>
           <div className={styles.table}>
             <div className={cx(styles.grid, styles.head)}>
               <span /><span>Task</span><span>Profile</span><span>Outcome</span><span>Finished</span><span>Took</span><span>Result</span>
             </div>
-            {tasks.isSuccess && recent.length === 0 && <p className={styles.none}>No finished tasks{outcome !== 'all' ? ' with this outcome' : ''} in the last ten minutes.</p>}
+            {tasks.isSuccess && recent.length === 0 && <p className={styles.none}>No recent tasks{outcome !== 'all' ? ' with this outcome' : ''}.</p>}
             {recent.map(task => (
-              <RecentTask key={task.id} task={task} open={open === task.id} onToggle={() => setOpen(open === task.id ? null : task.id)} />
+              <RecentTask key={task.id} task={task} open={open === task.id} bulkPending={retryAll.isPending}
+                onToggle={() => setOpen(open === task.id ? null : task.id)} />
             ))}
           </div>
         </div>
@@ -166,18 +181,18 @@ function ActiveTask({ task, now }: { task: TaskSummary; now: number }) {
   );
 }
 
-function RecentTask({ task, open, onToggle }: { task: TaskSummary; open: boolean; onToggle: () => void }) {
+function RecentTask({ task, open, bulkPending, onToggle }: { task: TaskSummary; open: boolean; bulkPending: boolean; onToggle: () => void }) {
   const client = useQueryClient();
   const toast = useToast();
   const retry = useMutation({
     mutationFn: () => retryTask(task.id),
-    onSuccess: () => { toast.show('Task restarted'); client.invalidateQueries({ queryKey: ['tasks'] }); },
+    onSuccess: () => { toast.show('Task restarted'); return client.invalidateQueries({ queryKey: ['tasks'] }); },
     onError: e => toast.show('Could not retry', errorMessage(e), 'error')
   });
   const badge = badgeFor(task);
   const failed = task.status === 'FAILED';
   const result = failed ? task.errorMessage ?? task.errorKind : task.status === 'CANCELLED' ? 'Cancelled' : task.resultSummary ?? 'Done';
-  const retryButton = <Button size="sm" variant="primary" disabled={!task.retryable || retry.isPending} onClick={() => retry.mutate()}>Retry</Button>;
+  const retryButton = <Button size="sm" variant="primary" disabled={!task.retryable || retry.isPending || bulkPending} onClick={() => retry.mutate()}>Retry</Button>;
   return (
     <div className={styles.rowWrap}>
       <button type="button" aria-expanded={open} onClick={onToggle} className={cx(styles.grid, styles.row, failed && styles.failed, open && styles.open)}>
@@ -185,19 +200,19 @@ function RecentTask({ task, open, onToggle }: { task: TaskSummary; open: boolean
         <span className="mono">{task.kind}</span>
         <span className={cx('mono', styles.profileCell)}>{task.profile}</span>
         <span><Badge tone={badge.tone}>{badge.label}</Badge></span>
-        <span className="mono">{task.finishedAtEpochMs ? clock(task.finishedAtEpochMs, true) : '—'}</span>
+        <span className="mono">{dateTime(task.finishedAtEpochMs || null)}</span>
         <span className="mono">{duration(task.durationMs ?? null)}</span>
         <span className={cx(styles.result, failed && styles.resultFail)}>{result}</span>
       </button>
       {open && (
         <div className={styles.detail}>
           <div className={styles.detailMain}>
-            {task.lanes.map(lane => <ProgressLane key={lane.name} name={lane.name} done={lane.done} total={lane.total} state={lane.state} />)}
+            {task.lanes.map(lane => <ProgressLane key={lane.name} name={lane.name} phase={lane.phase} done={lane.done} total={lane.total} state={lane.state} />)}
             {failed && <pre className={styles.error}>{[task.errorKind && `errorKind: ${task.errorKind}`, task.errorMessage && `errorMessage: ${task.errorMessage}`].filter(Boolean).join('\n')}</pre>}
           </div>
           <div className={styles.detailActions}>
             {(failed || task.status === 'CANCELLED') && (task.retryable ? retryButton
-              : <DisabledHint reason="This task's input is no longer held, so it cannot be retried here; re-run it from the client.">{retryButton}</DisabledHint>)}
+              : <DisabledHint reason={task.kind === 'document' ? 'Retry this document from Documents.' : 'Retry is unavailable for this attempt.'}>{retryButton}</DisabledHint>)}
             <Link className={styles.linkButton} to={`${profileUrl(task.profile, 'activity')}?taskId=${encodeURIComponent(task.id)}&range=all`}>Open in Activity</Link>
           </div>
         </div>

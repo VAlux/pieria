@@ -45,6 +45,7 @@ class SqliteMemoryStoreVectorTests {
   private HikariDataSource dataSource;
   private JdbcClient jdbc;
   private SqliteMemoryStore store;
+  private VecCapability cap;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -58,7 +59,7 @@ class SqliteMemoryStoreVectorTests {
 
     Flyway.configure().dataSource(dataSource).load().migrate();
 
-    VecCapability cap = new VecCapability();
+    cap = new VecCapability();
     boolean loaded = tryLoadVec(cap);
 
     jdbc = JdbcClient.create(dataSource);
@@ -151,6 +152,28 @@ class SqliteMemoryStoreVectorTests {
 
   private float[] vec(float a, float b, float c, float d) {
     return new float[] {a, b, c, d};
+  }
+
+  @Test
+  void changingModelsAtTheSameWidthInvalidatesAndRequeuesVectors() {
+    VecExtension.requireLoaded(store.isVectorSearchAvailable());
+    var transactions = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+    PieriaProperties oldProperties = properties(DIM, true);
+    new SqliteVectorIndex(jdbc, cap, oldProperties, store, transactions).initialize();
+    Profile profile = store.getOrCreateProfile("new-model");
+    String id = store.store(profile.id(), Memory.of(MemoryType.FACT, "Needs new vector", "s", null, null)).stored().id();
+    store.completeVectorization(id, vec(1f, 0f, 0f, 0f));
+    new SqliteVectorIndex(jdbc, cap, oldProperties, store, transactions).initialize();
+    assertTrue(store.embeddingsFor(profile.id(), List.of(id)).containsKey(id));
+
+    var newProperties = new PieriaProperties(oldProperties.daemon(), oldProperties.db(), oldProperties.provider(),
+      new PieriaProperties.Model("small", "large", "different-model", DIM, 4, null, null),
+      oldProperties.ingestion(), oldProperties.retrieval(), oldProperties.stats());
+    new SqliteVectorIndex(jdbc, cap, newProperties, store, transactions).initialize();
+
+    assertTrue(store.embeddingsFor(profile.id(), List.of(id)).isEmpty());
+    assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM memories_vec").query(Integer.class).single());
+    assertEquals(id, store.drainOutbox(1).getFirst().memoryId());
   }
 
   @Test

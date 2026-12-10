@@ -27,16 +27,25 @@ public final class HookContext {
   private final Function<String, String> env;
   private final Path workingDir;
   private final String harnessId;
+  private final String profileOverride;
+  private final String daemonUrlOverride;
 
   public HookContext(Function<String, String> env, Path workingDir, String harnessId) {
+    this(env, workingDir, harnessId, null, null);
+  }
+
+  private HookContext(Function<String, String> env, Path workingDir, String harnessId,
+                      String profileOverride, String daemonUrlOverride) {
     this.env = env;
     this.workingDir = workingDir;
     this.harnessId = harnessId;
+    this.profileOverride = profileOverride;
+    this.daemonUrlOverride = daemonUrlOverride;
   }
 
   /** Production factory: real environment, current working directory. */
-  public static HookContext create(String harnessId) {
-    return new HookContext(System::getenv, Path.of("").toAbsolutePath(), harnessId);
+  public static HookContext create(String harnessId, String profileOverride, String daemonUrlOverride) {
+    return new HookContext(System::getenv, Path.of("").toAbsolutePath(), harnessId, profileOverride, daemonUrlOverride);
   }
 
   public String harnessId() {
@@ -49,14 +58,14 @@ public final class HookContext {
    * private to its own factory, so this cannot be expressed as one constructor call.
    */
   public String profile() {
-    String override = env.apply("PIERIA_PROFILE");
+    String override = profileOverride != null ? profileOverride : env.apply("PIERIA_PROFILE");
     return override != null && !override.isBlank()
       ? ProfileResolver.normalize(override)
       : ProfileResolver.create(workingDir).resolve();
   }
 
   public String daemonUrl() {
-    return DaemonUrls.resolve(null, env);
+    return DaemonUrls.resolve(daemonUrlOverride, env);
   }
 
   public ProfileClient profiles() {

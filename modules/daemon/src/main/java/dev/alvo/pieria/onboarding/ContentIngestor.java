@@ -1,6 +1,7 @@
 package dev.alvo.pieria.onboarding;
 
 import dev.alvo.pieria.api.response.OnboardResult;
+import dev.alvo.pieria.documents.read.support.SectionSplitter;
 import dev.alvo.pieria.domain.memory.Message;
 import dev.alvo.pieria.ingestion.ChunkLedgerMode;
 import dev.alvo.pieria.ingestion.GraphMode;
@@ -17,7 +18,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 /**
  * Shared write path for content sources (markdown, text, pdf, web): turns {@link ContentDocument}s
@@ -60,10 +60,6 @@ public class ContentIngestor {
    */
   static final int BATCH_CHAR_BUDGET = 40_000;
   private static final Logger log = LoggerFactory.getLogger(ContentIngestor.class);
-  /**
-   * Start of a top-level or second-level ATX heading line.
-   */
-  private static final Pattern SECTION_HEADING = Pattern.compile("(?m)^#{1,2}\\s");
 
   private final IngestionService ingestionService;
   private final MemoryStore store;
@@ -134,25 +130,9 @@ public class ContentIngestor {
    * follows it. Text with no such headings yields a single section (the whole document).
    */
   static List<String> splitIntoSections(String markdown) {
-    var matcher = SECTION_HEADING.matcher(markdown);
-    List<Integer> starts = new ArrayList<>();
-    while (matcher.find()) {
-      starts.add(matcher.start());
-    }
-    if (starts.isEmpty()) {
-      return List.of(markdown);
-    }
-    List<String> sections = new ArrayList<>();
-    // Preamble before the first heading, if any.
-    if (starts.getFirst() > 0) {
-      sections.add(markdown.substring(0, starts.get(0)));
-    }
-    for (int i = 0; i < starts.size(); i++) {
-      int from = starts.get(i);
-      int to = (i + 1 < starts.size()) ? starts.get(i + 1) : markdown.length();
-      sections.add(markdown.substring(from, to));
-    }
-    return sections;
+    return SectionSplitter.byHeadings(markdown).stream()
+        .map(SectionSplitter.Section::text)
+        .toList();
   }
 
   /**
@@ -161,34 +141,7 @@ public class ContentIngestor {
    * paragraph. Sections already within the limit are returned as-is.
    */
   public static List<String> hardSplit(String section, int maxChars) {
-    int limit = Math.max(1, maxChars);
-    if (section.length() <= limit) {
-      return List.of(section);
-    }
-    List<String> pieces = new ArrayList<>();
-    StringBuilder current = new StringBuilder();
-    for (String paragraph : section.split("(?<=\n\n)")) {
-      if (paragraph.length() > limit) {
-        // Flush whatever is buffered, then chop the oversize paragraph into fixed-width slices.
-        if (!current.isEmpty()) {
-          pieces.add(current.toString());
-          current.setLength(0);
-        }
-        for (int i = 0; i < paragraph.length(); i += limit) {
-          pieces.add(paragraph.substring(i, Math.min(paragraph.length(), i + limit)));
-        }
-      } else if (current.length() + paragraph.length() > limit) {
-        pieces.add(current.toString());
-        current.setLength(0);
-        current.append(paragraph);
-      } else {
-        current.append(paragraph);
-      }
-    }
-    if (!current.isEmpty()) {
-      pieces.add(current.toString());
-    }
-    return pieces;
+    return SectionSplitter.pack(section, maxChars);
   }
 
   /**
@@ -261,6 +214,9 @@ public class ContentIngestor {
         // chunk-level ledger keys would collide across batches.
         IngestionResult result = ingestionService.ingestDetailed(profile, SESSION_ID, messages,
           extractionSamples, GraphMode.DEFERRED, ChunkLedgerMode.DISABLED, progress);
+        if (result.incompleteChunks() > 0) {
+          throw new IllegalStateException("Onboarding extraction or verification was incomplete. Retry onboarding to finish.");
+        }
         stored += result.memories().size();
         graphDeferred += result.graphDeferred();
       }

@@ -44,13 +44,13 @@ class ClaudeCodeInstallerTests {
     assertThat(server.path("env").path("PIERIA_PROFILE").asString()).isEqualTo("myproj");
 
     ObjectNode settings = json.load(installer.settingsFile(ctx));
-    assertThat(hookCommand(settings, "Stop")).isEqualTo("/opt/pieria/bin/pieria hook claude-code stop");
+    assertThat(hookCommand(settings, "Stop")).startsWith("/opt/pieria/bin/pieria hook claude-code stop --daemon-url-b64=");
     assertThat(hookCommand(settings, "SessionStart"))
-      .isEqualTo("/opt/pieria/bin/pieria hook claude-code session-start");
+      .startsWith("/opt/pieria/bin/pieria hook claude-code session-start --daemon-url-b64=");
     assertThat(hookCommand(settings, "PreCompact"))
-      .isEqualTo("/opt/pieria/bin/pieria hook claude-code pre-compact");
+      .startsWith("/opt/pieria/bin/pieria hook claude-code pre-compact --daemon-url-b64=");
     assertThat(hookCommand(settings, "SessionEnd"))
-      .isEqualTo("/opt/pieria/bin/pieria hook claude-code session-end");
+      .startsWith("/opt/pieria/bin/pieria hook claude-code session-end --daemon-url-b64=");
   }
 
   private String hookCommand(ObjectNode settings, String event) {
@@ -69,7 +69,7 @@ class ClaudeCodeInstallerTests {
 
     ObjectNode settings = json.load(installer.settingsFile(ctx));
     assertThat(hookCommand(settings, "Stop"))
-      .isEqualTo("\"C:\\Program Files\\Pieria\\bin\\pieria.exe\" hook claude-code stop");
+      .startsWith("\"C:\\Program Files\\Pieria\\bin\\pieria.exe\" hook claude-code stop --daemon-url-b64=");
   }
 
   @Test
@@ -96,7 +96,7 @@ class ClaudeCodeInstallerTests {
 
     ObjectNode settings = json.load(installer.settingsFile(ctx));
     assertThat((ArrayNode) settings.path("hooks").path("Stop")).hasSize(1);
-    assertThat(hookCommand(settings, "Stop")).isEqualTo("/opt/pieria/bin/pieria hook claude-code stop");
+    assertThat(hookCommand(settings, "Stop")).startsWith("/opt/pieria/bin/pieria hook claude-code stop --daemon-url-b64=");
   }
 
   @Test
@@ -140,7 +140,7 @@ class ClaudeCodeInstallerTests {
 
     ObjectNode settings = json.load(installer.settingsFile(ctx));
     assertThat(hookCommand(settings, "SessionEnd"))
-      .isEqualTo("/opt/pieria/bin/pieria hook claude-code session-end");
+      .startsWith("/opt/pieria/bin/pieria hook claude-code session-end --daemon-url-b64=");
   }
 
   @Test
@@ -150,9 +150,9 @@ class ClaudeCodeInstallerTests {
 
     ObjectNode settings = json.load(installer.settingsFile(ctx));
     assertThat(hookCommand(settings, "PostToolUse"))
-      .isEqualTo("/opt/pieria/bin/pieria hook claude-code post-tool-use");
+      .startsWith("/opt/pieria/bin/pieria hook claude-code post-tool-use --daemon-url-b64=");
     assertThat(hookCommand(settings, "PostToolUseFailure"))
-      .isEqualTo("/opt/pieria/bin/pieria hook claude-code post-tool-use");
+      .startsWith("/opt/pieria/bin/pieria hook claude-code post-tool-use --daemon-url-b64=");
 
     installer.uninstall(ctx);
     ObjectNode uninstalled = json.load(installer.settingsFile(ctx));

@@ -33,7 +33,7 @@ public final class IncrementalHarvest {
   public static final Duration OVERLAP = Duration.ofMinutes(10);
   public static final int CHECKPOINT_EVERY = 25;
   public static final int LOAD_BATCH = 25;
-  /** How many changes one listing holds before it stops and the run works through them. */
+  /** Target size of one listing. A listing always includes every change tied at its last timestamp. */
   public static final int MAX_PENDING = 20_000;
 
   private IncrementalHarvest() {
@@ -123,9 +123,17 @@ public final class IncrementalHarvest {
       Set<String> tokens = new HashSet<>();
       String token = null;
       boolean complete = true;
+      Instant boundary = null;
+      listing:
       do {
         Page<Change<T>> page = feed.changes(from, token);
         for (Change<T> change : page.entries()) {
+          // Providers sort timestamps consistently, but their tie-breakers differ from the cursor.
+          // Finish the whole timestamp before sorting and checkpointing by (timestamp, id).
+          if (boundary != null && change.changedAt().isAfter(boundary)) {
+            complete = false;
+            break listing;
+          }
           if (cursor.reported(change.id(), change.version()) || done(change)) {
             pending.remove(change.id());
             continue;
@@ -134,13 +142,11 @@ public final class IncrementalHarvest {
           if (known == null || change.changedAt().isAfter(known.changedAt())) {
             pending.put(change.id(), change);
           }
+          if (boundary == null && feed.listsInOrder() && pending.size() >= MAX_PENDING) {
+            boundary = change.changedAt();
+          }
         }
         token = next(page.next(), tokens);
-        // Stopping early is safe only when what is left is newer than everything listed so far.
-        if (token != null && feed.listsInOrder() && pending.size() >= MAX_PENDING) {
-          complete = false;
-          break;
-        }
       } while (token != null);
       List<Change<T>> ordered = new ArrayList<>(pending.values());
       ordered.sort(Comparator.comparing(IncrementalHarvest::key));

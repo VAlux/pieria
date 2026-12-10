@@ -12,12 +12,18 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 /**
  * Tests for {@link TaskController}: it exposes registry tasks for listing and single-status polling,
@@ -129,7 +135,7 @@ class TaskControllerTests {
 
   @Test
   void retryRunsFailedWorkAgainAndRejectsOtherStates() throws InterruptedException {
-    java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+    AtomicInteger attempts = new AtomicInteger();
     UUID failed = registry.submit("ingest", "p", progress -> {
       if (attempts.incrementAndGet() == 1) throw new IllegalStateException("database locked");
       return mapper.valueToTree(Map.of("count", 3));
@@ -149,5 +155,32 @@ class TaskControllerTests {
       .isInstanceOf(ConflictException.class);
     assertThatThrownBy(() -> controller.retry(UUID.randomUUID().toString(), mapper.createObjectNode()))
       .isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
+  void bulkRetryCountsOnlyEligibleSelectedFailuresAndStartsEachOnce() throws Exception {
+    AtomicInteger attempts = new AtomicInteger();
+    UUID selected = registry.submit("ingest", "p", progress -> {
+      if (attempts.incrementAndGet() == 1) throw new IllegalStateException("provider down");
+      return mapper.createObjectNode();
+    });
+    UUID other = registry.submit("ingest", "elsewhere", progress -> { throw new IllegalStateException("provider down"); });
+    UUID succeeded = registry.submit("ingest", "p", progress -> mapper.createObjectNode());
+    UUID ownQueue = registry.submitOnce("document", "p", progress -> { throw new IllegalStateException("provider down"); });
+    var originalIds = List.of(selected, other, succeeded, ownQueue);
+    for (UUID id : originalIds) {
+      awaitTerminal(id);
+    }
+
+    standaloneSetup(controller).build().perform(post("/v1/tasks/retry-failed").contentType("application/json")
+        .content(mapper.writeValueAsString(List.of(selected, selected, succeeded, ownQueue, UUID.randomUUID()))))
+      .andExpect(status().isAccepted()).andExpect(jsonPath("$.retried").value(1));
+    assertThat(controller.retryFailed(List.of(selected)).retried()).isZero();
+    assertThat(controller.status(selected.toString()).retryable()).isFalse();
+    assertThat(controller.status(other.toString()).retryable()).isTrue();
+    assertThat(controller.status(ownQueue.toString()).retryable()).isFalse();
+    var newAttempt = registry.all().stream().filter(info -> !originalIds.contains(info.id())).findFirst().orElseThrow();
+    awaitTerminal(newAttempt.id());
+    assertThat(attempts).hasValue(2);
   }
 }

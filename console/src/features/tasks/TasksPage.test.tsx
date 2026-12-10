@@ -29,4 +29,30 @@ describe('TasksPage', () => {
     expect(isWaiting({ ...running, lanes: [{ ...running.lanes[0], state: 'QUEUED' }] } as never)).toBe(true);
     expect(isWaiting(running as never)).toBe(false);
   });
+
+  it('shows the bulk retry count for the selected profile and reports the number started', async () => {
+    const calls = mockApi({
+      '/v1/tasks': (url: URL) => ({ tasks: url.searchParams.get('profile') === 'p'
+        ? [failed, { ...failed, id: 't3' }, { ...failed, id: 't4', retryable: false }, { ...failed, id: 't5', status: 'CANCELLED' }]
+        : [failed, { ...failed, id: 'another-profile', profile: 'q' }] }),
+      '/v1/tasks/retry-failed': { retried: 1 }
+    });
+    renderAt('/p/:profile/tasks', '/p/p/tasks?scope=profile', <TasksPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry all failed (2)' }));
+    expect(await screen.findByText('1 task restarted')).toBeInTheDocument();
+    const bulk = calls.find(c => c.url.pathname === '/v1/tasks/retry-failed');
+    expect(bulk?.init?.method).toBe('POST');
+    expect(JSON.parse(String(bulk?.init?.body))).toEqual(['t2', 't3']);
+  });
+
+  it('restarts a specific failed attempt from its details', async () => {
+    const calls = mockApi({ '/v1/tasks': { tasks: [failed] }, '/v1/tasks/t2/retry': { taskId: 'retry' } });
+    renderAt('/p/:profile/tasks', '/p/p/tasks', <TasksPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /ingest-transcript.*Could not open JDBC Connection/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Task restarted')).toBeInTheDocument();
+    expect(calls.some(c => c.url.pathname === '/v1/tasks/t2/retry' && c.init?.method === 'POST')).toBe(true);
+  });
 });

@@ -28,6 +28,12 @@ public record Memory(
   ConflictDecision conflict,
   boolean semanticChecked) {
 
+  public static final String RAW_MESSAGE_PREFIX = "raw-message:";
+
+  public boolean isRawHarvestEvidence() {
+    return id != null && id.startsWith(RAW_MESSAGE_PREFIX);
+  }
+
   public Memory withConflict(ConflictDecision decision) {
     return new Memory(id, sessionId, type, content, topicKey, supersedes, superseded, payload, embedText, createdAt, validFrom, validTo, sourceOccurrence, decision, true);
   }

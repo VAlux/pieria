@@ -210,18 +210,18 @@ public class OpenAiModelGateway implements ModelGateway {
 
   private static VerificationResult toVerificationResult(VerificationItemDto item, String content) {
     if (item == null || item.verdict() == null) {
-      return new VerificationResult(VerificationVerdict.DROP, "", "no verdict in batch result");
+      return VerificationResult.incomplete("no verdict in batch result");
     }
     VerificationVerdict verdict;
     try {
       verdict = VerificationVerdict.fromWire(item.verdict());
     } catch (IllegalArgumentException e) {
-      return new VerificationResult(VerificationVerdict.DROP, "", "unparseable verdict");
+      return VerificationResult.incomplete("unparseable verdict");
     }
     String resolved = switch (verdict) {
       case PASS -> content;
       case CORRECT -> blankToNull(item.content()) == null ? content : item.content().strip();
-      case DROP -> "";
+      case DROP, INCOMPLETE -> "";
     };
     return new VerificationResult(verdict, resolved, blankToNull(item.reason()));
   }
@@ -467,9 +467,9 @@ public class OpenAiModelGateway implements ModelGateway {
       ? chatResponse.getResult().getOutput().getText() : null;
 
     List<UnifiedCandidate> candidates = new ArrayList<>();
-    for (UnifiedCandidateDto raw : parseUnifiedResilient(rawText, chunk.index(), origin != null)) {
+    for (UnifiedCandidateDto raw : parseUnifiedResilient(rawText, chunk.index())) {
       if (raw == null || raw.content() == null || raw.content().isBlank()) {
-        continue;
+        throw new UnparseableExtractionException(chunk.index());
       }
       Classification classification =
         buildClassification(raw.type(), raw.topicKey(), raw.interrogativeQueries(), raw.payload());
@@ -485,9 +485,9 @@ public class OpenAiModelGateway implements ModelGateway {
     return candidates;
   }
 
-  private List<UnifiedCandidateDto> parseUnifiedResilient(String rawText, int chunkIndex, boolean reportUnreadable) {
+  private List<UnifiedCandidateDto> parseUnifiedResilient(String rawText, int chunkIndex) {
     if (rawText == null || rawText.isBlank()) {
-      return List.of();
+      throw new UnparseableExtractionException(chunkIndex);
     }
     String json = stripCodeFences(rawText);
 
@@ -502,8 +502,11 @@ public class OpenAiModelGateway implements ModelGateway {
 
     // Try bare array [...]
     try {
-      return objectMapper.readValue(json, new TypeReference<List<UnifiedCandidateDto>>() {
+      List<UnifiedCandidateDto> bare = objectMapper.readValue(json, new TypeReference<List<UnifiedCandidateDto>>() {
       });
+      if (bare != null) {
+        return bare;
+      }
     } catch (Exception ignored) {
     }
 
@@ -532,13 +535,9 @@ public class OpenAiModelGateway implements ModelGateway {
       return recovered;
     }
 
-    LOGGER.warn("stage=extract chunk={} model returned unparseable candidates output; treating as empty. Raw response: {}",
+    LOGGER.warn("stage=extract chunk={} model returned unparseable candidates output. Raw response: {}",
       chunkIndex, rawText);
-    if (reportUnreadable) {
-      // For harvested content an empty result would retire whatever the item used to say.
-      throw new UnparseableExtractionException(chunkIndex);
-    }
-    return List.of();
+    throw new UnparseableExtractionException(chunkIndex);
   }
 
   @Override
@@ -557,18 +556,18 @@ public class OpenAiModelGateway implements ModelGateway {
       throw new ModelUnavailableException("model verification failed", e);
     }
     if (dto == null || dto.verdict() == null) {
-      return new VerificationResult(VerificationVerdict.DROP, "", "no verdict returned");
+      return VerificationResult.incomplete("no verdict returned");
     }
     VerificationVerdict verdict;
     try {
       verdict = VerificationVerdict.fromWire(dto.verdict());
     } catch (IllegalArgumentException e) {
-      return new VerificationResult(VerificationVerdict.DROP, "", "unparseable verdict");
+      return VerificationResult.incomplete("unparseable verdict");
     }
     String resolved = switch (verdict) {
       case PASS -> content;
       case CORRECT -> blankToNull(dto.content()) == null ? content : dto.content().strip();
-      case DROP -> "";
+      case DROP, INCOMPLETE -> "";
     };
     return new VerificationResult(verdict, resolved, blankToNull(dto.reason()));
   }
@@ -579,7 +578,7 @@ public class OpenAiModelGateway implements ModelGateway {
       return List.of();
     }
     if (contents.size() == 1) {
-      return List.of(verify(contents.getFirst(), transcript));
+      return List.of(verifyTolerant(contents.getFirst(), transcript));
     }
     String safeTranscript = transcript == null ? "" : transcript;
     StringBuilder numbered = new StringBuilder();
@@ -599,7 +598,7 @@ public class OpenAiModelGateway implements ModelGateway {
       return verifyEachTolerant(contents, safeTranscript);
     }
 
-    List<VerificationResult> mapped = mapBatchVerdicts(dto, contents);
+    List<VerificationResult> mapped = mapBatchVerdicts(dto, contents, safeTranscript);
     if (mapped != null) {
       return mapped;
     }
@@ -611,29 +610,32 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   /**
-   * Per-candidate verification that never throws: an individual call failure drops that one candidate
-   * rather than aborting the chunk. (A full provider outage is already caught loudly at the extract
-   * stage; by here the provider was reachable, so failures are transient/parse issues to isolate.)
+   * Isolate per-candidate failures so other chunks can finish. Missing verdicts leave the
+   * affected chunk eligible for retry.
    */
   private List<VerificationResult> verifyEachTolerant(List<String> contents, String transcript) {
     List<VerificationResult> results = new ArrayList<>(contents.size());
     for (String content : contents) {
-      try {
-        results.add(verify(content, transcript));
-      } catch (RuntimeException e) {
-        LOGGER.warn("verify failed for one candidate ({}); dropping it", e.toString());
-        results.add(new VerificationResult(VerificationVerdict.DROP, "", "verification error"));
-      }
+      results.add(verifyTolerant(content, transcript));
     }
     return results;
+  }
+
+  private VerificationResult verifyTolerant(String content, String transcript) {
+    try {
+      return verify(content, transcript);
+    } catch (ModelUnavailableException e) {
+      LOGGER.warn("verify failed for one candidate ({})", e.toString());
+      return VerificationResult.incomplete("verification error");
+    }
   }
 
   /**
    * Map a batched verify response onto {@code contents} by 1-based index. Returns {@code null} when
    * the response is structurally unusable (so the caller falls back to per-candidate verify); a
-   * candidate with no matching item becomes a DROP.
+   * candidate with no usable verdict is retried individually.
    */
-  private List<VerificationResult> mapBatchVerdicts(BatchVerificationDto dto, List<String> contents) {
+  private List<VerificationResult> mapBatchVerdicts(BatchVerificationDto dto, List<String> contents, String transcript) {
     if (dto == null || dto.verdicts() == null || dto.verdicts().isEmpty()) {
       return null;
     }
@@ -648,7 +650,9 @@ public class OpenAiModelGateway implements ModelGateway {
     }
     List<VerificationResult> results = new ArrayList<>(contents.size());
     for (int i = 0; i < contents.size(); i++) {
-      results.add(toVerificationResult(byIndex.get(i + 1), contents.get(i)));
+      String content = contents.get(i);
+      VerificationResult result = toVerificationResult(byIndex.get(i + 1), content);
+      results.add(result.verdict() == VerificationVerdict.INCOMPLETE ? verifyTolerant(content, transcript) : result);
     }
     return results;
   }

@@ -196,8 +196,8 @@ public interface MemoryStore {
   }
 
   /**
-   * Put the profile under {@code parentId}, or at top level when it is {@code null}. Callers check
-   * for cycles first; the store only records the link.
+   * Put the profile under {@code parentId}, or at top level when it is {@code null}.
+   * Reject a cycle in the same operation that writes the new parent link.
    */
   default void setProfileParent(String profileId, String parentId) {
     throw new UnsupportedOperationException("setProfileParent(...) not implemented");
@@ -386,7 +386,7 @@ public interface MemoryStore {
   }
 
   /**
-   * Blocking step for near-duplicate detection: active memories of {@code type} in
+   * Blocking step for near-duplicate detection: active user memories of {@code type} in
    * {@code profileId} whose content shares vocabulary with {@code content}, best FTS match first
    * and capped at {@code limit}. These are <em>candidates</em> — the caller scores them and decides
    * what counts as a duplicate. Comparing against every memory in the profile would not scale, and
@@ -488,6 +488,11 @@ public interface MemoryStore {
    */
   default List<Memory> searchMemoriesByMessageFts(String profileId, String matchQuery, int limit) {
     throw new UnsupportedOperationException("searchMemoriesByMessageFts(...) not implemented");
+  }
+
+  /** Verbatim recall evidence from raw harvest sources, which have no extracted memories. */
+  default List<Memory> searchRawHarvestMessages(String profileId, String matchQuery, int limit) {
+    return List.of();
   }
 
   /**

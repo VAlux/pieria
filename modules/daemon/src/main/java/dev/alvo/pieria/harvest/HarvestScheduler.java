@@ -27,6 +27,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 /** Starts harvest runs when sources come due, up to the configured number at a time. */
 @Component
@@ -89,21 +90,38 @@ public class HarvestScheduler {
     if (found.isEmpty() || !claim(sourceId)) {
       return Optional.empty();
     }
-    String profile = store.profileName(found.get().profileId());
     AtomicBoolean claimedByLaunch = new AtomicBoolean(true);
-    UUID task = tasks.submit("harvest", profile, progress -> {
-      // A retry of this task re-enters here, and must take its own claim.
-      if (!claimedByLaunch.getAndSet(false) && !claim(sourceId)) {
-        throw new ConflictException("harvest source " + sourceId + " is already running, or no run slot is free");
-      }
-      return execute(sourceId, profile, dryRun, progress);
-    });
-    runningTasks.put(sourceId, task);
-    return Optional.of(task);
+    try {
+      String profile = store.profileName(found.get().profileId());
+      UUID task = tasks.submit("harvest", profile, progress -> {
+        // A retry of this task re-enters here, and must take its own claim.
+        if (!claimedByLaunch.getAndSet(false) && !claim(sourceId)) {
+          throw new ConflictException("harvest source " + sourceId + " is already running, or no run slot is free");
+        }
+        return execute(sourceId, profile, dryRun, progress);
+      }, () -> {
+        if (claimedByLaunch.getAndSet(false)) {
+          releaseClaim(sourceId);
+        }
+      });
+      runningTasks.put(sourceId, task);
+      return Optional.of(task);
+    } catch (RuntimeException e) {
+      releaseClaim(sourceId);
+      throw e;
+    }
   }
 
   public boolean isRunning(String sourceId) {
     return inFlight.contains(sourceId);
+  }
+
+  /** Keeps a new run from starting while source settings are read, validated, and saved. */
+  public synchronized <T> T updateWhenIdle(String sourceId, Supplier<T> update) {
+    if (held.contains(sourceId) || isRunning(sourceId)) {
+      throw new ConflictException("source " + sourceId + " is busy; try again when it finishes");
+    }
+    return update.get();
   }
 
   /**
@@ -144,6 +162,12 @@ public class HarvestScheduler {
     return !held.contains(sourceId) && inFlight.size() < properties.maxConcurrentRuns() && inFlight.add(sourceId);
   }
 
+  private synchronized void releaseClaim(String sourceId) {
+    runThreads.remove(sourceId);
+    runningTasks.remove(sourceId);
+    inFlight.remove(sourceId);
+  }
+
   private JsonNode execute(String sourceId, String profile, boolean dryRun, TaskProgress progress) {
     HarvestSource source = null;
     runThreads.put(sourceId, Thread.currentThread());
@@ -178,8 +202,7 @@ public class HarvestScheduler {
       }
       throw e;
     } finally {
-      runThreads.remove(sourceId);
-      inFlight.remove(sourceId);
+      releaseClaim(sourceId);
     }
   }
 

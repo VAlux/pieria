@@ -30,6 +30,7 @@ final class FakeFeed implements ChangeFeed<String> {
   private boolean repeatSecondPage;
   private boolean tombstonesGone;
   private boolean newestFirst;
+  private boolean descendingTies;
   /** The {@code from} of every change listing, in order. */
   final List<Instant> froms = new ArrayList<>();
   /** "list" or "load", in the order the engine asked. */
@@ -81,6 +82,11 @@ final class FakeFeed implements ChangeFeed<String> {
     return this;
   }
 
+  FakeFeed descendingTies() {
+    descendingTies = true;
+    return this;
+  }
+
   @Override
   public boolean listsInOrder() {
     return !newestFirst;
@@ -118,7 +124,8 @@ final class FakeFeed implements ChangeFeed<String> {
       .filter(entry -> from == null || !entry.changedAt().isBefore(from))
       .sorted(newestFirst
         ? Comparator.comparing(Entry::changedAt).thenComparing(Entry::id).reversed()
-        : Comparator.comparing(Entry::changedAt).thenComparing(Entry::id))
+        : Comparator.comparing(Entry::changedAt).thenComparing(Entry::id,
+          descendingTies ? Comparator.reverseOrder() : Comparator.naturalOrder()))
       .toList();
     int start = token == null ? 0 : Integer.parseInt(token);
     Page<Entry> page = page(matching, start);

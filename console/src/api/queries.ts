@@ -1,5 +1,6 @@
 import { keepPreviousData, QueryClient, useQuery } from '@tanstack/react-query';
 import { ApiError } from './client';
+import { documentFormats } from './documents';
 import { getMemory, listSessions, memoryHistory, searchMemories, type MemorySearchParams } from './memories';
 import { daemonHealth, daemonStatus, listProfiles, profileStats } from './profiles';
 
@@ -41,6 +42,10 @@ export const qk = {
   wikiSearch: (p: string, q: string) => ['profile', p, 'wiki', 'search', q] as const,
   graph: (p: string, ...rest: unknown[]) => ['profile', p, 'graph', ...rest] as const,
   clusters: (p: string, ...rest: unknown[]) => ['profile', p, 'clusters', ...rest] as const,
+  documents: (p: string) => ['documents', p] as const,
+  document: (p: string, id: string) => ['document', p, id] as const,
+  documentSummary: (p: string, id: string) => ['documentSummary', p, id] as const,
+  documentFormats: ['documentFormats'] as const,
   harvesters: ['harvesters'] as const,
   sources: (p: string) => ['profile', p, 'sources'] as const,
   source: (p: string, id: string) => ['profile', p, 'sources', id] as const,
@@ -91,4 +96,9 @@ export function useMemoryHistory(profile: string, id: string | null | undefined,
 
 export function useSessions(profile: string) {
   return useQuery({ queryKey: qk.sessions(profile), queryFn: ({ signal }) => listSessions(profile, undefined, signal), enabled: Boolean(profile), staleTime: 60_000 });
+}
+
+/** The installed document formats; fetched only when `enabled` (a page that shows a citation). */
+export function useDocumentFormats(enabled = true) {
+  return useQuery({ queryKey: qk.documentFormats, queryFn: ({ signal }) => documentFormats(signal), enabled, staleTime: 300_000, retry: false });
 }

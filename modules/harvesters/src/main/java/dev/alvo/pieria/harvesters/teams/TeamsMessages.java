@@ -3,7 +3,7 @@ package dev.alvo.pieria.harvesters.teams;
 import dev.alvo.pieria.harvester.protocol.HarvestRecord;
 import dev.alvo.pieria.harvester.protocol.ProtocolLimits;
 import dev.alvo.pieria.harvesters.ThreadBudget;
-import dev.alvo.pieria.harvesters.html.HtmlToMarkdown;
+import dev.alvo.pieria.tools.html.HtmlToMarkdown;
 import org.jsoup.Jsoup;
 import tools.jackson.databind.JsonNode;
 

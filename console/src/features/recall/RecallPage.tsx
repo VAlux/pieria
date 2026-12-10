@@ -3,8 +3,9 @@ import type { FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { isAbort } from '../../api/client';
-import { useStatus } from '../../api/queries';
+import { useDocumentFormats, useStatus } from '../../api/queries';
 import { recall, type RecallMode, type RecallResult } from '../../api/recall';
+import type { MemoryOrigin } from '../../api/types';
 import { dayTime, fromLocalInput, integer, plural, toLocalInput } from '../../lib/format';
 import { mod, useHotkey } from '../../lib/hotkeys';
 import { profileUrl } from '../../lib/routes';
@@ -13,6 +14,7 @@ import { Button, Segmented } from '../../ui/controls';
 import { Card, CardHeader, ErrorBanner, Page, PageHeader, Skeleton, TopicKey, TypeChip } from '../../ui/display';
 import { Markdown } from '../../ui/Markdown';
 import { MenuItem, Popover, usePopover, useToast } from '../../ui/overlay';
+import { CitationChip } from '../documents/CitationChip';
 import { useProfile } from '../shell/context';
 import styles from './recall.module.css';
 
@@ -33,7 +35,7 @@ export function RecallPage() {
   const status = useStatus();
   const [params, setParams] = useSearchParams();
   const [question, setQuestion] = useState(params.get('q') ?? '');
-  const [mode, setMode] = useState<RecallMode>((params.get('mode') as RecallMode) || 'synthesized');
+  const [mode, setMode] = useState<RecallMode>(() => MODES.find(m => m.value === params.get('mode'))?.value ?? MODES[0].value);
   const [limit, setLimit] = useState(10);
   const [at, setAt] = useState<{ asOf: string | null; knownAsOf: string | null }>({ asOf: null, knownAsOf: null });
   const [recent, setRecent] = useState(() => recentQuestions(profile));
@@ -63,7 +65,7 @@ export function RecallPage() {
   useHotkey('mod+Enter', () => submit());
 
   const result: RecallResult | undefined = ask.data;
-  const hint = MODES.find(m => m.value === mode)!.hint;
+  const hint = (MODES.find(m => m.value === mode) ?? MODES[0]).hint;
 
   return (
     <Page>
@@ -138,27 +140,56 @@ export function RecallPage() {
 function Evidence({ result, profile }: { result: RecallResult; profile: string }) {
   const { memories } = result.response;
   const sources = new Map((result.response.sources ?? []).map(s => [s.memoryId, s.channels]));
+  const formats = useDocumentFormats(memories.some(m => m.citation));
   return (
     <Card flush aria-label="Evidence">
       <CardHeader title="Evidence" sub="ranked after fusion + rerank" />
       {memories.length === 0 && <p className={styles.noEvidence}>No memory matched this question.</p>}
-      {memories.map((m, i) => (
-        <div key={m.id} id={`evidence-${i + 1}`} className={styles.evidence}>
-          <span className={styles.ref}>[{i + 1}]</span>
-          <div className={styles.evidenceBody}>
-            <Link to={profileUrl(m.profile ?? profile, `memories/${encodeURIComponent(m.id)}`)} className={styles.evidenceText}>{m.content}</Link>
-            <span className={styles.evidenceMeta}>
-              {m.profile && m.profile !== profile && (
-                <span className={styles.owner} title={`From the sub-profile ${m.profile}`}>{m.profile}</span>
-              )}
-              <TypeChip type={m.type} />
-              {m.topicKey && <TopicKey>{m.topicKey}</TopicKey>}
-              {(sources.get(m.id) ?? []).map(c => <span key={c} className={styles.channel}>{channelLabel(c)}</span>)}
-            </span>
+      {memories.map((m, i) => {
+        const raw = m.id.startsWith('raw-message:');
+        return (
+          <div key={m.id} id={`evidence-${i + 1}`} className={styles.evidence}>
+            <span className={styles.ref}>[{i + 1}]</span>
+            <div className={styles.evidenceBody}>
+              {raw
+                ? <span className={styles.evidenceText}>{m.content}</span>
+                : <Link to={profileUrl(m.profile ?? profile, `memories/${encodeURIComponent(m.id)}`)} className={styles.evidenceText}>{m.content}</Link>}
+              <span className={styles.evidenceMeta}>
+                {m.profile && m.profile !== profile && (
+                  <span className={styles.owner} title={`From the sub-profile ${m.profile}`}>{m.profile}</span>
+                )}
+                {raw ? <span className={styles.channel}>Raw source text</span> : <TypeChip type={m.type} />}
+                {m.topicKey && <TopicKey>{m.topicKey}</TopicKey>}
+                {m.origin && <OriginLabel origin={m.origin} />}
+                {m.citation && <CitationChip citation={m.citation} profile={m.profile ?? profile} formats={formats.data} />}
+                {(sources.get(m.id) ?? []).map(c => <span key={c} className={styles.channel}>{channelLabel(c)}</span>)}
+              </span>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </Card>
+  );
+}
+
+function OriginLabel({ origin }: { origin: MemoryOrigin }) {
+  const item = origin.externalId || origin.sourceId;
+  let link: URL | undefined;
+  if (origin.url) {
+    try {
+      const parsed = new URL(origin.url);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') link = parsed;
+    } catch {
+      // Malformed source URLs can still be displayed by their item ID.
+    }
+  }
+  return (
+    <span className={styles.origin}>
+      {[origin.trust, origin.harvester, origin.sourceId].filter(Boolean).join(' · ')}
+      {link
+        ? <> · <a href={link.href} target="_blank" rel="noreferrer">{item}</a></>
+        : item !== origin.sourceId && <> · {item}</>}
+    </span>
   );
 }
 

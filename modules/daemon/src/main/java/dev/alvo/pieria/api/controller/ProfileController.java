@@ -337,7 +337,7 @@ public class ProfileController {
   ) {
     ParsedTranscript parsed = parseTranscript(sessionId, harness, transcript);
     ChunkLedgerMode ledgerMode = partial ? ChunkLedgerMode.DEFER_TRAILING : ChunkLedgerMode.ENABLED;
-    UUID taskId = tasks.submit("ingest-transcript", name, progress -> {
+    UUID taskId = tasks.submitIngest("ingest-transcript", name, progress -> {
       var ingest = progress.lane("ingest");
       ingest.start();
       List<Memory> stored = parsed.messages().isEmpty()
@@ -362,7 +362,7 @@ public class ProfileController {
     List<Message> messages = toMessages(request);
 
     String kind = label == null || label.isBlank() ? "ingest" : label;
-    UUID taskId = tasks.submit(kind, name, progress -> {
+    UUID taskId = tasks.submitIngest(kind, name, progress -> {
       var ingest = progress.lane("ingest");
       ingest.start();
       List<Memory> stored =

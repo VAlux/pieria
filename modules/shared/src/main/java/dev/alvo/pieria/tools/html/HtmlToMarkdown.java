@@ -1,4 +1,4 @@
-package dev.alvo.pieria.harvesters.html;
+package dev.alvo.pieria.tools.html;
 
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;

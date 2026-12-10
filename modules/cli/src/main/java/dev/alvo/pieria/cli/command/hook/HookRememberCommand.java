@@ -1,6 +1,5 @@
 package dev.alvo.pieria.cli.command.hook;
 
-import dev.alvo.pieria.cli.modules.hook.HookContext;
 import dev.alvo.pieria.cli.modules.hook.HookOutcome;
 import dev.alvo.pieria.cli.modules.hook.MemoryPinner;
 import picocli.CommandLine.Command;
@@ -23,7 +22,7 @@ public final class HookRememberCommand extends AbstractHookCommand {
 
   @Override
   protected HookOutcome execute() {
-    HookOutcome outcome = MemoryPinner.pin(HookContext.create(harness), content);
+    HookOutcome outcome = MemoryPinner.pin(context(harness), content);
     return switch (outcome) {
       case HookOutcome.Failed failed -> new HookOutcome.Ok("[pieria/remember] " + failed.reason());
       case HookOutcome.Skipped skipped -> new HookOutcome.Ok(skipped.reason());

@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The profile tree as the SQLite store records it: parent links, subtree resolution, owners of
@@ -89,6 +90,26 @@ class SqliteProfileHierarchyTests {
 
     assertThat(store.profileSubtree(root.id())).containsExactly(root.id());
     assertThat(store.findProfile("child").orElseThrow().parentId()).isNull();
+  }
+
+  @Test
+  void refusesAMoveThatWouldCloseACycle() {
+    Profile root = store.createProfile("root", null);
+    Profile child = store.createProfile("child", root.id());
+
+    assertThatThrownBy(() -> store.setProfileParent(root.id(), child.id()))
+      .isInstanceOf(dev.alvo.pieria.domain.error.ConflictException.class);
+    assertThat(store.profileSubtree(root.id())).containsExactly(root.id(), child.id());
+  }
+
+  @Test
+  void traversalTerminatesWithALegacyCycle() {
+    Profile root = store.createProfile("root", null);
+    Profile child = store.createProfile("child", root.id());
+    JdbcClient.create(dataSource).sql("UPDATE profiles SET parent_id = ? WHERE id = ?")
+      .params(child.id(), root.id()).update();
+
+    assertThat(store.profileSubtree(root.id())).containsExactly(root.id(), child.id());
   }
 
   @Test

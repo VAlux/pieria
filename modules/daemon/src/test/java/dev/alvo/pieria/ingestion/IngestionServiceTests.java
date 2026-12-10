@@ -29,6 +29,8 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -408,6 +410,30 @@ class IngestionServiceTests {
 
     assertEquals(3, extractCalls.get(), "each of the 3 samples should run one unified extraction");
     assertEquals(1, stored.size(), "identical samples must dedupe to a single stored memory");
+  }
+
+  @Test
+  void laterExtractionResultsAdvanceProgressWhileTheFirstChunkIsStillRunning() {
+    CountDownLatch laterChunkReported = new CountDownLatch(1);
+    FakeModelGateway gateway = new FakeModelGateway() {
+      @Override
+      public List<UnifiedCandidate> extractUnified(Chunk chunk) {
+        if (chunk.index() == 0) {
+          try {
+            assertTrue(laterChunkReported.await(5, TimeUnit.SECONDS), "a later chunk should report progress first");
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+          }
+        }
+        return List.of();
+      }
+    };
+    ledgerService(gateway, true).ingest("proj", "s1", longMessages(3), (phase, done, total) -> {
+      if (phase.equals("extract") && done == 1) {
+        laterChunkReported.countDown();
+      }
+    });
   }
 
   @Test

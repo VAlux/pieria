@@ -107,6 +107,21 @@ class PostHocConflictTests {
   }
 
   @Test
+  void factHistoryUsesTheGroupThatExistedAtTheKnowledgeCutoff() {
+    TemporalSnapshot before = now();
+    String originalGroup = open(vim).factGroup();
+
+    assertThat(store.applyConflict(p, vim, decision("replacement", oldRevision))).isTrue();
+
+    var historical = store.factHistory(p, vim, before).orElseThrow();
+    assertThat(historical.factGroup()).isEqualTo(originalGroup);
+    assertThat(historical.selected()).extracting(segment -> segment.revisionId())
+      .containsExactly(historical.revisions().getFirst().revisionId());
+    assertThat(historical.revisions()).extracting(RevisionResponse::memoryId).containsOnly(vim);
+    assertThat(store.factHistory(p, vim, now()).orElseThrow().factGroup()).isEqualTo(open(emacs).factGroup());
+  }
+
+  @Test
   void replacementHidesTheOlderFactNowButNotBeforeTheSleep() {
     String vimRevision = open(vim).revisionId();
     Instant beforeSleep = Instant.now();

@@ -10,4 +10,8 @@ public record VerificationResult(
   VerificationVerdict verdict,
   String content,
   String reason) {
+
+  public static VerificationResult incomplete(String reason) {
+    return new VerificationResult(VerificationVerdict.INCOMPLETE, "", reason);
+  }
 }

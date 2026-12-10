@@ -13,7 +13,6 @@ dependencyManagement {
 dependencies {
 	implementation(project(":harvester-sdk"))
 	implementation(project(":shared"))
-	implementation("org.jsoup:jsoup:1.16.1")
 
 	testImplementation("org.junit.jupiter:junit-jupiter")
 	testImplementation("org.assertj:assertj-core")

@@ -219,7 +219,7 @@ public class HarvestRunService {
     }
 
     private HarvestRunSummary failed(ErrorClass errorClass, String message, Long retryAfterSeconds) {
-      if (errorClass == ErrorClass.AUTH) {
+      if (!dryRun && errorClass == ErrorClass.AUTH) {
         store.setStatus(source.id(), SourceStatus.NEEDS_AUTH);
       }
       HarvestRunSummary summary = finish(RunStatus.FAILED, errorClass, message, retryAfterSeconds);
@@ -263,7 +263,11 @@ public class HarvestRunService {
         Thread.currentThread().interrupt();
         throw new TaskCancelledException();
       }
+      if (cursorHeld) {
+        throw new RunFailure(ErrorClass.TRANSIENT, "extraction or verification was incomplete; retry from the last checkpoint", null);
+      }
       if (sweepRequested && !dryRun) {
+        progress.checkCancelled();
         applySweep();
       }
     }
@@ -272,6 +276,9 @@ public class HarvestRunService {
       throws TimeoutException, InterruptedException, RunFailure {
       for (HarvestRecord record = process.next(deadline); record != null; record = process.next(deadline)) {
         progress.checkCancelled();
+        if (sweepRequested && !(record instanceof HarvestRecord.Progress)) {
+          throw new RunFailure(ErrorClass.FATAL, "protocol violation: only progress may follow a sweep", null);
+        }
         apply(record);
       }
       if (!process.awaitExit(deadline)) {

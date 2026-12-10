@@ -5,7 +5,7 @@ allowed-tools: Bash(<PIERIA_BIN>:*), mcp__pieria__remember
 ---
 Pinning to Pieria memory (deterministic — written directly to the daemon, not model-mediated):
 
-!`<PIERIA_BIN> hook remember --harness claude-code -- "$ARGUMENTS"`
+!`<PIERIA_BIN> hook remember --harness claude-code<PIERIA_DESTINATION> -- "$ARGUMENTS"`
 
 Add `key:<topic-key>` (e.g. `fact: key:embedding-dimension the dimension is 768`) for a fact whose value changes over time — a later pin under the same key supersedes the earlier one instead of accumulating a duplicate. The two markers may appear in either order.
 

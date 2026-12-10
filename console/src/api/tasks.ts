@@ -39,6 +39,10 @@ export function retryTask(id: string): Promise<{ taskId: string }> {
   return request<{ taskId: string }>(`/v1/tasks/${encodeURIComponent(id)}/retry`, { method: 'POST', json: {} });
 }
 
+export function retryFailedTasks(ids: string[]): Promise<{ retried: number }> {
+  return request<{ retried: number }>('/v1/tasks/retry-failed', { method: 'POST', json: ids });
+}
+
 /** One task's state; `result` is the task's payload once it has succeeded. */
 export interface TaskState {
   status: TaskStatus;

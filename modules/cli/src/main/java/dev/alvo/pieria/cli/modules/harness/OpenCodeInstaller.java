@@ -93,15 +93,16 @@ public final class OpenCodeInstaller implements HarnessInstaller {
     // 2. Experimental lifecycle hooks.
     ObjectNode experimental = json.childObject(root, "experimental");
     ObjectNode compacting = json.childObject(json.childObject(experimental, "session"), "compacting");
-    compacting.put("plugin", HookCommandLine.of(ctx.cliCommand(), "hook", "opencode", "ingest"));
+    compacting.put("plugin", HookCommandLine.forHook(ctx, "opencode", "ingest"));
     ObjectNode system = json.childObject(json.childObject(experimental, "chat"), "system");
-    system.put("transform", HookCommandLine.of(ctx.cliCommand(), "hook", "opencode", "recall-transform"));
+    system.put("transform", HookCommandLine.forHook(ctx, "opencode", "recall-transform"));
 
     json.save(config, root, ctx.dryRun(), ctx.log());
 
     // 3. User-triggered slash commands.
     Path cmdDir = commandsDir(ctx);
-    Map<String, String> subs = Map.of("<PIERIA_BIN>", StringKit.quoteIfSpaced(ctx.cliCommand()));
+    Map<String, String> subs = Map.of("<PIERIA_BIN>", StringKit.quoteIfSpaced(ctx.cliCommand()),
+      "<PIERIA_DESTINATION>", HookCommandLine.destinationOptions(ctx));
     for (Map.Entry<String, String> command : COMMANDS.entrySet()) {
       commands.write(command.getValue(), cmdDir.resolve(command.getKey()), subs, ctx.dryRun(), ctx.log());
     }

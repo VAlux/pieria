@@ -4,8 +4,10 @@ import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.VerifyMode;
 import dev.alvo.pieria.domain.graph.GraphFragment;
+import dev.alvo.pieria.domain.memory.IngestCitations;
 import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryCitations;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.Message;
@@ -14,7 +16,6 @@ import dev.alvo.pieria.ingestion.model.Chunk;
 import dev.alvo.pieria.ingestion.model.Classification;
 import dev.alvo.pieria.ingestion.model.UnifiedCandidate;
 import dev.alvo.pieria.ingestion.model.VerificationResult;
-import dev.alvo.pieria.ingestion.model.VerificationVerdict;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.UnparseableExtractionException;
 import dev.alvo.pieria.model.ModelUnavailableException;
@@ -32,6 +33,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +43,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -201,7 +204,7 @@ public class IngestionService {
     }
   }
 
-  private static ExtractionPassResult extractWithTiming(Semaphore gate, Chunk chunk,
+  private static ExtractionPassResult extractWithTiming(Semaphore gate, Chunk chunk, int order,
                                                         Callable<List<UnifiedCandidate>> task) throws Exception {
     Timed<List<UnifiedCandidate>> timed = Timed.measure(() -> {
       try {
@@ -211,15 +214,15 @@ public class IngestionService {
       }
     });
     List<UnifiedCandidate> candidates = timed.value() == null ? List.of() : timed.value();
-    return new ExtractionPassResult(chunk.index(), candidates, timed.millis());
+    return new ExtractionPassResult(chunk.index(), order, candidates, timed.millis());
   }
 
   /** An unreadable chunk yields nothing, and is left out of the ledger so a later ingest tries it again. */
-  private List<UnifiedCandidate> extractNotingUnreadable(Chunk chunk, IngestOrigin origin, Set<Integer> unparseable) {
+  private List<UnifiedCandidate> extractNotingUnreadable(Chunk chunk, IngestOrigin origin, Set<Integer> incompleteChunks) {
     try {
       return modelGateway.extractUnified(chunk, origin);
     } catch (UnparseableExtractionException e) {
-      unparseable.add(chunk.index());
+      incompleteChunks.add(chunk.index());
       return List.of();
     }
   }
@@ -233,9 +236,9 @@ public class IngestionService {
     }
   }
 
-  private static ExtractionPassResult awaitExtraction(Future<ExtractionPassResult> future) {
+  private static ExtractionPassResult awaitExtraction(ExecutorCompletionService<ExtractionPassResult> completed) {
     try {
-      return future.get();
+      return completed.take().get();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new ModelUnavailableException("extraction interrupted", e);
@@ -403,6 +406,22 @@ public class IngestionService {
                                         Integer extractionSamplesOverride, GraphMode graphMode,
                                         ChunkLedgerMode chunkLedgerMode, IngestProgressListener progress,
                                         IngestOrigin origin, Integer maxConcurrencyOverride) {
+    return ingestDetailed(profileName, sessionId, messages, extractionSamplesOverride, graphMode, chunkLedgerMode,
+      progress, origin, maxConcurrencyOverride, null);
+  }
+
+  /**
+   * As above, for messages read from a document when {@code citations} is non-null: each stored memory
+   * cites the document and, when its {@code source_message_index} names a message of its chunk, that
+   * message's part. Message {@code i} of the normalized ingest is part {@code i}, so the two must have
+   * the same length; a mismatch fails before any message is stored or any model is called. A null
+   * {@code citations} stores no citation.
+   */
+  public IngestionResult ingestDetailed(String profileName, String sessionId, List<Message> messages,
+                                        Integer extractionSamplesOverride, GraphMode graphMode,
+                                        ChunkLedgerMode chunkLedgerMode, IngestProgressListener progress,
+                                        IngestOrigin origin, Integer maxConcurrencyOverride,
+                                        IngestCitations citations) {
     long totalStart = System.nanoTime();
     int inputMessages = messages == null ? 0 : messages.size();
     log.info("ingest start profile={} session={} inputMessages={}", profileName, sessionId, inputMessages);
@@ -414,6 +433,10 @@ public class IngestionService {
     List<Message> normalized = normalize.value();
     log.debug("ingest normalized profile={} session={} inputMessages={} normalizedMessages={} normalizeMs={}",
       profileName, sessionId, inputMessages, normalized.size(), normalize.millis());
+    if (citations != null && normalized.size() != citations.parts().size()) {
+      throw new IllegalStateException("document parts and messages disagree: " + citations.parts().size()
+        + " parts, " + normalized.size() + " messages after normalization");
+    }
 
     // Store raw messages first so ingest is inspectable even when nothing is extracted.
     Timed<Void> messageStore =
@@ -462,9 +485,9 @@ public class IngestionService {
     // whether on this thread or a virtual-thread worker, reports its real provider token usage here.
     InferenceUsageAccumulator inferenceUsage = new InferenceUsageAccumulator();
 
-    Set<Integer> unparseable = ConcurrentHashMap.newKeySet();
+    Set<Integer> incompleteChunks = ConcurrentHashMap.newKeySet();
     Timed<Extraction> extract = Timed.measure(
-      () -> extractCandidates(plan.pending(), extractionSamples, maxConcurrency, inferenceUsage, progress, origin, unparseable));
+      () -> extractCandidates(plan.pending(), extractionSamples, maxConcurrency, inferenceUsage, progress, origin, incompleteChunks));
     Extraction extraction = extract.value();
     log.info("ingest extracted profile={} session={} rawCandidates={} mergedCandidates={} duplicatesOrBlank={} extractionMs={}",
       profileName, sessionId, extraction.rawCount(), extraction.merged().size(),
@@ -483,7 +506,7 @@ public class IngestionService {
     Timed<VerifyStoreResult> verifyStore = Timed.measure(() -> verifyStore(
       extraction.merged(), chunks, plan, profile.id(), sessionId, tuning.verifyMode(),
       maxConcurrency, inferenceUsage,
-      graphMode == null ? GraphMode.SYNCHRONOUS : graphMode, progress, origin, unparseable));
+      graphMode == null ? GraphMode.SYNCHRONOUS : graphMode, progress, origin, citations, incompleteChunks));
     VerifyStoreResult result = verifyStore.value();
     log.info("ingest verified profile={} session={} passed={} autoPassed={} corrected={} dropped={} stored={} verifyStoreMs={}",
       profileName, sessionId, result.passed(), result.autoPassed(), result.corrected(),
@@ -550,7 +573,7 @@ public class IngestionService {
     recordUsage(profile.id(), normalized, result.stored());
     recordInferenceUsage(profile.id(), inferenceUsage);
 
-    return new IngestionResult(result.stored(), result.graphDeferred(), unparseable.size());
+    return new IngestionResult(result.stored(), result.graphDeferred(), incompleteChunks.size());
   }
 
   /**
@@ -617,9 +640,9 @@ public class IngestionService {
   private Extraction extractCandidates(List<Chunk> chunks, int extractionSamples,
                                        int maxExtractionConcurrency,
                                        InferenceUsageAccumulator usage, IngestProgressListener progress,
-                                       IngestOrigin origin, Set<Integer> unparseable) {
+                                       IngestOrigin origin, Set<Integer> incompleteChunks) {
     List<UnifiedCandidate> extracted =
-      runExtraction(chunks, extractionSamples, maxExtractionConcurrency, usage, progress, origin, unparseable);
+      runExtraction(chunks, extractionSamples, maxExtractionConcurrency, usage, progress, origin, incompleteChunks);
     List<UnifiedCandidate> merged = mergeCandidates(extracted);
     return new Extraction(extracted.size(), merged);
   }
@@ -720,13 +743,14 @@ public class IngestionService {
                                         String profileId, String sessionId, VerifyMode verifyMode,
                                         int maxConcurrency,
                                         InferenceUsageAccumulator usage, GraphMode graphMode,
-                                        IngestProgressListener progress, IngestOrigin origin, Set<Integer> unparseable) {
+                                        IngestProgressListener progress, IngestOrigin origin, IngestCitations citations,
+                                        Set<Integer> incompleteChunks) {
     int total = merged.size();
     if (total == 0) {
       // Extraction ran and produced nothing to store, so every pending chunk is finished. Ledger
       // them here or they would be re-extracted on every future ingest of this session.
       for (Chunk pending : plan.pending()) {
-        if (!unparseable.contains(pending.index())) {
+        if (!incompleteChunks.contains(pending.index())) {
           recordChunkProcessed(plan, profileId, sessionId, pending.index());
         }
       }
@@ -796,8 +820,8 @@ public class IngestionService {
     Semaphore gate = new Semaphore(maxConcurrency);
     // Bind on this fold thread so the synchronous classify/graph calls below record their usage;
     // the verify calls run on worker threads and bind via tracked(...).
-    try (InferenceUsageSink.Binding ignored = InferenceUsageSink.bind(usage);
-         ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor()) {
+    ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor();
+    try (InferenceUsageSink.Binding ignored = InferenceUsageSink.bind(usage)) {
       // One batched verify call per chunk over its suspects only, bounded-parallel across chunks.
       List<Integer> chunkOrder = new ArrayList<>(partitions.keySet());
       Map<Integer, Future<List<VerificationResult>>> verifyFutures = new LinkedHashMap<>();
@@ -833,10 +857,16 @@ public class IngestionService {
           verificationWaitNanos += System.nanoTime() - verificationWaitStart;
           for (int j = 0; j < suspects.size(); j++) {
             UnifiedCandidate candidate = suspects.get(j);
-            VerificationResult result = j < verdicts.size() ? verdicts.get(j)
-              : new VerificationResult(VerificationVerdict.DROP, "", "no verdict returned");
+            VerificationResult result = j < verdicts.size() ? verdicts.get(j) : null;
+            if (result == null) {
+              result = VerificationResult.incomplete("no verdict returned");
+            }
 
             switch (result.verdict()) {
+              case INCOMPLETE -> {
+                incompleteChunks.add(chunkIndex);
+                log.warn("verification incomplete for chunk {}: {}", chunkIndex, result.reason());
+              }
               case DROP -> {
                 dropped++;
                 // Drops are the usual reason a profile stays empty, so log them at info with the
@@ -868,7 +898,7 @@ public class IngestionService {
 
         // Batch graph-extract the non-task survivors (one call), then store each. Storing per
         // chunk keeps progress durable: a finished chunk's memories survive an interrupted run.
-        if (!survivors.isEmpty()) {
+        if (!survivors.isEmpty() && !incompleteChunks.contains(chunkIndex)) {
           // Split this chunk's source across the memories it produced, so the slices sum to the
           // chunk (ceil rounding may add at most one token per memory).
           long chunkSourceTokens = sourceTokensByChunk.getOrDefault(chunkIndex, 0L);
@@ -926,7 +956,7 @@ public class IngestionService {
             StoredOne s = storeMemory(profileId, sessionId, survivor.content(), survivor.classification(),
               graph, graphOutcome, perMemorySourceTokens, statedAtByChunk.get(chunkIndex),
               chunks.stream().filter(c -> c.index() == chunkIndex).findFirst().orElse(null),
-              k + 1, survivors.size(), origin);
+              k + 1, survivors.size(), origin, citations);
             sqliteStoreNanos += System.nanoTime() - storeStart;
             stored.add(s.stored());
             if (s.superseded()) {
@@ -947,7 +977,7 @@ public class IngestionService {
         // Checkpoint only now, after this chunk's memories are durably stored — same discipline as
         // ContentIngestor's per-batch checkpoint. An interrupted run keeps every chunk it finished
         // and re-extracts only the rest.
-        if (!unparseable.contains(chunkIndex)) {
+        if (!incompleteChunks.contains(chunkIndex)) {
           recordChunkProcessed(plan, profileId, sessionId, chunkIndex);
         }
       }
@@ -956,10 +986,13 @@ public class IngestionService {
       // for them and mergeCandidates folded whatever they found into an earlier chunk's candidate.
       // Without this they would never be ledgered and so re-extract on every future ingest.
       for (Chunk pending : plan.pending()) {
-        if (!partitions.containsKey(pending.index()) && !unparseable.contains(pending.index())) {
+        if (!partitions.containsKey(pending.index()) && !incompleteChunks.contains(pending.index())) {
           recordChunkProcessed(plan, profileId, sessionId, pending.index());
         }
       }
+    } finally {
+      // Only the fold thread writes memories. Stop outstanding model calls without waiting on them.
+      exec.shutdownNow();
     }
 
     return new VerifyStoreResult(stored, passed, autoPassed, corrected, dropped,
@@ -997,11 +1030,15 @@ public class IngestionService {
    * <p>{@code sourceTokens} is this memory's proportional slice of its source chunk's raw turns —
    * the re-read cost the impact panel reports against. {@code statedAt} is when the source chunk was
    * spoken, stamped into the payload as the anchor for any relative reference in the content.
+   *
+   * <p>After the origin, the payload's {@code citation} is set from {@code citations} and the
+   * extractor's {@code source_message_index} within {@code sourceChunk}; any citation the model wrote
+   * is removed, with or without a document.
    */
   private StoredOne storeMemory(String profileId, String sessionId, String content,
                                 Classification classification, GraphFragment graph, GraphOutcome graphOutcome,
                                 long sourceTokens, Instant statedAt, Chunk sourceChunk, int index, int total,
-                                IngestOrigin origin) {
+                                IngestOrigin origin, IngestCitations citations) {
     log.debug("ingest classified candidate={}/{} type={} hasTopicKey={} interrogativeQueries={} graph={}",
       index, total, classification.type(), classification.topicKey() != null,
       classification.interrogativeQueries() == null ? 0 : classification.interrogativeQueries().size(),
@@ -1010,7 +1047,8 @@ public class IngestionService {
     String embedText = buildEmbedText(classification.interrogativeQueries(), content);
     String statedPayload = MemoryPayloads.withStatedAt(
       classification.payload() == null ? "{}" : classification.payload(), statedAt);
-    String payload = origin == null ? statedPayload : MemoryOrigins.withOrigin(statedPayload, origin);
+    String originPayload = origin == null ? statedPayload : MemoryOrigins.withOrigin(statedPayload, origin);
+    String payload = MemoryCitations.withCitation(originPayload, citations, sourceChunk);
     Memory candidate = new Memory(
       null, sessionId, classification.type(), content, classification.topicKey(),
       null, false, payload, embedText, null);
@@ -1036,7 +1074,7 @@ public class IngestionService {
   private List<UnifiedCandidate> runExtraction(List<Chunk> chunks, int extractionSamples,
                                                int maxExtractionConcurrency,
                                                InferenceUsageAccumulator usage, IngestProgressListener progress,
-                                               IngestOrigin origin, Set<Integer> unparseable) {
+                                               IngestOrigin origin, Set<Integer> incompleteChunks) {
     if (chunks.isEmpty()) {
       log.debug("ingest extraction skipped because there are no chunks");
       return List.of();
@@ -1046,30 +1084,34 @@ public class IngestionService {
       chunks.size(), samples, maxExtractionConcurrency, chunks.size() * samples);
 
     Semaphore gate = new Semaphore(maxExtractionConcurrency);
-    List<UnifiedCandidate> results = new ArrayList<>();
-
-    try (ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor()) {
-      List<Future<ExtractionPassResult>> futures = new ArrayList<>();
+    List<ExtractionPassResult> passes = new ArrayList<>();
+    ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor();
+    try {
+      var completed = new ExecutorCompletionService<ExtractionPassResult>(exec);
+      int total = chunks.size() * samples;
+      progress.onPhase("extract", 0, total);
+      int submitted = 0;
       for (Chunk chunk : chunks) {
         for (int sample = 0; sample < samples; sample++) {
-          futures.add(exec.submit(tracked(usage,
-            () -> extractWithTiming(gate, chunk, () -> extractNotingUnreadable(chunk, origin, unparseable)))));
+          int order = submitted++;
+          completed.submit(tracked(usage,
+            () -> extractWithTiming(gate, chunk, order, () -> extractNotingUnreadable(chunk, origin, incompleteChunks))));
         }
       }
-      int total = futures.size();
-      int done = 0;
-      // Announce the phase and its size up front: extraction calls are slow, so without this the
-      // client shows an opaque "starting 0/0" until the first call returns. Emitting 0/total lets it
-      // render "extract 0/N" immediately so the user can gauge the scale of the run.
-      progress.onPhase("extract", 0, total);
-      for (Future<ExtractionPassResult> f : futures) {
-        ExtractionPassResult result = awaitExtraction(f);
+      for (int done = 0; done < total; done++) {
+        ExtractionPassResult result = awaitExtraction(completed);
         log.info("ingest extraction chunk={} candidates={} done={}/{} ms={}",
           result.chunkIndex(), result.candidates().size(), done + 1, total, result.millis());
-        results.addAll(result.candidates());
-        progress.onPhase("extract", ++done, total);
+        passes.add(result);
+        progress.onPhase("extract", done + 1, total);
       }
+    } finally {
+      exec.shutdownNow();
     }
+    // Report each completed call immediately, then merge candidates in the original chunk/sample order.
+    passes.sort(Comparator.comparingInt(ExtractionPassResult::order));
+    List<UnifiedCandidate> results = new ArrayList<>();
+    passes.forEach(pass -> results.addAll(pass.candidates()));
     return results;
   }
 
@@ -1123,7 +1165,7 @@ public class IngestionService {
   /**
    * Result of one extraction model call, keeping chunk metadata for detailed logging.
    */
-  private record ExtractionPassResult(int chunkIndex, List<UnifiedCandidate> candidates, long millis) {
+  private record ExtractionPassResult(int chunkIndex, int order, List<UnifiedCandidate> candidates, long millis) {
   }
 
   /**

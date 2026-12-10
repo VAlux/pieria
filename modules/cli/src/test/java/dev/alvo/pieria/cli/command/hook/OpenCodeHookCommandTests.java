@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -60,10 +61,20 @@ class OpenCodeHookCommandTests {
   void recallTransformPassesMultilinePromptsThroughByteForByte() {
     String out = runCapturingStdout("PROMPT ONE\nPROMPT TWO", "hook", "opencode", "recall-transform");
 
-    // With no daemon reachable nothing is appended, so the output is exactly the input. The
-    // append path needs a stub daemon the command cannot be pointed at (it reads the real
-    // PIERIA_DAEMON_URL), and is covered by MemoryPointerTests instead.
     assertThat(out).isEqualTo("PROMPT ONE\nPROMPT TWO");
+  }
+
+  @Test
+  void ingestHonorsTheInstalledProfileAndDaemon() {
+    try (StubDaemon daemon = StubDaemon.start().stub("/ingest/transcript", 200, "{\"count\":0,\"memories\":[]}")) {
+      Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+      runCapturingStdout("transcript body", "hook", "opencode", "ingest",
+        "--profile-b64=" + encoder.encodeToString("custom-profile".getBytes(StandardCharsets.UTF_8)),
+        "--daemon-url-b64=" + encoder.encodeToString(daemon.baseUrl().getBytes(StandardCharsets.UTF_8)));
+
+      assertThat(daemon.lastRequestTo("/v1/profiles/custom-profile/ingest/transcript"))
+        .isNotNull().extracting(StubDaemon.Recorded::body).isEqualTo("transcript body");
+    }
   }
 
   @Test

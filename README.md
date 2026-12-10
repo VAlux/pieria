@@ -46,6 +46,7 @@ the durable memory that survives compaction and restarts:
   traversal) fused with weighted Reciprocal Rank Fusion.
 - **Knowledge graph** — ingestion extracts entities and relations alongside memories, so
   recall can traverse from a first-wave hit to what it's connected to.
+- **Drop in documents** — add a link, a file or pasted text from the console; the original is kept and every memory it yields cites the page, slide, sheet or section it came from.
 - **Sleep** — while the daemon is idle it goes back over new memories, adds missing graph links,
   re-checks contradictions without ingest's time limit, and refreshes clusters.
 - **Now** — a background worker judges every memory's importance and finds any deadline or
@@ -434,6 +435,20 @@ Tree-sitter parse at index time and marked as settled. That is both faster and m
 asking a model to rediscover symbols the parser already resolved. The interpretive summaries under
 `code:summary:*` are genuine model prose and are enriched normally.
 
+### Drop in documents
+
+In the console, the Add button (or dropping onto any screen) takes a link, files or pasted text. Pieria
+keeps the original, reads it in the background and cites it from each memory, so you can open the
+source and check. Dropping the same thing again says "already added".
+
+Formats: PDF; Word, Excel and PowerPoint (`.docx`, `.xlsx`, `.pptx` and macro-enabled twins);
+OpenDocument (`.odt`, `.ods`, `.odp`); CSV and TSV; plain text, Markdown and RTF; HTML; EPUB. Files
+can be up to 25 MB, and up to 100 per drop. Scanned PDFs need OCR, which isn't supported yet, and the
+old `.doc`, `.xls` and `.ppt` aren't read.
+
+A document is treated as outside content, like a harvested page, unless you tick "These are my own
+notes" (files and pasted text only). `GET /v1/document-formats` lists what the daemon accepts.
+
 ### Bring in outside knowledge
 
 Harvesters are plugins that collect knowledge from places like websites, Jira or Teams. Install one, add a source, preview it, then start it:
@@ -623,7 +638,15 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | POST   | `/v1/profiles/{name}/sleep/async`     | Start an on-demand sleep (`?limit=N`); `409` with the running task id if one is running. |
 | GET    | `/v1/profiles/{name}/sleep`           | Never-slept count, effective settings, last run, whether auto is due (no model call). |
 | GET    | `/v1/profiles/{name}/sleep/runs`      | Sleep run history, newest first.            |
+| POST   | `/v1/profiles/{name}/documents`       | Add files (multipart; up to 100, 25 MB each). |
+| POST   | `/v1/profiles/{name}/documents/link`, `/documents/text` | Add a link or pasted text. |
+| GET    | `/v1/profiles/{name}/documents`, `/documents/{id}` | List documents; read one with its parts. |
+| GET    | `/v1/profiles/{name}/documents/{id}/original` | The original file. |
+| POST   | `/v1/profiles/{name}/documents/{id}/retry` | Read a document again. |
+| DELETE | `/v1/profiles/{name}/documents/{id}`  | Forget a document, its memories and its file. |
+| GET    | `/v1/document-formats`                | Formats the daemon can read.                |
 | GET/DELETE | `/v1/tasks`, `/v1/tasks/{id}`     | List, inspect, and cancel daemon tasks.     |
+| POST | `/v1/tasks/{id}/retry`, `/v1/tasks/retry-failed` | Retry one attempt or send a JSON array of failed task IDs for bulk retry. Bulk retry returns the number restarted. |
 | GET    | `/pieria-health`, `/pieria-status`    | Liveness and daemon status.                 |
 
 Task status and task-list entries intentionally have no root-level scalar progress fields. Their

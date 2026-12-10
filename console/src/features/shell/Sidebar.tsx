@@ -41,7 +41,7 @@ function Group({ label, children }: { label?: string; children: ReactNode }) {
 
 export function Sidebar() {
   const profile = useProfile();
-  const { openSwitcher, openPalette } = useShell();
+  const { openSwitcher, openPalette, openAdd } = useShell();
   const location = useLocation();
   const section = subPath(location.pathname).split('/')[0] ?? '';
   const profiles = useProfiles();
@@ -78,6 +78,12 @@ export function Sidebar() {
         <Kbd>{mod}P</Kbd>
       </button>
 
+      <button type="button" className={styles.addButton} onClick={openAdd} aria-keyshortcuts="Meta+U Control+U">
+        <Icon name="plus" size={14} strokeWidth={2} />
+        <span>Add</span>
+        <Kbd>{mod}U</Kbd>
+      </button>
+
       <button type="button" className={styles.commandButton} onClick={openPalette} aria-keyshortcuts="Meta+K Control+K">
         <Icon name="search" size={14} strokeWidth={2} />
         <span>Search or run a command</span>
@@ -93,6 +99,7 @@ export function Sidebar() {
       <Group label="Knowledge">
         <NavItem to={url('memories')} icon="memories" label="Memories" active={section === 'memories'}
           badge={memoryCount !== undefined && <span className={styles.count}>{integer(memoryCount)}</span>} />
+        <NavItem to={url('documents')} icon="document" label="Documents" active={section === 'documents'} />
         <NavItem to={url('wiki')} icon="wiki" label="Wiki" active={section === 'wiki'} badge={badges.wiki} />
         <NavItem to={url('graph')} icon="graph" label="Entity graph" active={section === 'graph'} />
       </Group>

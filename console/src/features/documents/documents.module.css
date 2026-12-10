@@ -1,0 +1,55 @@
+.chip { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; max-width: 100%; font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+.chip a { color: var(--accent); text-decoration: none; }
+.chip a:hover { text-decoration: underline; }
+.removed { color: var(--text-muted); }
+.original { color: var(--text-muted); }
+
+.head { display: flex; align-items: center; gap: 10px; padding: 18px 24px; border-bottom: 1px solid var(--border); }
+.head h1 { flex: 1; font-size: 18px; font-weight: 600; }
+.head strong { font-weight: 600; }
+.body { flex: 1; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px; }
+.zone { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 22px 16px; text-align: center; border: 1px dashed var(--border-button); border-radius: 10px; color: var(--text-3); font-size: 13px; }
+.zoneFormats { font-size: 12px; color: var(--text-muted); }
+.hiddenInput { display: none; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row > label { width: 44px; font-size: 13px; font-weight: 600; flex: none; }
+.row > :global(.input), .row > input { flex: 1; min-width: 0; }
+.textRow { align-items: flex-start; }
+.textStack { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.textFoot { display: flex; gap: 8px; }
+.textFoot input { flex: 1; min-width: 0; }
+.own { display: flex; flex-direction: column; gap: 4px; }
+.help { font-size: 12px; color: var(--text-muted); padding-left: 24px; }
+.items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.item { display: flex; gap: 12px; justify-content: space-between; font-size: 13px; }
+.itemName { min-width: 0; overflow-wrap: anywhere; }
+.itemState { text-align: right; color: var(--text-3); max-width: 55%; overflow-wrap: anywhere; }
+.itemState a { color: var(--accent); text-decoration: none; }
+.itemFailed { color: var(--fail-fg); }
+.foot { padding: 14px 24px; border-top: 1px solid var(--border); background: var(--surface); font-size: 13px; }
+.foot a { color: var(--accent); text-decoration: none; }
+.staged { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.staged .items { align-self: stretch; }
+
+.list { list-style: none; margin: 0; padding: 0; }
+.docRow { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--divider); }
+.docRow:first-child { border-top: 0; }
+.docMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.docTitle { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.docTitle a { font-weight: 500; color: var(--text-strong); overflow-wrap: anywhere; }
+.docMeta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--text-3); }
+.docFail { color: var(--fail-fg); overflow-wrap: anywhere; }
+.docActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pager { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 10px 16px; font-size: 12.5px; color: var(--text-3); }
+.dialogCopy { margin: 0 0 8px; font-size: 13.5px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--text-3); }
+.facts a { color: var(--accent); }
+.parts { display: flex; flex-direction: column; gap: 12px; }
+.part { padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); scroll-margin-top: 16px; }
+.part h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+.part pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 13px; line-height: 1.5; }
+.highlight { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.memoryList { list-style: none; margin: 0; padding: 0; }
+.memoryItem { display: flex; gap: 10px; align-items: baseline; padding: 8px 16px; border-top: 1px solid var(--divider); font-size: 13px; }
+.memoryItem:first-child { border-top: 0; }
+.memoryItem a { color: var(--text); overflow-wrap: anywhere; }

@@ -1,5 +1,6 @@
 package dev.alvo.pieria.importance;
 
+import dev.alvo.pieria.api.response.Citation;
 import dev.alvo.pieria.domain.importance.Anchor;
 import dev.alvo.pieria.domain.importance.Importance;
 
@@ -32,10 +33,11 @@ public record NowView(Instant asOf, boolean multiSpace, long waiting, long faile
    * @param urgency         the short phrase next to the memory; null when it has no date
    * @param reason          the model's reason; null when no model judged it
    * @param statedOn        the day the memory was stated; null when unknown
+   * @param citation        the document the memory came from; null when it came from none
    */
   public record ItemView(String memoryId, String content, String type, String profile, String sourceLabel,
                          Importance importance, String importanceSetBy, Anchor anchor, String anchorSetBy,
                          String urgency, boolean urgent, Integer days, String reason, boolean pinned,
-                         boolean dismissed, LocalDate statedOn) {
+                         boolean dismissed, LocalDate statedOn, Citation citation) {
   }
 }

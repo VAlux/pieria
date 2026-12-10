@@ -17,6 +17,8 @@ import java.io.IOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -107,6 +109,7 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
       };
       case "ingest" -> "ingest";
       case "ingest/transcript" -> "ingest.transcript";
+      case "ingest/transcript/async" -> "ingest.transcript.async";
       case "ingest/async" -> "ingest.async";
       case "memories" -> method.equals("POST") ? "memory.remember" : "memory.list";
       case "memories/search" -> "memory.search";
@@ -149,24 +152,29 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
   }
 
   /**
-   * Source requests carry credentials, so their bodies are never kept. Segments are compared as the
-   * router reads them, so an encoded or parameterized spelling of the path can't keep a body either.
+   * Source requests can carry credentials, and JSON ingest can carry tool traces that the daemon
+   * redacts after reading the request. Audit only the exchange metadata for these routes.
    */
   private static boolean omitsPayload(String rest) {
     if (rest.equals("wiki") || rest.startsWith("wiki/")) {
       return true;
     }
-    for (String segment : rest.split("/")) {
-      int params = segment.indexOf(';');
-      try {
-        if (UriUtils.decode(params < 0 ? segment : segment.substring(0, params), StandardCharsets.UTF_8).equals("sources")) {
+    List<String> segments = new ArrayList<>();
+    try {
+      for (String segment : rest.split("/")) {
+        int params = segment.indexOf(';');
+        String decoded = UriUtils.decode(params < 0 ? segment : segment.substring(0, params), StandardCharsets.UTF_8);
+        if (decoded.equals("sources")) {
           return true;
         }
-      } catch (IllegalArgumentException e) {
-        return true;
+        if (!decoded.isEmpty()) {
+          segments.add(decoded);
+        }
       }
+    } catch (IllegalArgumentException e) {
+      return true;
     }
-    return false;
+    return segments.equals(List.of("ingest")) || segments.equals(List.of("ingest", "async"));
   }
 
   private static String memoryOperation(String method, String rest) {

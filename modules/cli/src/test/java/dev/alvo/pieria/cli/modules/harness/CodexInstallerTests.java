@@ -47,13 +47,13 @@ class CodexInstallerTests {
 
     ObjectNode hooks = json.load(installer.hooksFile(ctx));
     assertThat(handlerCommand(hooks, "SessionStart"))
-      .isEqualTo("/opt/pieria/bin/pieria hook codex session-start");
+      .startsWith("/opt/pieria/bin/pieria hook codex session-start --daemon-url-b64=");
     assertThat(handlerCommand(hooks, "PostToolUse"))
-      .isEqualTo("/opt/pieria/bin/pieria hook codex post-tool-use");
+      .startsWith("/opt/pieria/bin/pieria hook codex post-tool-use --daemon-url-b64=");
     assertThat(handlerCommand(hooks, "Stop"))
-      .isEqualTo("/opt/pieria/bin/pieria hook codex stop");
+      .startsWith("/opt/pieria/bin/pieria hook codex stop --daemon-url-b64=");
     assertThat(handlerCommand(hooks, "SessionEnd"))
-      .isEqualTo("/opt/pieria/bin/pieria hook codex session-end");
+      .startsWith("/opt/pieria/bin/pieria hook codex session-end --daemon-url-b64=");
     assertThat(hooks.path("hooks").path("Stop").path(0).path("hooks").path(0).path("type").asString())
       .isEqualTo("command");
     assertThat(hooks.path("hooks").path("Stop").path(0).path("hooks").path(0).path("timeout").asInt())
@@ -159,7 +159,7 @@ class CodexInstallerTests {
     ArrayNode groups = (ArrayNode) reloaded.path("hooks").path("Stop");
     assertThat(groups.size()).isEqualTo(2);
     assertThat(groups.findValues("command").stream().map(JsonNode::asString))
-      .containsExactlyInAnyOrder("echo other", "/opt/pieria/bin/pieria hook codex stop");
+      .containsExactlyInAnyOrder("echo other", HookCommandLine.forHook(ctx, "codex", "stop"));
   }
 
   @Test

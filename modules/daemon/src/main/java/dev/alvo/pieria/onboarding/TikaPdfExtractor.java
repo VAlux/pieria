@@ -1,64 +1,64 @@
 package dev.alvo.pieria.onboarding;
 
-import org.apache.tika.exception.TikaException;
-import org.apache.tika.metadata.Metadata;
-import org.apache.tika.metadata.TikaCoreProperties;
-import org.apache.tika.parser.ParseContext;
-import org.apache.tika.parser.pdf.PDFParser;
-import org.apache.tika.parser.pdf.PDFParserConfig;
-import org.apache.tika.sax.BodyContentHandler;
+import dev.alvo.pieria.documents.read.DocumentReaders;
+import dev.alvo.pieria.documents.read.ReadDocument;
+import dev.alvo.pieria.documents.read.ReadInput;
+import dev.alvo.pieria.documents.read.ReadLimits;
+import dev.alvo.pieria.documents.read.ReadPart;
+import dev.alvo.pieria.documents.read.UnreadableDocumentException;
+import dev.alvo.pieria.documents.read.formats.PdfReader;
 import org.springframework.stereotype.Component;
-import org.xml.sax.SAXException;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
- * Production {@link PdfExtractor}: parses the document with Apache Tika's {@link PDFParser} and
- * returns its text. A {@link BodyContentHandler} with an unbounded write limit ({@code -1}) is used
- * so large PDFs are not silently truncated (Tika's convenience {@code parseToString} caps at 100K
- * characters). The document title is read from the parsed metadata when present.
+ * Production {@link PdfExtractor}: reads the file with the document-readers module's
+ * {@link PdfReader} (Apache Tika's PDF parser, no OCR, no image extraction) and joins the page
+ * texts with a blank line. Long pages are never truncated, so a large PDF is returned whole. The
+ * document title comes from the PDF metadata when present.
  *
- * <p>Inputs are already known to be PDFs (selected by extension in {@code PdfDiscovery}), so we use
- * the PDF parser directly rather than {@code AutoDetectParser}. This also avoids Tika's MIME-type
- * registry and ServiceLoader-based parser discovery, which fail to initialize under the GraalVM
- * native image unless their classpath resources are explicitly bundled.
+ * <p>Inputs are already known to be PDFs (selected by extension in {@code PdfDiscovery}), so the
+ * reader is used directly rather than through the format registry.
  */
 @Component
 public class TikaPdfExtractor implements PdfExtractor {
 
-  private static final PDFParserConfig TEXT_ONLY_CONFIG = textOnlyConfig();
-
-  private final PDFParser parser = new PDFParser();
-
-  private static PDFParserConfig textOnlyConfig() {
-    PDFParserConfig config = new PDFParserConfig();
-    // Onboarding needs the PDF's existing text, not rendered pages or OCR. Keeping those paths
-    // disabled also prevents PDFBox from reaching AWT image code, which GraalVM native-image does
-    // not currently support on macOS.
-    config.setOcrStrategy(PDFParserConfig.OCR_STRATEGY.NO_OCR);
-    config.setImageStrategy(PDFParserConfig.IMAGE_STRATEGY.NONE);
-    config.setExtractInlineImages(false);
-    return config;
-  }
+  private final PdfReader reader = new PdfReader();
 
   @Override
   public ExtractedPdf extract(Path pdf) {
-    Metadata metadata = new Metadata();
-    // Hint the resource name so Tika's type detection has the extension to work with.
-    metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, pdf.getFileName().toString());
-    BodyContentHandler handler = new BodyContentHandler(-1);
-    ParseContext context = new ParseContext();
-    context.set(PDFParserConfig.class, TEXT_ONLY_CONFIG);
-    try (InputStream in = Files.newInputStream(pdf)) {
-      parser.parse(in, handler, metadata, context);
-    } catch (IOException | SAXException | TikaException e) {
+    try {
+      byte[] bytes = Files.readAllBytes(pdf);
+      ReadDocument document =
+          DocumentReaders.read(reader, new ReadInput(bytes, pdf.getFileName().toString(), null, ReadLimits.standard()));
+      String title = document.title();
+      String text = pageTexts(document).stream().collect(Collectors.joining("\n\n"));
+      return new ExtractedPdf(title == null ? "" : title.strip(), text);
+    } catch (IOException | UnreadableDocumentException e) {
       throw new PdfExtractException("failed to extract " + pdf.getFileName() + ": " + e.getMessage(), e);
     }
-    String title = metadata.get(TikaCoreProperties.TITLE);
-    return new ExtractedPdf(title == null ? "" : title.strip(), handler.toString());
+  }
+
+  /** One text per page: the pieces a long page was split into are rejoined without a blank line. */
+  private static List<String> pageTexts(ReadDocument document) {
+    List<String> texts = new ArrayList<>();
+    Map<String, Object> previous = null;
+    for (ReadPart part : document.parts()) {
+      if (previous != null && previous.equals(part.locator())) {
+        int last = texts.size() - 1;
+        texts.set(last, texts.get(last) + "\n" + part.text());
+      } else {
+        texts.add(part.text());
+      }
+      previous = part.locator();
+    }
+    return texts;
   }
 
   /**

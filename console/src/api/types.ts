@@ -1,5 +1,7 @@
 /** Mirrors of the daemon DTOs in modules/shared api/{request,response}. Instants are ISO strings. */
 
+import type { Citation } from './documents';
+
 export type MemoryType = 'fact' | 'event' | 'instruction' | 'task' | 'cluster';
 export const MEMORY_TYPES = ['fact', 'event', 'instruction', 'task'] as const;
 
@@ -103,6 +105,14 @@ export interface Revision {
   conflictEvidence: string | null;
 }
 
+export interface MemoryOrigin {
+  sourceId: string;
+  harvester: string | null;
+  externalId: string | null;
+  url: string | null;
+  trust: string | null;
+}
+
 export interface Memory {
   id: string;
   type: MemoryType;
@@ -114,11 +124,14 @@ export interface Memory {
   createdAt: string | null;
   validity?: TemporalValidity[];
   assertions?: Revision[];
+  origin?: MemoryOrigin | null;
   /** Owning profile; set only on a recall that read sub-profiles too. */
   profile?: string;
   /** When a sleep last consolidated this memory; absent until it has slept. */
   sleptAt?: string | null;
   sleepRunId?: string | null;
+  /** The document this memory came from; absent when it came from none. */
+  citation?: Citation | null;
 }
 
 export interface FactHistory {

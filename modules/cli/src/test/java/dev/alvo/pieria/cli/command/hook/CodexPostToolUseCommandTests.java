@@ -75,7 +75,7 @@ class CodexPostToolUseCommandTests {
       System.setProperty("user.home", home.toString());
       assertThat(HookTestSupport.runWithStdin(
         stdin, "hook", "codex", "post-tool-use").exitCode()).isZero();
-      return new TraceSpool(TraceSpool.defaultRoot()).drain("s1").getFirst();
+      return new TraceSpool(TraceSpool.defaultRoot()).deliver("s1", _ -> {}).getFirst();
     } finally {
       if (originalHome == null) {
         System.clearProperty("user.home");

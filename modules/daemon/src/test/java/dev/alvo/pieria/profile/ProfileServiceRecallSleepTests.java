@@ -1,12 +1,15 @@
 package dev.alvo.pieria.profile;
 
 import com.zaxxer.hikari.HikariDataSource;
+import dev.alvo.pieria.documents.DocumentFiles;
+import dev.alvo.pieria.documents.DocumentWorker;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.sleep.SleepStamp;
 import dev.alvo.pieria.harvest.HarvestSourceService;
 import dev.alvo.pieria.retrieval.model.RecallCandidate;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
+import dev.alvo.pieria.task.TaskRegistry;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +24,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 /**
  * Recalled memories carry the sleep stamp of the profile that owns them: a one-profile recall reads
@@ -47,7 +51,8 @@ class ProfileServiceRecallSleepTests {
     dataSource.setConnectionInitSql("PRAGMA journal_mode=WAL");
     Flyway.configure().dataSource(dataSource).load().migrate();
     store = new SqliteMemoryStore(JdbcClient.create(dataSource));
-    service = new ProfileService(store, new StaticListableBeanFactory().getBeanProvider(HarvestSourceService.class));
+    service = new ProfileService(store, new StaticListableBeanFactory().getBeanProvider(HarvestSourceService.class),
+      new DocumentWorker(null, null, new TaskRegistry()), mock(DocumentFiles.class));
     parent = store.getOrCreateProfile("parent").id();
     child = store.createProfile("child", parent).id();
   }

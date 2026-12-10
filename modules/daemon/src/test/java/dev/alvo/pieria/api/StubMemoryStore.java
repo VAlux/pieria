@@ -137,6 +137,11 @@ class StubMemoryStore implements MemoryStore {
 
   @Override
   public void setProfileParent(String profileId, String parentId) {
+    if (parentId != null && profileSubtree(profileId).contains(parentId)) {
+      String name = profilesByName.values().stream().filter(p -> p.id().equals(profileId)).findFirst().orElseThrow().name();
+      String parent = profilesByName.values().stream().filter(p -> p.id().equals(parentId)).findFirst().orElseThrow().name();
+      throw dev.alvo.pieria.domain.error.ConflictException.profileCycle(name, parent);
+    }
     profilesByName.replaceAll((name, p) -> p.id().equals(profileId)
       ? new Profile(p.id(), p.name(), p.createdAt(), parentId) : p);
   }

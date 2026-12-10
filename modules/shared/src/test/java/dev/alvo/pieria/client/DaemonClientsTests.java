@@ -73,6 +73,14 @@ class DaemonClientsTests {
   }
 
   @Test
+  void degradedDaemonIsReachableButNeverReady() {
+    forcedStatus = 503;
+    forcedBody = "{\"status\":\"degraded\",\"db\":\"down\"}";
+    assertThat(health.reachable()).isTrue();
+    assertThat(health.awaitHealthy(Duration.ofMillis(50))).isFalse();
+  }
+
+  @Test
   void profileClientCoversCrudMemoryOperationsAndEncoding() {
     assertThat(profiles.list().profiles()).hasSize(1);
     assertThat(profiles.create("a profile/one").name()).isEqualTo("created");

@@ -1,13 +1,15 @@
 package dev.alvo.pieria.storage;
 
-import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.request.RevisionRequest;
+import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.config.DataSourceConfig.VecCapability;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.domain.ContentId;
 import dev.alvo.pieria.domain.ExportRow;
+import dev.alvo.pieria.domain.error.ConflictException;
+import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.graph.Edge;
 import dev.alvo.pieria.domain.graph.Entity;
 import dev.alvo.pieria.domain.graph.GraphCounts;
@@ -21,15 +23,16 @@ import dev.alvo.pieria.domain.importance.AssessmentCounts;
 import dev.alvo.pieria.domain.importance.AssessmentQueueEntry;
 import dev.alvo.pieria.domain.importance.Attention;
 import dev.alvo.pieria.domain.importance.NowRow;
+import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
-import dev.alvo.pieria.domain.memory.SourceFilter;
 import dev.alvo.pieria.domain.memory.MemorySearchPage;
 import dev.alvo.pieria.domain.memory.MemorySearchQuery;
 import dev.alvo.pieria.domain.memory.MemoryTimes;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.Message;
 import dev.alvo.pieria.domain.memory.SessionActivity;
+import dev.alvo.pieria.domain.memory.SourceFilter;
 import dev.alvo.pieria.domain.memory.TopicKeyEntry;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.domain.profile.ProfileCount;
@@ -263,10 +266,13 @@ public class SqliteMemoryStore implements MemoryStore {
 
   /** The bound source filter as SQL; {@link SourceFilter} guarantees the ids are safe to inline. */
   private static String sourceClause(String alias) {
+    return sourceColumnClause((alias.isEmpty() ? "memories" : alias) + ".origin_source_id");
+  }
+
+  private static String sourceColumnClause(String column) {
     if (!SOURCES.isBound() || SOURCES.get().isEmpty()) {
       return "";
     }
-    String column = (alias.isEmpty() ? "memories" : alias) + ".origin_source_id";
     SourceFilter filter = SOURCES.get();
     if (filter.ownOnly()) {
       return " AND " + column + " IS NULL";
@@ -681,6 +687,7 @@ public class SqliteMemoryStore implements MemoryStore {
     new SqliteSleepStore(jdbc).deleteProfile(profileId);
     new SqliteImportanceStore(jdbc).deleteProfile(profileId);
     new dev.alvo.pieria.harvest.SqliteHarvestStore(jdbc).deleteProfile(profileId);
+    dev.alvo.pieria.documents.SqliteDocumentStore.deleteProfileRows(jdbc, profileId);
     // Drop the sqlite-vec index rows first (they are not synchronized by triggers) while the
     // owning memory rows still exist to resolve the sub-select. No-op when vector search is off.
     if (isVectorSearchAvailable()) {
@@ -693,6 +700,8 @@ public class SqliteMemoryStore implements MemoryStore {
     jdbc.sql("DELETE FROM vectorization_outbox WHERE memory_id IN (SELECT id FROM memories WHERE profile_id = ?)")
       .param(profileId).update();
     jdbc.sql("DELETE FROM validity_segments WHERE profile_id = ?").param(profileId).update();
+    jdbc.sql("DELETE FROM assertion_group_moves WHERE assertion_id IN (SELECT id FROM memory_assertions WHERE profile_id = ?)")
+      .param(profileId).update();
     jdbc.sql("DELETE FROM assertion_revisions WHERE assertion_id IN (SELECT id FROM memory_assertions WHERE profile_id = ?)").param(profileId).update();
     jdbc.sql("DELETE FROM memory_assertions WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM edges WHERE profile_id = ?").param(profileId).update();
@@ -703,6 +712,7 @@ public class SqliteMemoryStore implements MemoryStore {
     jdbc.sql("DELETE FROM code_modules WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM memories WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM messages WHERE profile_id = ?").param(profileId).update();
+    jdbc.sql("DELETE FROM ingest_ledger WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM profile_config WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM profile_usage WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM profile_inference_usage WHERE profile_id = ?").param(profileId).update();
@@ -723,8 +733,29 @@ public class SqliteMemoryStore implements MemoryStore {
   }
 
   @Override
+  @Transactional
   public void setProfileParent(String profileId, String parentId) {
+    String name = profileNameById(profileId);
+    if (parentId != null) {
+      String parentName = profileNameById(parentId);
+      boolean cycle = jdbc.sql("""
+        WITH RECURSIVE ancestors(id) AS (
+          SELECT id FROM profiles WHERE id = ?
+          UNION
+          SELECT p.parent_id FROM profiles p JOIN ancestors a ON p.id = a.id WHERE p.parent_id IS NOT NULL
+        )
+        SELECT EXISTS (SELECT 1 FROM ancestors WHERE id = ?)
+        """).params(parentId, profileId).query(Boolean.class).single();
+      if (cycle) {
+        throw ConflictException.profileCycle(name, parentName);
+      }
+    }
     jdbc.sql("UPDATE profiles SET parent_id = ? WHERE id = ?").params(parentId, profileId).update();
+  }
+
+  private String profileNameById(String profileId) {
+    return jdbc.sql("SELECT name FROM profiles WHERE id = ?").param(profileId).query(String.class)
+      .optional().orElseThrow(() -> NotFoundException.profile(profileId));
   }
 
   @Override
@@ -732,10 +763,12 @@ public class SqliteMemoryStore implements MemoryStore {
     // Breadth-first by depth, then by name, so the requested profile always comes first and the
     // order is stable from one recall to the next.
     return jdbc.sql("""
-        WITH RECURSIVE tree(id, name, depth) AS (
-          SELECT id, name, 0 FROM profiles WHERE id = ?
-          UNION
-          SELECT p.id, p.name, t.depth + 1 FROM profiles p JOIN tree t ON p.parent_id = t.id
+        WITH RECURSIVE tree(id, name, depth, path) AS (
+          SELECT id, name, 0, ',' || id || ',' FROM profiles WHERE id = ?
+          UNION ALL
+          SELECT p.id, p.name, t.depth + 1, t.path || p.id || ','
+          FROM profiles p JOIN tree t ON p.parent_id = t.id
+          WHERE instr(t.path, ',' || p.id || ',') = 0
         )
         SELECT id FROM tree ORDER BY depth, name
         """)
@@ -756,6 +789,14 @@ public class SqliteMemoryStore implements MemoryStore {
       .query((rs, _) -> Map.entry(rs.getString(1), rs.getString(2)))
       .list()
       .forEach(e -> owners.put(e.getKey(), e.getValue()));
+    List<String> rawIds = memoryIds.stream().filter(id -> id.startsWith(Memory.RAW_MESSAGE_PREFIX))
+      .map(id -> id.substring(Memory.RAW_MESSAGE_PREFIX.length())).toList();
+    if (!rawIds.isEmpty()) {
+      String rawPlaceholders = String.join(",", Collections.nCopies(rawIds.size(), "?"));
+      jdbc.sql("SELECT m.id, p.name FROM messages m JOIN profiles p ON p.id = m.profile_id WHERE m.id IN (" + rawPlaceholders + ")")
+        .params(rawIds).query((rs, _) -> Map.entry(Memory.RAW_MESSAGE_PREFIX + rs.getString(1), rs.getString(2)))
+        .list().forEach(e -> owners.put(e.getKey(), e.getValue()));
+    }
     return owners;
   }
 
@@ -765,6 +806,15 @@ public class SqliteMemoryStore implements MemoryStore {
       .param(name)
       .query((rs, _) -> mapProfile(rs))
       .optional();
+  }
+
+  /** Ingest may hold this ID across model calls. Check it under the same writer transaction as the write. */
+  private void requireProfileForWrite(String profileId) {
+    boolean exists = jdbc.sql("SELECT EXISTS (SELECT 1 FROM profiles WHERE id = ?)")
+      .param(profileId).query(Boolean.class).single();
+    if (!exists) {
+      throw NotFoundException.profile(profileId);
+    }
   }
 
   @Override
@@ -868,6 +918,7 @@ public class SqliteMemoryStore implements MemoryStore {
   @Override
   @Transactional
   public void recordIngestUsage(String profileId, long ingestedTokens, long storedTokens) {
+    requireProfileForWrite(profileId);
     jdbc.sql("""
         INSERT INTO profile_usage \
         (profile_id, ingest_count, tokens_ingested, tokens_stored, updated_at) \
@@ -905,6 +956,7 @@ public class SqliteMemoryStore implements MemoryStore {
     if (usage == null || usage.isEmpty()) {
       return;
     }
+    requireProfileForWrite(profileId);
     String now = Instant.now().toString();
     usage.forEach((tier, u) -> jdbc.sql("""
         INSERT INTO profile_inference_usage \
@@ -999,6 +1051,7 @@ public class SqliteMemoryStore implements MemoryStore {
     if (hashesByKey == null || hashesByKey.isEmpty()) {
       return;
     }
+    requireProfileForWrite(profileId);
     String now = Instant.now().toString();
     for (var entry : hashesByKey.entrySet()) {
       jdbc.sql("""
@@ -1017,6 +1070,7 @@ public class SqliteMemoryStore implements MemoryStore {
     if (messages == null || messages.isEmpty()) {
       return;
     }
+    requireProfileForWrite(profileId);
 
     SqliteTemporalStore.Transaction tx = null;
     for (Message message : messages) {
@@ -1039,6 +1093,7 @@ public class SqliteMemoryStore implements MemoryStore {
   @Override
   @Transactional
   public Memory insertMemory(String profileId, Memory memory) {
+    requireProfileForWrite(profileId);
     Memory stored = insertMemoryRecord(profileId, memory, Tokens.estimate(memory.content())).stored();
     new SqliteTemporalStore(jdbc).append(profileId, stored, memory, memory.validFrom(), memory.validTo(), memory.sourceOccurrence(), null);
     return stored;
@@ -1128,6 +1183,7 @@ public class SqliteMemoryStore implements MemoryStore {
   @Transactional
   public StoreOutcome store(String profileId, Memory memory, GraphFragment graph, long sourceTokens) {
     jdbc.sql("UPDATE temporal_transactions SET sequence = sequence WHERE sequence = (SELECT MAX(sequence) FROM temporal_transactions)").update();
+    requireProfileForWrite(profileId);
     String id = resolveMemoryId(profileId, memory);
 
     // TASK is always append-only, and so is EVENT — EXCEPT for the one keyed EVENT population:
@@ -1143,12 +1199,13 @@ public class SqliteMemoryStore implements MemoryStore {
     boolean nearDuplicateSupersedable =
       memory.type() == MemoryType.FACT || memory.type() == MemoryType.INSTRUCTION;
 
+    String originId = MemoryOrigins.parse(memory.payload()).map(MemoryOrigin::sourceId).orElse(null);
     String supersededId = null;
     if (keyedSupersedable && memory.topicKey() != null) {
-      supersededId = activeIdByTopicKey(profileId, memory, id);
+      supersededId = activeIdByTopicKey(profileId, memory, id, originId);
     }
     if (supersededId == null && nearDuplicateSupersedable && !memory.semanticChecked() && memory.validFrom() == null && memory.validTo() == null) {
-      supersededId = activeIdByNearDuplicateContent(profileId, memory, id);
+      supersededId = activeIdByNearDuplicateContent(profileId, memory, id, originId);
     }
 
     // A replayed or back-filled transcript arrives after facts that are already newer than it. Left
@@ -1229,10 +1286,11 @@ public class SqliteMemoryStore implements MemoryStore {
     return incoming != null && existing != null && incoming.isBefore(existing);
   }
 
-  private String activeIdByTopicKey(String profileId, Memory memory, String id) {
+  private String activeIdByTopicKey(String profileId, Memory memory, String id, String originId) {
     return jdbc.sql(
-        "SELECT id FROM memories WHERE profile_id = ? AND type = ? AND topic_key = ? AND " + active("") + " ORDER BY created_at DESC LIMIT 1")
-      .params(profileId, memory.type().wire(), memory.topicKey())
+        "SELECT id FROM memories WHERE profile_id = ? AND type = ? AND topic_key = ? AND origin_source_id IS ? AND "
+          + active("") + " ORDER BY created_at DESC LIMIT 1")
+      .params(profileId, memory.type().wire(), memory.topicKey(), originId)
       .query(String.class)
       .optional()
       .filter(activeId -> !activeId.equals(id))
@@ -1248,7 +1306,7 @@ public class SqliteMemoryStore implements MemoryStore {
    * <em>different</em> files score as near-identical. They are the one population where this check
    * produces false positives, and the one that does not need it.
    */
-  private String activeIdByNearDuplicateContent(String profileId, Memory memory, String id) {
+  private String activeIdByNearDuplicateContent(String profileId, Memory memory, String id, String originId) {
     if (nearDuplicateThreshold <= 0.0 || isCodeDerived(memory.topicKey())) {
       return null;
     }
@@ -1259,7 +1317,7 @@ public class SqliteMemoryStore implements MemoryStore {
     String best = null;
     double bestScore = nearDuplicateThreshold;
     for (Memory candidate : findNearDuplicateCandidates(
-      profileId, memory.type(), memory.content(), NEAR_DUPLICATE_CANDIDATES)) {
+      profileId, memory.type(), memory.content(), NEAR_DUPLICATE_CANDIDATES, originId)) {
       if (candidate.id().equals(id) || isCodeDerived(candidate.topicKey())) {
         continue;
       }
@@ -1279,6 +1337,11 @@ public class SqliteMemoryStore implements MemoryStore {
   @Override
   public List<Memory> findNearDuplicateCandidates(
     String profileId, MemoryType type, String content, int limit) {
+    return findNearDuplicateCandidates(profileId, type, content, limit, null);
+  }
+
+  private List<Memory> findNearDuplicateCandidates(
+    String profileId, MemoryType type, String content, int limit, String originId) {
     String match = toFtsMatch(content);
     if (match == null) {
       return List.of();
@@ -1286,8 +1349,8 @@ public class SqliteMemoryStore implements MemoryStore {
     return jdbc.sql(
         "SELECT m.id, m.session_id, m.type, m.content, m.topic_key, m.supersedes, m.superseded, m.payload, m.embed_text, "
           + "m.created_at FROM memories_fts f JOIN memories m ON m.rowid = f.rowid WHERE memories_fts MATCH ? AND m.profile_id "
-          + "= ? AND m.type = ? AND " + active("m") + " ORDER BY f.rank LIMIT ?")
-      .params(match, profileId, type.wire(), limit)
+          + "= ? AND m.type = ? AND m.origin_source_id IS ? AND " + active("m") + " ORDER BY f.rank LIMIT ?")
+      .params(match, profileId, type.wire(), originId, limit)
       .query((rs, _) -> mapMemory(rs))
       .list();
   }
@@ -1762,6 +1825,33 @@ public class SqliteMemoryStore implements MemoryStore {
       .params(match, profileId, profileId, limit)
       .query((rs, _) -> mapMemory(rs))
       .list();
+  }
+
+  @Override
+  public List<Memory> searchRawHarvestMessages(String profileId, String matchQuery, int limit) {
+    String match = toFtsMatch(matchQuery);
+    if (match == null || limit <= 0 || (SOURCES.isBound() && SOURCES.get().ownOnly())) {
+      return List.of();
+    }
+    Instant asOf = SNAPSHOT.isBound() ? SNAPSHOT.get().asOf() : Instant.now();
+    return jdbc.sql("""
+      SELECT msg.id, msg.session_id, msg.content, msg.created_at, msg.recorded_at,
+             s.id AS source_id, s.harvester_id, i.external_id
+      FROM messages_fts f CROSS JOIN messages msg ON msg.rowid = f.rowid
+      JOIN harvest_items i ON i.session_id = msg.session_id
+      JOIN harvest_sources s ON s.id = i.source_id AND s.profile_id = msg.profile_id
+      WHERE messages_fts MATCH ? AND s.mode = 'raw' AND i.version_hash <> 'pending'
+        AND %s AND %s %s AND julianday(msg.created_at) <= julianday(?)
+      ORDER BY f.rank, msg.id LIMIT ?
+      """.formatted(ProfileScopeSql.matches("msg.profile_id", profileId), known("msg"), sourceColumnClause("s.id")))
+      .params(match, profileId, asOf.toString(), limit)
+      .query((rs, _) -> {
+        var origin = new IngestOrigin(rs.getString("source_id"), rs.getString("harvester_id"), rs.getString("external_id"), null);
+        String stated = JSON.createObjectNode().put(MemoryTimes.STATED_AT, rs.getString("created_at")).toString();
+        return new Memory(Memory.RAW_MESSAGE_PREFIX + rs.getString("id"), rs.getString("session_id"), MemoryType.EVENT,
+          rs.getString("content"), null, null, false, MemoryOrigins.withOrigin(stated, origin), null,
+          Instant.parse(rs.getString("recorded_at")));
+      }).list();
   }
 
   @Override

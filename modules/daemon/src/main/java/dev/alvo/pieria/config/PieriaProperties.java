@@ -27,6 +27,9 @@ public record PieriaProperties(
   public static final String NEAR_DUPLICATE_THRESHOLD_DEFAULT = "0.70";
 
   public record Daemon(@DefaultValue("127.0.0.1") String host, @DefaultValue("8077") int port) {
+    public Daemon {
+      LocalDaemonBinding.requireLoopbackHost(host);
+    }
   }
 
   /**

@@ -318,7 +318,9 @@ class ApiContractTests {
     @Bean("apiContractProfileService")
     ProfileService profileService(MemoryStore store) {
       return new ProfileService(store, new org.springframework.beans.factory.support.StaticListableBeanFactory()
-        .getBeanProvider(dev.alvo.pieria.harvest.HarvestSourceService.class));
+        .getBeanProvider(dev.alvo.pieria.harvest.HarvestSourceService.class),
+        new dev.alvo.pieria.documents.DocumentWorker(null, null, new dev.alvo.pieria.task.TaskRegistry()),
+        org.mockito.Mockito.mock(dev.alvo.pieria.documents.DocumentFiles.class));
     }
 
     @Bean("apiContractProfileStatsService")

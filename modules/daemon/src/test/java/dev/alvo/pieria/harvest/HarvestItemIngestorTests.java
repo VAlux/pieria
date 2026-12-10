@@ -451,6 +451,12 @@ class HarvestItemIngestorTests {
     assertThat(messages(raw.id(), "doc-1"))
       .anySatisfy(message -> assertThat(message.content()).contains("zanzibar"));
     assertThat(store.links(raw.id(), "doc-1")).isEmpty();
+    assertThat(memories.searchRawHarvestMessages(profileId, "zanzibar", 5)).singleElement().satisfies(hit -> {
+      assertThat(hit.isRawHarvestEvidence()).isTrue();
+      assertThat(hit.content()).contains("searchable zanzibar");
+      assertThat(dev.alvo.pieria.domain.memory.MemoryOrigins.parse(hit.payload()).orElseThrow().sourceId())
+        .isEqualTo(raw.id());
+    });
   }
 
   @Test

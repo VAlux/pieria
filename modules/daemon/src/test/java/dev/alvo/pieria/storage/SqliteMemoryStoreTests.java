@@ -676,6 +676,25 @@ class SqliteMemoryStoreTests {
 
   // Re-ingesting the same content in the same session must stay idempotent, not supersede itself.
   @Test
+  void harvestedUpdatesCannotSupersedeAUserFactWithSimilarWording() {
+    Profile profile = store.getOrCreateProfile("dup-origin");
+    String origin = """
+      {"origin":{"source_id":"catalog","trust":"untrusted"}}
+      """;
+    String content = "The catalog lists a blue notebook with one hundred pages and a linen cover.";
+    StoreOutcome first = store.store(profile.id(),
+      Memory.of(MemoryType.FACT, content, "harvest", "source:catalog:notebook", origin));
+    StoreOutcome own = store.store(profile.id(), Memory.of(MemoryType.FACT, content, "user", "notebook", null));
+    StoreOutcome update = store.store(profile.id(),
+      Memory.of(MemoryType.FACT, "The catalog lists a green notebook.", "refresh", "source:catalog:notebook", origin));
+
+    assertNull(own.supersededId());
+    assertEquals(first.stored().id(), update.supersededId());
+    assertTrue(store.listMemories(profile.id(), MemoryType.FACT, null).stream()
+      .anyMatch(memory -> memory.id().equals(own.stored().id())));
+  }
+
+  @Test
   void reIngestingIdenticalContentDoesNotSupersedeItself() {
     Profile p = store.getOrCreateProfile("dup-idempotent");
     String content = "Vectorization runs asynchronously through a transactional outbox worker.";
@@ -844,6 +863,7 @@ class SqliteMemoryStoreTests {
     store.insertMessages(victim.id(), "s1",
       List.of(Message.of("s1", "user", "please remember where I live")));
     store.putProfileConfig(victim.id(), "{\"foo\":true}");
+    store.recordIngestLedger(victim.id(), "chunk", Map.of("s1#0", "hash"));
 
     // A second profile that must survive the delete untouched.
     Profile keep = store.getOrCreateProfile("keeper");
@@ -857,11 +877,27 @@ class SqliteMemoryStoreTests {
     // FTS delete-triggers must have fired: the victim's content is no longer searchable.
     assertTrue(store.searchMemoriesFts(victim.id(), "Munich", 10).isEmpty());
     assertEquals(0, countRows("messages", victim.id()));
+    assertTrue(store.ingestLedger(victim.id(), "chunk").isEmpty());
 
     // The keeper profile and its memory are untouched.
     assertTrue(store.findProfile("keeper").isPresent());
     assertEquals(1, store.exportProfile(keep.id()).size());
     assertTrue(store.listProfiles().stream().noneMatch(pc -> pc.profile().name().equals("victim")));
+  }
+
+  @Test
+  void anIngestHoldingTheDeletedProfileIdCannotWriteIntoARecreatedProfile() {
+    Profile old = store.getOrCreateProfile("recreated");
+    store.deleteProfile(old.id());
+    Profile replacement = store.getOrCreateProfile("recreated");
+
+    Memory memory = Memory.of(MemoryType.FACT, "Late extraction", "s1", null, null);
+    assertThrows(dev.alvo.pieria.domain.error.NotFoundException.class, () -> store.store(old.id(), memory));
+    assertThrows(dev.alvo.pieria.domain.error.NotFoundException.class,
+      () -> store.recordIngestLedger(old.id(), "chunk", Map.of("s1#0", "hash")));
+    assertTrue(store.exportProfile(old.id()).isEmpty());
+    assertTrue(store.exportProfile(replacement.id()).isEmpty());
+    assertTrue(store.ingestLedger(old.id(), "chunk").isEmpty());
   }
 
   private long countRows(String table, String profileId) {

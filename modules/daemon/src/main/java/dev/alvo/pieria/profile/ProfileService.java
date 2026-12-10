@@ -4,8 +4,9 @@ import dev.alvo.pieria.api.request.RevisionRequest;
 import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.api.response.FactHistoryResponse;
+import dev.alvo.pieria.documents.DocumentFiles;
+import dev.alvo.pieria.documents.DocumentWorker;
 import dev.alvo.pieria.domain.ExportRow;
-import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemorySearchPage;
@@ -22,6 +23,7 @@ import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -37,12 +39,20 @@ import java.util.Map;
 @Service
 public class ProfileService {
 
+  /** How long deleting a profile waits for an ingest of one of its documents to stop. */
+  private static final Duration DOCUMENT_STOP_TIMEOUT = Duration.ofSeconds(30);
+
   private final MemoryStore store;
   private final ObjectProvider<HarvestSourceService> harvestSources;
+  private final DocumentWorker documentWorker;
+  private final DocumentFiles documentFiles;
 
-  public ProfileService(MemoryStore store, ObjectProvider<HarvestSourceService> harvestSources) {
+  public ProfileService(MemoryStore store, ObjectProvider<HarvestSourceService> harvestSources,
+                        DocumentWorker documentWorker, DocumentFiles documentFiles) {
     this.store = store;
     this.harvestSources = harvestSources;
+    this.documentWorker = documentWorker;
+    this.documentFiles = documentFiles;
   }
 
   public List<ProfileCount> listSummaries() {
@@ -68,14 +78,7 @@ public class ProfileService {
    */
   public ProfileCount setParent(String name, String parentName) {
     Profile profile = findOrThrow(name);
-    String parentId = null;
-    if (parentName != null) {
-      Profile parent = findOrThrow(parentName);
-      if (store.profileSubtree(profile.id()).contains(parent.id())) {
-        throw ConflictException.profileCycle(name, parentName);
-      }
-      parentId = parent.id();
-    }
+    String parentId = parentName == null ? null : findOrThrow(parentName).id();
     store.setProfileParent(profile.id(), parentId);
     return summary(name);
   }
@@ -90,7 +93,13 @@ public class ProfileService {
 
   public void delete(String name) {
     Profile profile = findOrThrow(name);
-    Runnable delete = () -> store.deleteProfile(profile.id());
+    // A running ingest of one of the profile's documents is stopped first, and none starts meanwhile, so
+    // nothing is written under the profile once it is gone. The rows go with the profile; the stored
+    // originals are files, so they go after.
+    Runnable delete = () -> documentWorker.whileStoppedProfile(profile.id(), DOCUMENT_STOP_TIMEOUT, () -> {
+      store.deleteProfile(profile.id());
+      documentFiles.deleteProfile(profile.id());
+    });
     HarvestSourceService sources = harvestSources.getIfAvailable();
     if (sources == null) {
       delete.run();

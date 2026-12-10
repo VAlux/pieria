@@ -1,5 +1,6 @@
 package dev.alvo.pieria.harvesters.html;
 
+import dev.alvo.pieria.tools.net.BlockedAddressException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -181,17 +182,17 @@ class PageFetcherTests {
   }
 
   @Test
-  void skipsAnUnknownEncoding() {
+  void reportsAnUnknownEncodingAsAFailure() {
     site.respond("/a", 200, Map.of("Content-Type", "text/html", "Content-Encoding", "br"), "x");
 
-    assertThat(fetcher().fetch(url("/a"), null, null)).isInstanceOf(FetchResult.Skipped.class);
+    assertThat(fetcher().fetch(url("/a"), null, null)).isInstanceOf(FetchResult.Failed.class);
   }
 
   @Test
-  void skipsABrokenGzipBody() {
+  void reportsABrokenGzipBodyAsAFailure() {
     site.respond("/a", 200, Map.of("Content-Type", "text/html", "Content-Encoding", "gzip"), "not gzip");
 
-    assertThat(fetcher().fetch(url("/a"), null, null)).isInstanceOf(FetchResult.Skipped.class);
+    assertThat(fetcher().fetch(url("/a"), null, null)).isInstanceOf(FetchResult.Failed.class);
   }
 
   @Test
@@ -216,10 +217,10 @@ class PageFetcherTests {
   }
 
   @Test
-  void skipsAnOversizedBody() {
+  void reportsAnOversizedBodyAsAFailure() {
     site.respond("/a", 200, Map.of("Content-Type", "text/html"), new byte[11 * 1024 * 1024]);
 
-    assertThat(fetcher().fetch(url("/a"), null, null)).isInstanceOf(FetchResult.Skipped.class);
+    assertThat(fetcher().fetch(url("/a"), null, null)).isInstanceOf(FetchResult.Failed.class);
   }
 
   @Test

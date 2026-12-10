@@ -194,7 +194,7 @@ public final class CodexInstaller implements HarnessInstaller {
     ArrayNode handlers = json.childArray(group, "hooks");
     ObjectNode handler = json.newObject();
     handler.put("type", "command");
-    handler.put("command", HookCommandLine.of(ctx.cliCommand(), "hook", "codex", subcommand));
+    handler.put("command", HookCommandLine.forHook(ctx, "codex", subcommand));
     if (subcommand.equals("stop") || subcommand.equals("session-end")) {
       handler.put("timeout", 30);
     }

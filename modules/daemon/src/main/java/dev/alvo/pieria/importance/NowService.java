@@ -10,6 +10,7 @@ import dev.alvo.pieria.domain.importance.AssessmentCounts;
 import dev.alvo.pieria.domain.importance.Importance;
 import dev.alvo.pieria.domain.importance.NowRow;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryCitations;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.domain.profile.ProfileScope;
@@ -146,7 +147,8 @@ public class NowService {
     return new NowView.ItemView(memory.id(), memory.content(), memory.type().wire(),
       multiSpace ? row.profileName() : null, sourceLabel, effective.importance(), effective.importanceSetBy(),
       effective.anchor(), effective.anchorSetBy(), placement.label(), placement.urgent(), placement.days(),
-      placed.assessment().reason(), effective.pinned(), effective.dismissedAt() != null, placed.statedOn());
+      placed.assessment().reason(), effective.pinned(), effective.dismissedAt() != null, placed.statedOn(),
+      MemoryCitations.parse(memory.payload()).orElse(null));
   }
 
   private static int parseCursor(String cursor) {

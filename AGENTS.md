@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Pieria** is a local-first persistent memory layer for AI agents. It runs as a background daemon, exposes a REST API on localhost, and lets AI coding tools (Claude Code, OpenCode, Codex, etc.) share a single memory store via MCP. See `docs/SPEC.md` for the full specification and `docs/PLAN.md` for the phased implementation plan.
 
-The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio gateway, evaluation harness, and shared DTOs split across four Gradle modules under `modules/`. Implementation follows a six-phase plan; always check `docs/PLAN.md` for the current phase's scope before adding code.
+The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio gateway, evaluation harness, and shared DTOs split across Gradle modules under `modules/`. Implementation follows a six-phase plan; always check `docs/PLAN.md` for the current phase's scope before adding code.
 
 ## Build and test commands
 
@@ -113,6 +113,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   pin, dismissal); the model never writes it and it always wins, and a re-assess replaces only the
   model's columns. `/now` reads memories that are current or not yet started, and already stated by
   then, at one watermark. See `docs/phases/phase-19-now.md`.
+- **Documents are cited by Java**: a dropped link, file or pasted text is kept as an original, read into parts by one reader class per format in `document-readers` (listed explicitly in `DocumentReaders.standard()`, no `AutoDetectParser`, no `ServiceLoader`; `PdfReader` names its own embedded-document extractor and `EmptyParser`, or Tika builds an `AutoDetectParser` for PDF attachments), and ingested one document at a time in session `doc:<id>`. The citation is stamped into the memory payload from `source_message_index` at store time and never written by the model; any model-supplied `citation` key is removed. An outside document is its own source (`doc-<16 hex>`), so its keys and conflicts stay inside it, and a retry reconciles rather than forgetting first. See `docs/phases/phase-20-drop-in-documents.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
@@ -134,6 +135,8 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | GET | `/now` | What matters now in four groups, as of an instant, over the profile and its children |
 | PUT | `/memories/{id}/attention` | Correct importance, date, pin or dismissal; the person's value always wins |
 | GET / POST | `/assessment/status`, `/assessment/reassess` | Assessment queue progress; re-queue the space as a task |
+| POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/phases/phase-20-drop-in-documents.md` |
+| GET | `/v1/document-formats` | Formats the daemon can read |
 | various | `/sources`, `/v1/harvesters` | Harvest sources and installed harvesters; see `docs/phases/phase-16-knowledge-harvesters.md` |
 
 The web console uses further read/control endpoints (memory search and paging, sessions, topic keys,
@@ -152,6 +155,7 @@ All modules live under `modules/`:
   with `./gradlew :eval:locomo --args="--help"`; see `modules/eval/README.md`.
 - `harvesters`: the first-party harvesters in one binary, `pieria-harvest <id> <command>`. Their manifests are in
   `modules/harvesters/manifests`, are built into the daemon, and need an entry in `BundledHarvesters.IDS`.
+- `document-readers`: plain-Java document readers (PDF, Office, OpenDocument, CSV, text, RTF, HTML, EPUB), one class per format behind `DocumentReader`. It depends only on `shared` and Tika's PDF parser, with no Spring, storage or model code.
 - `harvester-sdk`: the harvester protocol, Java runner, manifest parser and conformance kit. It
   deliberately depends on no other Pieria module, because outside developers consume it. `docs/HARVESTERS.md` is the author-facing
   reference; change it with the protocol.
