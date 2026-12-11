@@ -5,7 +5,8 @@ import { documentUrl, forgetDocument, listDocuments, originalUrl, retryDocument,
 import { qk } from '../../api/queries';
 import { listTasks, type TaskSummary } from '../../api/tasks';
 import { dateShort, plural } from '../../lib/format';
-import { Button } from '../../ui/controls';
+import { mod } from '../../lib/hotkeys';
+import { Button, Kbd } from '../../ui/controls';
 import { Badge, Card, EmptyState, ErrorBanner, Page, PageHeader, ProgressLane, SkeletonRows } from '../../ui/display';
 import { Dialog, useToast } from '../../ui/overlay';
 import { errorMessage } from '../../api/client';
@@ -129,7 +130,8 @@ export function DocumentsPage() {
       {documents.isError && <ErrorBanner error={documents.error} />}
       {documents.isPending ? <SkeletonRows rows={3} /> : items.length === 0 && total === 0 ? (
         <EmptyState title="No documents yet">
-          Drop files, paste a link or add text from the Add button; what they say becomes memories you can recall.
+          To add a file, a link or pasted text, click <strong>+ Add</strong> near the top of the left sidebar or
+          press <Kbd>{mod}U</Kbd>. You can also drop files anywhere on this window. What they say becomes memories you can recall.
         </EmptyState>
       ) : (
         <Card flush>
