@@ -174,6 +174,31 @@ class SqliteMemoryStoreVectorTests {
     assertTrue(store.embeddingsFor(profile.id(), List.of(id)).isEmpty());
     assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM memories_vec").query(Integer.class).single());
     assertEquals(id, store.drainOutbox(1).getFirst().memoryId());
+    store.upsertEmbedding(id, vec(0f, 1f, 0f, 0f));
+    assertEquals(1, vecRows(id));
+  }
+
+  // Startup runs before the HTTP port binds, so it must not scan the store for missing vectors:
+  // that scan waits for the daemon to be serving.
+  @Test
+  void startupLeavesTheBackfillUntilTheDaemonIsServing() {
+    VecExtension.requireLoaded(store.isVectorSearchAvailable());
+    var transactions = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+    var index = new SqliteVectorIndex(jdbc, cap, properties(DIM, true), store, transactions);
+    index.initialize();
+    Profile profile = store.getOrCreateProfile("late-backfill");
+    String id = store.store(profile.id(), Memory.of(MemoryType.FACT, "Backfill after start", "s", null, null)).stored().id();
+    jdbc.sql("UPDATE memories SET embedding = ? WHERE id = ?").params(encodeForTest(vec(1f, 0f, 0f, 0f)), id).update();
+
+    index.initialize();
+    assertEquals(0, vecRows(id));
+
+    index.backfillAfterStartup();
+    assertEquals(1, vecRows(id));
+  }
+
+  private int vecRows(String memoryId) {
+    return jdbc.sql("SELECT COUNT(*) FROM memories_vec WHERE memory_id = ?").param(memoryId).query(Integer.class).single();
   }
 
   @Test

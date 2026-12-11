@@ -8,7 +8,9 @@ import dev.alvo.pieria.tools.Hash;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -27,7 +29,10 @@ import java.util.regex.Pattern;
  * which applies to the embedding BLOBs even when sqlite-vec is unavailable.
  *
  * <p>Vectors from a different model or an unlabelled index are queued for regeneration. Equal
- * dimensions alone do not make embeddings comparable.
+ * dimensions alone do not make embeddings comparable. That check runs before the HTTP port binds,
+ * so no recall can mix two models; it rebuilds {@code memories_vec} rather than deleting its rows,
+ * because deleting tens of thousands of vec0 rows took most of a minute and the daemon looked dead.
+ * The backfill only adds missing rows, so it waits until the daemon is serving.
  *
  * <p>If the configured embedding dimension conflicts with an already-existing {@code memories_vec}
  * of a different width, startup fails with a clear error (re-embedding the store at a new width is
@@ -67,21 +72,29 @@ public class SqliteVectorIndex {
     writes.executeWithoutResult(_ -> {
       if (vecCapability.isLoaded()) {
         verifyDimensionOrFail();
-        jdbc.sql("CREATE VIRTUAL TABLE IF NOT EXISTS memories_vec USING vec0("
-          + "memory_id TEXT PRIMARY KEY, embedding FLOAT[" + dimension + "])").update();
+        createVectorTable();
       }
       reconcileModel();
       if (vecCapability.isLoaded() && !jdbc.sql("SELECT EXISTS (SELECT 1 FROM embedding_index WHERE vec_identity = ?)")
         .param(modelIdentity).query(Boolean.class).single()) {
-        jdbc.sql("DELETE FROM memories_vec").update();
+        jdbc.sql("DROP TABLE memories_vec").update();
+        createVectorTable();
         jdbc.sql("UPDATE embedding_index SET vec_identity = ? WHERE id = 1").param(modelIdentity).update();
       }
     });
+  }
 
+  @EventListener(ApplicationReadyEvent.class)
+  public void backfillAfterStartup() {
     if (vecCapability.isLoaded()) {
       int backfilled = store.backfillVectors();
       log.info("memories_vec ready (dimension {}); backfilled {} existing vectors.", dimension, backfilled);
     }
+  }
+
+  private void createVectorTable() {
+    jdbc.sql("CREATE VIRTUAL TABLE IF NOT EXISTS memories_vec USING vec0("
+      + "memory_id TEXT PRIMARY KEY, embedding FLOAT[" + dimension + "])").update();
   }
 
   private void reconcileModel() {
