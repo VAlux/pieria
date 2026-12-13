@@ -3,7 +3,12 @@ package dev.alvo.pieria.model;
 import com.sun.net.httpserver.HttpServer;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.WikiProperties;
-import dev.alvo.pieria.model.provider.OllamaModelProviderAdapter;
+import dev.alvo.pieria.model.slots.ModelAssignment;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotMemberFactory;
+import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.model.slots.SlotSnapshot;
+import dev.alvo.pieria.model.slots.TestSlots;
 import dev.alvo.pieria.wiki.WikiData.Bundle;
 import org.junit.jupiter.api.Test;
 
@@ -29,9 +34,13 @@ class WikiModelGatewayTests {
       var provider = new PieriaProperties.Provider("http://127.0.0.1:" + server.getAddress().getPort(), "fixture", "fixture", "openai", null);
       var properties = new PieriaProperties(null, null, provider,
         new PieriaProperties.Model("small", "large", "embed", 3, 1, null, null, null), null, null, null);
-      var adapter = new OllamaModelProviderAdapter();
-      var client = new ModelGatewayConfig().wikiChatClient(properties, adapter, WikiProperties.DEFAULT);
-      var gateway = new OpenAiModelGateway(null, null, null, properties, adapter, client);
+      var connection = LegacyProviderConnection.of(provider, 1);
+      var assignment = new ModelAssignment(Slot.BIG, SlotRole.PRIMARY, connection.id(), "large", "none", "",
+        0.0, 0.0, null);
+      var slots = TestSlots.slots(properties);
+      slots.install(new SlotSnapshot(Slot.BIG,
+        new SlotMemberFactory(properties, WikiProperties.DEFAULT).build(assignment, connection), null));
+      var gateway = new OpenAiModelGateway(slots, properties);
       var bundle = new Bundle("page", "Topic", 1, 1, "fingerprint", "rendering", null, 0,
         List.of(), List.of(), List.of(), 0, 0, 100, null);
       assertThrows(RuntimeException.class, () -> gateway.synthesizeWiki(bundle));

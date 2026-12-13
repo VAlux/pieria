@@ -1,6 +1,7 @@
 package dev.alvo.pieria.model;
 
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.model.slots.TestSlots;
 import dev.alvo.pieria.config.VerifyMode;
 import dev.alvo.pieria.domain.graph.Entity;
 import dev.alvo.pieria.domain.graph.GraphFragment;
@@ -10,7 +11,6 @@ import dev.alvo.pieria.ingestion.model.Classification;
 import dev.alvo.pieria.ingestion.model.UnifiedCandidate;
 import dev.alvo.pieria.ingestion.model.VerificationResult;
 import dev.alvo.pieria.ingestion.model.VerificationVerdict;
-import dev.alvo.pieria.model.provider.OllamaModelProviderAdapter;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -66,7 +66,7 @@ class OpenAiModelGatewayBatchTests {
       ingestion, null, null);
     ChatClient client = ChatClient.builder(model)
       .defaultOptions(OpenAiChatOptions.builder().model("extract-model")).build();
-    return new OpenAiModelGateway(client, client, null, properties, new OllamaModelProviderAdapter(), null);
+    return new OpenAiModelGateway(TestSlots.of(client, client, null), properties);
   }
 
   private static String candidate(int n) {

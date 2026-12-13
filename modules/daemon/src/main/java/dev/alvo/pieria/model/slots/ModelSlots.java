@@ -45,6 +45,9 @@ public class ModelSlots {
   private static final Logger LOGGER = LoggerFactory.getLogger(ModelSlots.class);
   private static final Duration MAX_COOLDOWN = Duration.ofHours(24);
 
+  private static final ModelCallRetry ONE_ATTEMPT =
+    new ModelCallRetry(new PieriaProperties.Model.Retry(1, 0, 0, 1.0, 0));
+
   private final ModelCallRetry retry;
   private final Duration cooldown;
   private final Clock clock;
@@ -90,7 +93,15 @@ public class ModelSlots {
    * on the class. {@code stage} names the pipeline stage for log lines.
    */
   public <T> T call(Slot slot, String stage, Function<SlotMember, T> call) {
-    return route(slot, stage, call, false);
+    return route(slot, stage, call, retry, false);
+  }
+
+  /**
+   * As {@link #call}, but each member gets exactly one attempt, for a caller whose own queue owns the
+   * retry budget. A transient primary failure still moves the slot to its fallback.
+   */
+  public <T> T callOnce(Slot slot, String stage, Function<SlotMember, T> call) {
+    return route(slot, stage, call, ONE_ATTEMPT, false);
   }
 
   /**
@@ -98,7 +109,7 @@ public class ModelSlots {
    * retry backoff never holds a permit.
    */
   public <T> T callStructured(Slot slot, String stage, Function<SlotMember, T> call) {
-    return route(slot, stage, call, true);
+    return route(slot, stage, call, retry, true);
   }
 
   /**
@@ -115,7 +126,8 @@ public class ModelSlots {
     return states;
   }
 
-  private <T> T route(Slot slot, String stage, Function<SlotMember, T> call, boolean structured) {
+  private <T> T route(Slot slot, String stage, Function<SlotMember, T> call, ModelCallRetry policy,
+                       boolean structured) {
     AtomicReference<Entry> ref = slots.get(slot);
     Entry entry = entry(slot);
     SlotSnapshot snap = entry.snapshot();
@@ -132,7 +144,7 @@ public class ModelSlots {
 
     T result;
     try {
-      result = attempt(member, stage, call, structured);
+      result = attempt(member, stage, call, policy, structured);
     } catch (RuntimeException primaryFailure) {
       if (forced != null || member != snap.primary() || snap.fallback() == null
         || !ModelFailures.isTransient(primaryFailure) || Thread.currentThread().isInterrupted()) {
@@ -140,7 +152,7 @@ public class ModelSlots {
       }
       switchToFallback(ref, snap, primaryFailure);
       try {
-        result = attempt(snap.fallback(), stage, call, structured);
+        result = attempt(snap.fallback(), stage, call, policy, structured);
       } catch (RuntimeException fallbackFailure) {
         throw new SlotExhaustedException(slot, snap.primary().servedBy(), primaryFailure,
           snap.fallback().servedBy(), fallbackFailure);
@@ -155,12 +167,13 @@ public class ModelSlots {
     return result;
   }
 
-  private <T> T attempt(SlotMember member, String stage, Function<SlotMember, T> call, boolean structured) {
+  private <T> T attempt(SlotMember member, String stage, Function<SlotMember, T> call, ModelCallRetry policy,
+                        boolean structured) {
     if (!structured) {
-      return retry.execute(stage, () -> call.apply(member));
+      return policy.execute(stage, () -> call.apply(member));
     }
     StructuredCallLimiter limiter = limiterFor(member.provider());
-    return retry.execute(stage, () -> limiter.execute(() -> call.apply(member)));
+    return policy.execute(stage, () -> limiter.execute(() -> call.apply(member)));
   }
 
   private void switchToFallback(AtomicReference<Entry> ref, SlotSnapshot snap, RuntimeException failure) {

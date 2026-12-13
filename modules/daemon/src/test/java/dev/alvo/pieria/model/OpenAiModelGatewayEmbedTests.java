@@ -1,7 +1,7 @@
 package dev.alvo.pieria.model;
 
 import dev.alvo.pieria.config.PieriaProperties;
-import dev.alvo.pieria.model.provider.OllamaModelProviderAdapter;
+import dev.alvo.pieria.model.slots.TestSlots;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.Embedding;
@@ -55,7 +55,7 @@ class OpenAiModelGatewayEmbedTests {
       new PieriaProperties.Provider("http://localhost:11434", "ollama", "ollama", "openai", "2024-10-21"),
       new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, null, null, null),
       null, null, null);
-    return new OpenAiModelGateway(null, null, embeddingModel, properties, new OllamaModelProviderAdapter(), null);
+    return new OpenAiModelGateway(TestSlots.of(null, null, embeddingModel), properties);
   }
 
   @Test

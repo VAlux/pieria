@@ -1,8 +1,8 @@
 package dev.alvo.pieria.model;
 
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.model.slots.TestSlots;
 import dev.alvo.pieria.ingestion.model.Classification;
-import dev.alvo.pieria.model.provider.OllamaModelProviderAdapter;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -50,7 +50,7 @@ class OpenAiModelGatewayPayloadTests {
       new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, null, null, null), null, null, null);
     ChatClient client = ChatClient.builder(new CannedChatModel(cannedContent))
       .defaultOptions(OpenAiChatOptions.builder().model("extract-model")).build();
-    return new OpenAiModelGateway(client, client, null, properties, new OllamaModelProviderAdapter(), null);
+    return new OpenAiModelGateway(TestSlots.of(client, client, null), properties);
   }
 
   /** A classify response whose {@code payload} string carries {@code inner} verbatim. */

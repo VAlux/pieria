@@ -1,9 +1,9 @@
 package dev.alvo.pieria.model;
 
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.model.slots.TestSlots;
 import dev.alvo.pieria.model.ModelGateway.CodeSummaryInput;
 import dev.alvo.pieria.model.ModelGateway.CodeSummaryLevel;
-import dev.alvo.pieria.model.provider.OllamaModelProviderAdapter;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -59,12 +59,12 @@ class OpenAiModelGatewayCodeSummaryTests {
       new PieriaProperties.Provider("http://localhost:11434", "ollama", "ollama", "openai", "2024-10-21"),
       new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, null, null, null),
       null, null, null);
-    OpenAiModelGateway gateway = new OpenAiModelGateway(
+    OpenAiModelGateway gateway = new OpenAiModelGateway(TestSlots.of(
       ChatClient.builder(new PromptCapturingChatModel(false))
         .defaultOptions(OpenAiChatOptions.builder().model("extract-model")).build(),
       ChatClient.builder(synthesis)
         .defaultOptions(OpenAiChatOptions.builder().model("synth-model")).build(),
-      null, properties, new OllamaModelProviderAdapter(), null);
+      null), properties);
     return new Harness(gateway, synthesis);
   }
 

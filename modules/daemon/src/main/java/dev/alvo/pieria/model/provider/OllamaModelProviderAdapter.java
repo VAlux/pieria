@@ -52,9 +52,10 @@ public class OllamaModelProviderAdapter implements ModelProviderAdapter {
 
   @Override
   public OpenAiChatOptions.Builder chatOptions(String stage, String modelName,
-                                               PieriaProperties.Model.Reasoning reasoning) {
+                                               PieriaProperties.Model.Reasoning switches,
+                                               String disabledEffort, String enabledEffort) {
     OpenAiChatOptions.Builder builder = OpenAiChatOptions.builder().model(modelName);
-    String effort = reasoning.effortFor(stage);
+    String effort = switches.effortFor(stage, disabledEffort, enabledEffort);
     if (effort != null) {
       builder.reasoningEffort(effort);
     }

@@ -10,6 +10,13 @@ import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.model.provider.AzureModelProviderAdapter;
 import dev.alvo.pieria.model.provider.ModelProviderAdapter;
 import dev.alvo.pieria.model.provider.OllamaModelProviderAdapter;
+import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.ProviderConnection;
+import dev.alvo.pieria.model.slots.ProviderDialect;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.model.slots.SlotSnapshot;
+import dev.alvo.pieria.model.slots.TestSlots;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,7 +78,12 @@ class OpenAiModelGatewayReadinessTests {
       new PieriaProperties.Provider(baseUrl, "the-key", "local", type, "2024-10-21"),
       new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null, null),
       null, null, null);
-    return new OpenAiModelGateway(null, null, null, properties, adapter, null);
+    ProviderConnection provider = new ProviderConnection("local", "local",
+      ProviderDialect.fromWire(type), baseUrl, "the-key", "2024-10-21", 4);
+    ModelSlots slots = TestSlots.slots(properties);
+    slots.install(new SlotSnapshot(Slot.SMALL, TestSlots.member(Slot.SMALL, SlotRole.PRIMARY, provider, adapter,
+      properties.model().extractionModel(), "none", "", null, null), null));
+    return new OpenAiModelGateway(slots, properties);
   }
 
   private OpenAiModelGateway openAi() {

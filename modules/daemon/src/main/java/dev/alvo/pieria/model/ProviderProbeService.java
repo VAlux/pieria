@@ -69,7 +69,7 @@ public class ProviderProbeService {
       blank(request.type()) ? running.type() : request.type().strip(),
       blank(request.apiVersion()) ? running.apiVersion() : request.apiVersion().strip());
     ModelProviderAdapter adapter = provider.isAzure() ? new AzureModelProviderAdapter() : new OllamaModelProviderAdapter();
-    OpenAIClient client = adapter.buildSyncClient(LegacyProviderConnection.of(provider)).withOptions(o -> o.maxRetries(0).timeout(TIMEOUT));
+    OpenAIClient client = adapter.buildSyncClient(LegacyProviderConnection.of(provider, 1)).withOptions(o -> o.maxRetries(0).timeout(TIMEOUT));
 
     try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
       Future<TierResult> small = pool.submit(() -> chat(client, "extraction", extraction));

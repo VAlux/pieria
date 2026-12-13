@@ -55,6 +55,8 @@ class InferenceUsageTests {
     }
     assertEquals(InferenceTier.SYNTHESIS, InferenceTier.forStage("synthesizeRecall"));
     assertEquals(InferenceTier.SYNTHESIS, InferenceTier.forStage("judgeAnswer"));
+    // Cluster synthesis runs on the big slot, so its usage is a synthesis line too.
+    assertEquals(InferenceTier.SYNTHESIS, InferenceTier.forStage("synthesizeCluster"));
     assertEquals(InferenceTier.EMBEDDING, InferenceTier.forStage("embed"));
     // Unknown / null stages fall back to the structured-pipeline default.
     assertEquals(InferenceTier.EXTRACTION, InferenceTier.forStage("somethingNew"));

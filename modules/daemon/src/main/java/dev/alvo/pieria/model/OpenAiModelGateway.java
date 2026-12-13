@@ -20,8 +20,10 @@ import dev.alvo.pieria.ingestion.model.UnifiedCandidate;
 import dev.alvo.pieria.ingestion.model.VerificationResult;
 import dev.alvo.pieria.ingestion.model.VerificationVerdict;
 import dev.alvo.pieria.model.provider.ModelProviderAdapter;
-import dev.alvo.pieria.model.slots.ServedBy;
-import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotMember;
+import dev.alvo.pieria.model.slots.SlotSnapshot;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.retrieval.model.GraphEvidence;
@@ -32,15 +34,12 @@ import dev.alvo.pieria.retrieval.model.TemporalFact;
 import dev.alvo.pieria.tools.PromptTemplateLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.embedding.Embedding;
-import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.ai.embedding.EmbeddingResponseMetadata;
 import org.springframework.ai.openai.OpenAiChatOptions;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -54,16 +53,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Spring AI implementation of {@link ModelGateway} against any OpenAI-compatible provider
- * (Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, OpenAI, …) configured via {@code pieria.provider.*}.
- * Uses the small chat client for extraction (structured output) and the large chat client for
- * synthesis. Any failure reaching the provider is wrapped in {@link ModelUnavailableException} with a
- * generic message so provider hosts/secrets never leak to callers.
+ * Spring AI implementation of {@link ModelGateway} against OpenAI-compatible providers (Ollama, LM
+ * Studio, llama.cpp, vLLM, OpenRouter, OpenAI, Azure, …). Every call goes through its model slot in
+ * {@link ModelSlots}: the structured stages run on the small slot inside its provider's concurrency
+ * limiter, synthesis on the big slot, and embeddings on the embedding slot. The slot retries transient
+ * failures and moves to its fallback; usage and cost are recorded against the member that answered.
+ * Any failure reaching the provider is wrapped in {@link ModelUnavailableException} with a generic
+ * message so provider hosts/secrets never leak to callers.
  */
 @Component
 public class OpenAiModelGateway implements ModelGateway {
@@ -94,36 +96,18 @@ public class OpenAiModelGateway implements ModelGateway {
     "(?im)^[-*\\d.]*\\s*\\*{0,2}(?:content)\\*{0,2}:?\\s*(.+)$");
   /** {@code <index><separator><label>} — the rerank reply's line protocol. */
   private static final Pattern RERANK_LINE = Pattern.compile("^(\\d+)\\s*[.:\\-)]?\\s+([A-Za-z]+)\\s*$");
-  private final ChatClient extractionChatClient;
-  private final ChatClient synthesisChatClient;
-  private final ChatClient wikiChatClient;
-  private final EmbeddingModel embeddingModel;
+  private final ModelSlots slots;
   private final PieriaProperties properties;
-  private final ModelProviderAdapter providerAdapter;
   /**
    * The last "extraction model unusable" warning logged, so a sleep that re-checks before and after
    * every chunk, and a scheduler that re-checks every poll, warn once per change rather than each time.
    */
   private final java.util.concurrent.atomic.AtomicReference<String> extractionModelWarning =
     new java.util.concurrent.atomic.AtomicReference<>();
-  private final ModelCallRetry retry;
-  private final StructuredCallLimiter structuredCalls;
 
-  public OpenAiModelGateway(@Qualifier("extractionChatClient") ChatClient extractionChatClient,
-                            @Qualifier("synthesisChatClient") ChatClient synthesisChatClient,
-                            EmbeddingModel embeddingModel,
-                            PieriaProperties properties,
-                            ModelProviderAdapter providerAdapter,
-                            @Qualifier("wikiChatClient") ChatClient wikiChatClient) {
-    this.extractionChatClient = extractionChatClient;
-    this.synthesisChatClient = synthesisChatClient;
-    this.wikiChatClient = wikiChatClient;
-    this.embeddingModel = embeddingModel;
+  public OpenAiModelGateway(ModelSlots slots, PieriaProperties properties) {
+    this.slots = slots;
     this.properties = properties;
-    this.providerAdapter = providerAdapter;
-    this.retry = new ModelCallRetry(properties.model().retry());
-    this.structuredCalls = new StructuredCallLimiter(
-      properties.model().maxConcurrentStructuredCalls());
   }
 
   private static String blankToNull(String value) {
@@ -156,7 +140,7 @@ public class OpenAiModelGateway implements ModelGateway {
    * Log prompt/completion/total token usage for a single model-call {@code stage}. Null-safe at
    * every level: a missing {@link ChatResponse}, metadata, or {@link Usage} simply logs zeros.
    */
-  private void logTokenUsage(String stage, ChatResponse chatResponse) {
+  private void logTokenUsage(String stage, SlotMember member, ChatResponse chatResponse) {
     int prompt = 0;
     int completion = 0;
     int total = 0;
@@ -168,21 +152,15 @@ public class OpenAiModelGateway implements ModelGateway {
     }
     LOGGER.info("model stage={} promptTokens={} completionTokens={} totalTokens={}",
       stage, prompt, completion, total);
-    recordUsage(InferenceTier.forStage(stage), prompt, completion);
+    recordUsage(InferenceTier.forStage(stage), member, prompt, completion);
   }
 
   /**
-   * Record one call under the configured model of its tier. Replaced by the real serving member
-   * when calls route through model slots.
+   * Record one call under the member that served it, priced at that member's assignment.
    */
-  private void recordUsage(InferenceTier tier, long prompt, long completion) {
-    String model = switch (tier) {
-      case EXTRACTION -> properties.model().extractionModel();
-      case SYNTHESIS -> properties.model().synthesisModel();
-      case EMBEDDING -> properties.model().embedding();
-    };
-    ServedBy servedBy = new ServedBy(tier.slot(), SlotRole.PRIMARY, properties.provider().name(), model);
-    InferenceUsageSink.current().add(tier, servedBy, prompt, completion, 1, 0.0);
+  private static void recordUsage(InferenceTier tier, SlotMember member, long prompt, long completion) {
+    InferenceUsageSink.current().add(tier, member.servedBy(), prompt, completion, 1,
+      member.assignment().cost(prompt, completion));
   }
 
   private static int nullToZero(Integer value) {
@@ -373,7 +351,7 @@ public class OpenAiModelGateway implements ModelGateway {
    * every level. Some providers (Ollama included) do not surface embedding usage over the
    * OpenAI-compatible API, so a zero/absent usage is expected and simply skipped.
    */
-  private void logEmbeddingUsage(EmbeddingResponse response) {
+  private void logEmbeddingUsage(SlotMember member, EmbeddingResponse response) {
     if (response == null) {
       return;
     }
@@ -383,7 +361,7 @@ public class OpenAiModelGateway implements ModelGateway {
     int completion = nullToZero(usage.getCompletionTokens());
     LOGGER.info("model stage=embed promptTokens={} completionTokens={} totalTokens={}",
       prompt, completion, nullToZero(usage.getTotalTokens()));
-    recordUsage(InferenceTier.EMBEDDING, prompt, completion);
+    recordUsage(InferenceTier.EMBEDDING, member, prompt, completion);
   }
 
   /**
@@ -393,19 +371,22 @@ public class OpenAiModelGateway implements ModelGateway {
    * (verify, classify, extractGraph, analyzeQuery) for the log line.
    */
   private <T> T callExtractionEntity(String prompt, String stage, Class<T> type) {
-    LOGGER.debug("model call start stage={} model={} promptChars={}",
-      stage, properties.model().extractionModel(), prompt.length());
-    long start = System.nanoTime();
-    var response = retry.execute(stage, () -> structuredCalls.execute(() -> extractionChatClient.prompt()
-      .user(prompt)
-      .options(reasoningOptions(stage, properties.model().extractionModel()))
-      .call()
-      .responseEntity(type)));
-    LOGGER.debug("model call done stage={} model={} ms={}",
-      stage, properties.model().extractionModel(), (System.nanoTime() - start) / 1_000_000L);
+    var reply = slots.callStructured(Slot.SMALL, stage, member -> {
+      LOGGER.debug("model call start stage={} model={} promptChars={}",
+        stage, member.assignment().model(), prompt.length());
+      long start = System.nanoTime();
+      var response = member.chat().prompt()
+        .user(prompt)
+        .options(reasoningOptions(member, stage))
+        .call()
+        .responseEntity(type);
+      LOGGER.debug("model call done stage={} model={} ms={}",
+        stage, member.assignment().model(), (System.nanoTime() - start) / 1_000_000L);
+      return new SlotReply<>(member, response);
+    });
 
-    logTokenUsage(stage, response.getResponse());
-    return response.getEntity();
+    logTokenUsage(stage, reply.member(), reply.value().getResponse());
+    return reply.value().getEntity();
   }
 
   /**
@@ -414,19 +395,7 @@ public class OpenAiModelGateway implements ModelGateway {
    * admission gate, and usage logging; an empty/absent result yields {@code ""}.
    */
   private String callExtractionText(String prompt, String stage) {
-    LOGGER.debug("model call start stage={} model={} promptChars={}",
-      stage, properties.model().extractionModel(), prompt.length());
-    long start = System.nanoTime();
-    ChatResponse chatResponse = retry.execute(stage, () -> structuredCalls.execute(() ->
-      extractionChatClient.prompt()
-        .user(prompt)
-        .options(reasoningOptions(stage, properties.model().extractionModel()))
-        .call()
-        .chatResponse()));
-    LOGGER.debug("model call done stage={} model={} ms={}",
-      stage, properties.model().extractionModel(), (System.nanoTime() - start) / 1_000_000L);
-
-    logTokenUsage(stage, chatResponse);
+    ChatResponse chatResponse = smallChat(stage, prompt, "");
     if (chatResponse == null || chatResponse.getResult() == null) {
       return "";
     }
@@ -435,13 +404,56 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   /**
-   * Build the chat options for {@code stage} on {@code modelName}, delegating to the configured
-   * {@link ModelProviderAdapter} so whether/how {@code reasoning_effort} (see
-   * {@link PieriaProperties.Model.Reasoning}) is applied stays dialect-specific — e.g. Ollama sends it
-   * as configured, while Azure omits it entirely since non-reasoning deployments reject the argument.
+   * Run {@code prompt} on the small slot inside its provider's limiter and record the usage against
+   * the member that answered. {@code logDetail} is appended to the debug lines (e.g. the chunk index).
    */
-  private OpenAiChatOptions.Builder reasoningOptions(String stage, String modelName) {
-    return providerAdapter.chatOptions(stage, modelName, properties.model().reasoning());
+  private ChatResponse smallChat(String stage, String prompt, String logDetail) {
+    SlotReply<ChatResponse> reply = slots.callStructured(Slot.SMALL, stage, member -> {
+      LOGGER.debug("model call start stage={}{} model={} promptChars={}",
+        stage, logDetail, member.assignment().model(), prompt.length());
+      long start = System.nanoTime();
+      ChatResponse response = member.chat().prompt()
+        .user(prompt)
+        .options(reasoningOptions(member, stage))
+        .call()
+        .chatResponse();
+      LOGGER.debug("model call done stage={}{} model={} ms={}",
+        stage, logDetail, member.assignment().model(), (System.nanoTime() - start) / 1_000_000L);
+      return new SlotReply<>(member, response);
+    });
+    logTokenUsage(stage, reply.member(), reply.value());
+    return reply.value();
+  }
+
+  /**
+   * Run {@code prompt} on the big slot's chat client with {@code options} and record the usage
+   * against the member that answered.
+   */
+  private ChatResponse bigChat(String stage, String prompt,
+                               Function<SlotMember, OpenAiChatOptions.Builder> options) {
+    SlotReply<ChatResponse> reply = slots.call(Slot.BIG, stage, member -> new SlotReply<>(member, member.chat().prompt()
+      .user(prompt)
+      .options(options.apply(member))
+      .call()
+      .chatResponse()));
+    logTokenUsage(stage, reply.member(), reply.value());
+    return reply.value();
+  }
+
+  private ChatResponse bigChat(String stage, String prompt) {
+    return bigChat(stage, prompt, member -> reasoningOptions(member, stage));
+  }
+
+  /**
+   * Build the chat options for {@code stage} on {@code member}'s model, delegating to the member's
+   * {@link ModelProviderAdapter} so whether/how {@code reasoning_effort} is applied stays
+   * dialect-specific — e.g. Ollama sends it, while Azure omits it entirely since non-reasoning
+   * deployments reject the argument. Whether reasoning is on for the stage comes from
+   * {@link PieriaProperties.Model.Reasoning}; the effort sent comes from the member's assignment.
+   */
+  private OpenAiChatOptions.Builder reasoningOptions(SlotMember member, String stage) {
+    return member.adapter().chatOptions(stage, member.assignment().model(), properties.model().reasoning(),
+      member.assignment().disabledEffort(), member.assignment().enabledEffort());
   }
 
   @Override
@@ -461,22 +473,12 @@ public class OpenAiModelGateway implements ModelGateway {
       "candidateLimitInstruction", candidateLimitInstruction(),
       "graphInstruction", graphInstruction(),
       "sourceInstruction", origin == null ? "" : promptAddition("source-extraction-guidance")));
-    LOGGER.debug("model call start stage={} chunk={} model={} promptChars={}",
-      stage, chunk.index(), properties.model().extractionModel(), prompt.length());
-    long start = System.nanoTime();
     ChatResponse chatResponse;
     try {
-      chatResponse = retry.execute(stage, () -> structuredCalls.execute(() -> extractionChatClient.prompt()
-        .user(prompt)
-        .options(reasoningOptions(stage, properties.model().extractionModel()))
-        .call()
-        .chatResponse()));
+      chatResponse = smallChat(stage, prompt, " chunk=" + chunk.index());
     } catch (RuntimeException e) {
       throw new ModelUnavailableException("model " + stage + " failed", e);
     }
-    LOGGER.debug("model call done stage={} chunk={} model={} ms={}",
-      stage, chunk.index(), properties.model().extractionModel(), (System.nanoTime() - start) / 1_000_000L);
-    logTokenUsage(stage, chatResponse);
 
     String rawText = chatResponse != null && chatResponse.getResult() != null
       && chatResponse.getResult().getOutput() != null
@@ -1283,12 +1285,7 @@ public class OpenAiModelGateway implements ModelGateway {
       "memories", context));
 
     try {
-      ChatResponse chatResponse = retry.execute("synthesizeRecall", () -> synthesisChatClient.prompt()
-        .user(prompt)
-        .options(reasoningOptions("synthesizeRecall", properties.model().synthesisModel()))
-        .call()
-        .chatResponse());
-      logTokenUsage("synthesizeRecall", chatResponse);
+      ChatResponse chatResponse = bigChat("synthesizeRecall", prompt);
       if (chatResponse == null || chatResponse.getResult() == null) {
         return "";
       } else {
@@ -1304,14 +1301,22 @@ public class OpenAiModelGateway implements ModelGateway {
   public String synthesizeWiki(dev.alvo.pieria.wiki.WikiData.Bundle bundle) {
     String prompt = dev.alvo.pieria.wiki.WikiEvidenceSelector.prompt(bundle);
     try {
-      // Exactly one provider attempt: the durable wiki job owns the two-attempt budget.
-      ChatResponse response = wikiChatClient.prompt().user(prompt)
-        .options(reasoningOptions("synthesizeWiki", properties.model().synthesisModel()).maxTokens(bundle.maxOutputTokens()))
-        .call().chatResponse();
-      logTokenUsage("synthesizeWiki", response);
+      // Exactly one provider attempt per member: the durable wiki job owns the two-attempt budget.
+      SlotReply<ChatResponse> reply = slots.callOnce(Slot.BIG, "synthesizeWiki", member -> {
+        try {
+          return new SlotReply<>(member, member.wikiChat().prompt().user(prompt)
+            .options(reasoningOptions(member, "synthesizeWiki").maxTokens(bundle.maxOutputTokens()))
+            .call().chatResponse());
+        } catch (RuntimeException e) {
+          // A failed attempt still counts as a call against the member that was asked.
+          recordUsage(InferenceTier.SYNTHESIS, member, 0, 0);
+          throw e;
+        }
+      });
+      ChatResponse response = reply.value();
+      logTokenUsage("synthesizeWiki", reply.member(), response);
       return response == null || response.getResult() == null ? "" : response.getResult().getOutput().getText();
     } catch (RuntimeException e) {
-      recordUsage(InferenceTier.SYNTHESIS, 0, 0);
       throw new ModelUnavailableException("Wiki provider unavailable", e);
     }
   }
@@ -1342,11 +1347,8 @@ public class OpenAiModelGateway implements ModelGateway {
       %s
       """.formatted(input.title(),input.scope(),children,evidence);
     try {
-      ChatResponse response=synthesisChatClient.prompt().user(prompt)
-        .options(reasoningOptions("synthesizeCluster",properties.model().synthesisModel())
-          .maxTokens(input.maxOutputTokens()))
-        .call().chatResponse();
-      logTokenUsage("synthesizeCluster",response);
+      ChatResponse response=bigChat("synthesizeCluster",prompt,
+        member -> reasoningOptions(member,"synthesizeCluster").maxTokens(input.maxOutputTokens()));
       String raw=response==null || response.getResult()==null?"":response.getResult().getOutput().getText();
       String json=raw.strip().replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");
       return objectMapper.readValue(json,dev.alvo.pieria.cluster.ClusterModelInput.Draft.class);
@@ -1412,12 +1414,7 @@ public class OpenAiModelGateway implements ModelGateway {
     };
 
     try {
-      ChatResponse chatResponse = retry.execute("summarizeCode", () -> synthesisChatClient.prompt()
-        .user(prompt)
-        .options(reasoningOptions("summarizeCode", properties.model().synthesisModel()))
-        .call()
-        .chatResponse());
-      logTokenUsage("summarizeCode", chatResponse);
+      ChatResponse chatResponse = bigChat("summarizeCode", prompt);
       if (chatResponse == null || chatResponse.getResult() == null) {
         return "";
       }
@@ -1434,13 +1431,7 @@ public class OpenAiModelGateway implements ModelGateway {
    * spend.
    */
   private String callSynthesisText(String prompt, String stage) {
-    ChatResponse chatResponse = retry.execute(stage, () -> synthesisChatClient.prompt()
-      .user(prompt)
-      .options(reasoningOptions(stage, properties.model().synthesisModel()))
-      .call()
-      .chatResponse());
-
-    logTokenUsage(stage, chatResponse);
+    ChatResponse chatResponse = bigChat(stage, prompt);
 
     if (chatResponse == null || chatResponse.getResult() == null
       || chatResponse.getResult().getOutput() == null) {
@@ -1517,13 +1508,15 @@ public class OpenAiModelGateway implements ModelGateway {
     }
     List<String> inputs = texts.stream().map(text -> text == null ? "" : text).toList();
 
-    EmbeddingResponse response;
+    SlotReply<EmbeddingResponse> reply;
     try {
-      response = retry.execute("embed", () -> embeddingModel.embedForResponse(inputs));
+      reply = slots.call(Slot.EMBEDDING, "embed",
+        member -> new SlotReply<>(member, member.embedding().embedForResponse(inputs)));
     } catch (RuntimeException e) {
       throw new ModelUnavailableException("Model embedding failed: " + e.getMessage(), e);
     }
-    logEmbeddingUsage(response);
+    EmbeddingResponse response = reply.value();
+    logEmbeddingUsage(reply.member(), response);
     // Alignment is checked outside the retry: a short or scrambled response is a contract violation,
     // not a transient failure, and re-asking would not fix it.
     return alignByIndex(response, inputs.size());
@@ -1561,14 +1554,18 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   /**
-   * Cheap reachability probe: HTTP GET to the provider base URL with a short timeout.
-   * Returns {@code true} on any HTTP response (server is up, regardless of model state);
-   * {@code false} on any IO failure. Never invokes a model or generates tokens.
-   * The provider base URL is never echoed in the health response.
+   * Cheap reachability probe of the small slot's primary provider: HTTP GET to its base URL with a
+   * short timeout. Returns {@code true} on any HTTP response (server is up, regardless of model state);
+   * {@code false} on any IO failure. Never invokes a model or generates tokens. The provider base URL
+   * is never echoed in the health response.
    */
   @Override
   public boolean isModelProviderReachable() {
-    String baseUrl = properties.provider().baseUrl();
+    return reachable(slots.snapshot(Slot.SMALL).primary());
+  }
+
+  private static boolean reachable(SlotMember member) {
+    String baseUrl = member.provider().baseUrl();
     if (baseUrl == null || baseUrl.isBlank()) {
       return false;
     }
@@ -1588,42 +1585,61 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   /**
-   * Report the model names the provider currently has available, delegating to the configured
-   * {@link ModelProviderAdapter} since discovery is dialect-specific (Ollama et al. expose
+   * Report the model names the small slot's primary provider currently has available, delegating to
+   * the member's {@link ModelProviderAdapter} since discovery is dialect-specific (Ollama et al. expose
    * {@code GET /v1/models}; Azure exposes deployments at a different, api-version'd path and is
    * skipped). Read-only, log-only first-run guidance: never invokes a model or throws.
    */
   @Override
   public Set<String> availableModels() {
-    return providerAdapter.availableModels(LegacyProviderConnection.of(properties.provider()));
+    SlotMember primary = slots.snapshot(Slot.SMALL).primary();
+    return primary.adapter().availableModels(primary.provider());
   }
 
   /**
-   * Reads the provider's model list and looks for the configured extraction model; a failed listing
-   * (an unreachable host, a rejected key) counts as unusable. Ollama lists a model pulled without a
-   * tag as {@code name:latest}, so that spelling matches an untagged name too. A dialect with no model
-   * list (Azure deployments) falls back to {@link #isModelProviderReachable()} rather than blocking
-   * for good. Never invokes a model.
+   * True when the small slot's primary, or else its fallback, can serve: its provider's model list
+   * names the member's model, a failed listing (an unreachable host, a rejected key) counting as
+   * unusable. Ollama lists a model pulled without a tag as {@code name:latest}, so that spelling
+   * matches an untagged name too. A dialect with no model list (Azure deployments) falls back to plain
+   * reachability rather than blocking for good. Never invokes a model. The warning names the primary.
    */
   @Override
   public boolean isExtractionModelUsable() {
-    if (!providerAdapter.listsModels()) {
-      return isModelProviderReachable();
+    SlotSnapshot small = slots.snapshot(Slot.SMALL);
+    SlotMember primary = small.primary();
+    if (!primary.adapter().listsModels()) {
+      return reachable(primary) || (small.fallback() != null && usable(small.fallback()));
     }
-    String name = extractionModelName();
-    if (name == null) {
-      return false;
+    String name = modelName(primary);
+    Set<String> available = primary.adapter().availableModels(primary.provider());
+    boolean usable = (name != null && lists(available, name))
+      || (small.fallback() != null && usable(small.fallback()));
+    if (name != null) {
+      reportExtractionModel(name, usable, available);
     }
-    Set<String> available = availableModels();
-    boolean usable = available.contains(name) || (!name.contains(":") && available.contains(name + ":latest"));
-    reportExtractionModel(name, usable, available);
     return usable;
+  }
+
+  private static boolean usable(SlotMember member) {
+    if (!member.adapter().listsModels()) {
+      return reachable(member);
+    }
+    String name = modelName(member);
+    return name != null && lists(member.adapter().availableModels(member.provider()), name);
+  }
+
+  private static boolean lists(Set<String> available, String name) {
+    return available.contains(name) || (!name.contains(":") && available.contains(name + ":latest"));
+  }
+
+  private static String modelName(SlotMember member) {
+    String model = member.assignment().model();
+    return model == null || model.isBlank() ? null : model.strip();
   }
 
   @Override
   public String extractionModelName() {
-    String model = properties.model().extractionModel();
-    return model == null || model.isBlank() ? null : model.strip();
+    return modelName(slots.snapshot(Slot.SMALL).primary());
   }
 
   /**

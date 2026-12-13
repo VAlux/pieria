@@ -56,7 +56,8 @@ public class AzureModelProviderAdapter implements ModelProviderAdapter {
 
   @Override
   public OpenAiChatOptions.Builder chatOptions(String stage, String modelName,
-                                               PieriaProperties.Model.Reasoning reasoning) {
+                                               PieriaProperties.Model.Reasoning switches,
+                                               String disabledEffort, String enabledEffort) {
     return OpenAiChatOptions.builder().model(modelName);
   }
 

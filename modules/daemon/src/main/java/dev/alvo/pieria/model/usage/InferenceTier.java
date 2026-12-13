@@ -16,7 +16,8 @@ public enum InferenceTier {
   EXTRACTION,
 
   /**
-   * Large model: synthesizeRecall (and the eval-only judgeAnswer / judgeEvidenceSupport).
+   * Large model: synthesizeRecall, synthesizeWiki, synthesizeCluster, summarizeCode (and the eval-only
+   * judgeAnswer / judgeEvidenceSupport).
    */
   SYNTHESIS,
 
@@ -45,7 +46,8 @@ public enum InferenceTier {
       return EXTRACTION;
     }
     return switch (stage) {
-      case "synthesizeRecall", "synthesizeWiki", "summarizeCode", "judgeAnswer", "judgeEvidenceSupport" -> SYNTHESIS;
+      case "synthesizeRecall", "synthesizeWiki", "synthesizeCluster", "summarizeCode", "judgeAnswer",
+           "judgeEvidenceSupport" -> SYNTHESIS;
       case "embed" -> EMBEDDING;
       default -> EXTRACTION;
     };

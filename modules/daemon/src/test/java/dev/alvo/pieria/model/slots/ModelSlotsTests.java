@@ -309,6 +309,30 @@ class ModelSlotsTests {
   }
 
   @Test
+  void callOnceGivesEachMemberOneAttemptAndStillFallsBack() {
+    ModelSlots retrying = new ModelSlots(new PieriaProperties(null, null, null,
+      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null,
+        new PieriaProperties.Model.Retry(3, 0, 0, 1.0, 0), null),
+      null, null, null), clock);
+    ScriptedChatModel primary = new ScriptedChatModel(() -> {
+      throw InternalServerException.builder().statusCode(503).headers(NO_HEADERS).build();
+    });
+    ScriptedChatModel fallback = new ScriptedChatModel(() -> {
+      throw InternalServerException.builder().statusCode(503).headers(NO_HEADERS).build();
+    });
+    retrying.install(snapshot(Slot.BIG, primary, fallback));
+
+    assertThatThrownBy(() -> retrying.callOnce(Slot.BIG, "synthesizeWiki", ASK))
+      .isInstanceOf(SlotExhaustedException.class);
+    assertThat(primary.calls()).isEqualTo(1);
+    assertThat(fallback.calls()).isEqualTo(1);
+    assertThat(retrying.states().getFirst().serving()).isEqualTo(SlotRole.FALLBACK);
+
+    assertThatThrownBy(() -> retrying.call(Slot.BIG, "synthesizeRecall", ASK));
+    assertThat(fallback.calls()).as("call keeps the configured attempts").isEqualTo(4);
+  }
+
+  @Test
   void callStructuredBoundsConcurrencyPerProviderAndAReinstallChangesTheBound() throws Exception {
     AtomicInteger inFlight = new AtomicInteger();
     AtomicInteger maxSeen = new AtomicInteger();

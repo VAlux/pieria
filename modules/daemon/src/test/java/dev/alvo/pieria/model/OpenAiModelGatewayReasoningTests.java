@@ -1,6 +1,7 @@
 package dev.alvo.pieria.model;
 
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.model.slots.TestSlots;
 import dev.alvo.pieria.config.PieriaProperties.Model.Reasoning;
 import dev.alvo.pieria.model.provider.AzureModelProviderAdapter;
 import dev.alvo.pieria.model.provider.ModelProviderAdapter;
@@ -68,12 +69,14 @@ class OpenAiModelGatewayReasoningTests {
       new PieriaProperties.Provider("http://localhost:11434", "ollama", "ollama", "openai", "2024-10-21"),
       new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, reasoning, null, null),
       null, null, null);
-    // Mirror ModelGatewayConfig: OpenAI-typed default options, so the ChatClient merges the runtime
+    // Mirror SlotMemberFactory: OpenAI-typed default options, so the ChatClient merges the runtime
     // reasoning_effort into an OpenAiChatOptions (a generic default would drop the OpenAI-only field).
-    OpenAiModelGateway gateway = new OpenAiModelGateway(
+    // The efforts ride on each member's assignment; the on/off switches stay in the properties.
+    Reasoning efforts = properties.model().reasoning();
+    OpenAiModelGateway gateway = new OpenAiModelGateway(TestSlots.of(
       ChatClient.builder(extraction).defaultOptions(OpenAiChatOptions.builder().model("extract-model")).build(),
       ChatClient.builder(synthesis).defaultOptions(OpenAiChatOptions.builder().model("synth-model")).build(),
-      null, properties, providerAdapter, null);
+      null, providerAdapter, efforts.disabledEffort(), efforts.enabledEffort()), properties);
     return new Harness(gateway, extraction, synthesis);
   }
 

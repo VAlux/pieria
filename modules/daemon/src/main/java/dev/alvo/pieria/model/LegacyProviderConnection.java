@@ -8,14 +8,14 @@ import dev.alvo.pieria.model.slots.ProviderDialect;
  * Temporary bridge from the file-configured provider to a {@link ProviderConnection}; removed with
  * {@code pieria.provider.*}.
  */
-final class LegacyProviderConnection {
+public final class LegacyProviderConnection {
 
   private LegacyProviderConnection() {
   }
 
-  static ProviderConnection of(PieriaProperties.Provider provider) {
+  public static ProviderConnection of(PieriaProperties.Provider provider, int maxConcurrentCalls) {
     return new ProviderConnection("file", provider.name(),
       provider.isAzure() ? ProviderDialect.AZURE : ProviderDialect.OPENAI,
-      provider.baseUrl(), provider.apiKey(), provider.apiVersion(), 1);
+      provider.baseUrl(), provider.apiKey(), provider.apiVersion(), maxConcurrentCalls);
   }
 }

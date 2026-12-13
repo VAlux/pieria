@@ -213,6 +213,15 @@ public record PieriaProperties(
        * {@code enabledEffort} when non-blank, else {@code null}.
        */
       public String effortFor(String stage) {
+        return effortFor(stage, disabledEffort, enabledEffort);
+      }
+
+      /**
+       * As {@link #effortFor(String)}, with the efforts of the model serving the call rather than
+       * the configured ones: {@code disabledEffort} when reasoning is off for {@code stage},
+       * {@code enabledEffort} when it is on; {@code null} when the chosen effort is blank.
+       */
+      public String effortFor(String stage, String disabledEffort, String enabledEffort) {
         String effort = enabledFor(stage) ? enabledEffort : disabledEffort;
         return (effort == null || effort.isBlank()) ? null : effort.strip();
       }
