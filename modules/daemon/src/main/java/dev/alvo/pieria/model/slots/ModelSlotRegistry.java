@@ -105,9 +105,10 @@ public class ModelSlotRegistry {
     synchronized (lock) {
       Map<String, ProviderConnection> providers = providersById();
       List<ModelAssignment> running = running(repo.assignments());
-      runningEmbedding = embeddingSpec(running, providers);
+      EmbeddingSpec spec = embeddingSpec(running, providers);
+      runningEmbedding = spec;
       for (Slot slot : Slot.values()) {
-        install(slot, running, providers);
+        slots.install(snapshot(slot, running, providers, spec));
       }
     }
   }
@@ -141,7 +142,9 @@ public class ModelSlotRegistry {
   /**
    * Saves {@code draft} over provider {@code id} and re-installs every slot that runs on it. A blank
    * key keeps the stored one when the base URL is unchanged; a changed URL needs a new key unless no
-   * key is stored or the new URL is loopback, so a saved key never follows a provider to a new host.
+   * key is stored or the new URL is loopback, and then the provider is saved with no key, so a saved
+   * key never follows a provider to a new host. Every slot that runs on the provider is built before
+   * anything is written, so an edit those slots cannot run on is refused and changes nothing.
    */
   public ProviderConnection updateProvider(String id, ProviderConnection draft) {
     synchronized (lock) {
@@ -152,19 +155,23 @@ public class ModelSlotRegistry {
         if (!sameUrl && !blank(stored.apiKey()) && !ProviderUrls.isLoopback(draft.baseUrl())) {
           throw new SlotValidationException("api_key_required: enter the API key for the new base URL");
         }
-        key = stored.apiKey();
+        key = sameUrl ? stored.apiKey() : "";
       }
       ProviderConnection clean = validated(id, draft, key);
       requireUniqueName(clean.name(), id);
-      ProviderConnection updated = repo.updateProvider(clean);
-      Map<String, ProviderConnection> providers = providersById();
+      Map<String, ProviderConnection> providers = new LinkedHashMap<>(providersById());
+      providers.put(id, clean);
       List<ModelAssignment> running = running(repo.assignments());
-      runningEmbedding = embeddingSpec(running, providers);
+      EmbeddingSpec spec = embeddingSpec(running, providers);
+      List<SlotSnapshot> rebuilt = new ArrayList<>();
       for (Slot slot : Slot.values()) {
         if (running.stream().anyMatch(a -> a.slot() == slot && a.providerId().equals(id))) {
-          install(slot, running, providers);
+          rebuilt.add(buildable(slot, running, providers, spec));
         }
       }
+      ProviderConnection updated = repo.updateProvider(clean);
+      runningEmbedding = spec;
+      rebuilt.forEach(slots::install);
       return updated;
     }
   }
@@ -258,6 +265,16 @@ public class ModelSlotRegistry {
   private SlotUpdate updateChat(Slot slot, ModelAssignment primary, ModelAssignment fallback, boolean clearFallback) {
     ModelAssignment newPrimary = primary == null ? null : chatAssignment(slot, SlotRole.PRIMARY, primary);
     ModelAssignment newFallback = fallback == null ? null : chatAssignment(slot, SlotRole.FALLBACK, fallback);
+    List<ModelAssignment> after = running(repo.assignments());
+    if (newPrimary != null) {
+      after = replaced(after, newPrimary);
+    }
+    if (newFallback != null) {
+      after = replaced(after, newFallback);
+    } else if (clearFallback) {
+      after = without(after, slot, SlotRole.FALLBACK);
+    }
+    SlotSnapshot snapshot = buildable(slot, after, providersById(), runningEmbedding);
     if (newPrimary != null) {
       repo.putAssignment(newPrimary, false);
     }
@@ -266,7 +283,7 @@ public class ModelSlotRegistry {
     } else if (clearFallback) {
       repo.removeAssignment(slot, SlotRole.FALLBACK, false);
     }
-    install(slot, running(repo.assignments()), providersById());
+    slots.install(snapshot);
     return new SlotUpdate(false);
   }
 
@@ -313,6 +330,29 @@ public class ModelSlotRegistry {
       }
     }
 
+    // The running assignments once this request is saved, built before anything is written.
+    List<ModelAssignment> before = running(stored);
+    List<ModelAssignment> after = before;
+    if (newPrimary != null && !primaryPending) {
+      after = replaced(after, newPrimary);
+    }
+    if (newFallback != null && !effectivePending) {
+      after = replaced(after, newFallback);
+    } else if (newFallback == null && clearFallback) {
+      after = without(after, Slot.EMBEDDING, SlotRole.FALLBACK);
+    }
+    Map<String, ProviderConnection> providers = providersById();
+    EmbeddingSpec spec = embeddingSpec(after, providers);
+    SlotSnapshot snapshot = buildable(Slot.EMBEDDING, after, providers, spec);
+    if (effectivePending && (primaryPending || newFallback != null)) {
+      // A staged member is built too: one that cannot be would fail the start that promotes it.
+      List<ModelAssignment> staging = replaced(before, effective);
+      if (newFallback != null) {
+        staging = replaced(staging, newFallback);
+      }
+      buildable(Slot.EMBEDDING, staging, providers, embeddingSpec(staging, providers));
+    }
+
     boolean live = false;
     boolean staged = false;
     if (newPrimary != null) {
@@ -339,27 +379,52 @@ public class ModelSlotRegistry {
       }
     }
     if (live) {
-      Map<String, ProviderConnection> providers = providersById();
-      List<ModelAssignment> running = running(repo.assignments());
-      runningEmbedding = embeddingSpec(running, providers);
-      install(Slot.EMBEDDING, running, providers);
+      runningEmbedding = spec;
+      slots.install(snapshot);
     }
     return new SlotUpdate(staged);
   }
 
-  private void install(Slot slot, List<ModelAssignment> running, Map<String, ProviderConnection> providers) {
+  /**
+   * {@link #snapshot} for a save: a member that cannot be built refuses the save, before anything is
+   * written, instead of failing the next start.
+   */
+  private SlotSnapshot buildable(Slot slot, List<ModelAssignment> running, Map<String, ProviderConnection> providers,
+                                 EmbeddingSpec index) {
+    try {
+      return snapshot(slot, running, providers, index);
+    } catch (SlotValidationException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      throw new SlotValidationException("the " + slot.wire() + " slot could not be set up with this change: "
+        + e.getMessage());
+    }
+  }
+
+  private SlotSnapshot snapshot(Slot slot, List<ModelAssignment> running, Map<String, ProviderConnection> providers,
+                                EmbeddingSpec index) {
     ModelAssignment primary = running.stream().filter(a -> a.slot() == slot && a.role() == SlotRole.PRIMARY)
       .findFirst().orElseThrow(() -> new IllegalStateException("the " + slot.wire() + " slot has no primary"));
     ModelAssignment fallback = running.stream().filter(a -> a.slot() == slot && a.role() == SlotRole.FALLBACK)
       .findFirst().orElse(null);
-    if (slot == Slot.EMBEDDING && fallback != null && !runningEmbedding.serves(fallback)) {
+    if (slot == Slot.EMBEDDING && fallback != null && !index.serves(fallback)) {
       LOGGER.warn("not serving the embedding fallback {}: the index is built for {} at {} dimensions",
-        describe(fallback), runningEmbedding.model(), runningEmbedding.dimension());
+        describe(fallback), index.model(), index.dimension());
       fallback = null;
     }
     SlotMember primaryMember = factory.build(primary, provider(providers, primary));
     SlotMember fallbackMember = fallback == null ? null : factory.build(fallback, provider(providers, fallback));
-    slots.install(new SlotSnapshot(slot, primaryMember, fallbackMember));
+    return new SlotSnapshot(slot, primaryMember, fallbackMember);
+  }
+
+  private static List<ModelAssignment> replaced(List<ModelAssignment> running, ModelAssignment a) {
+    List<ModelAssignment> result = new ArrayList<>(without(running, a.slot(), a.role()));
+    result.add(a);
+    return List.copyOf(result);
+  }
+
+  private static List<ModelAssignment> without(List<ModelAssignment> running, Slot slot, SlotRole role) {
+    return running.stream().filter(a -> a.slot() != slot || a.role() != role).toList();
   }
 
   private ModelAssignment chatAssignment(Slot slot, SlotRole role, ModelAssignment a) {
@@ -415,6 +480,9 @@ public class ModelSlotRegistry {
     }
     if (draft.maxConcurrentCalls() < 1) {
       throw new SlotValidationException("max concurrent calls must be at least 1");
+    }
+    if (draft.dialect() == ProviderDialect.AZURE && blank(apiKey)) {
+      throw new SlotValidationException("api_key_required: an Azure provider needs an API key");
     }
     return new ProviderConnection(id, draft.name().strip(), draft.dialect(), draft.baseUrl().strip(),
       apiKey == null ? "" : apiKey, draft.apiVersion() == null ? "" : draft.apiVersion().strip(),

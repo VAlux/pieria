@@ -153,6 +153,70 @@ class ModelSlotRegistryTests {
   }
 
   @Test
+  void loopbackMoveWithoutKeyStoresNoKey() {
+    ProviderConnection saved = registry.createProvider(new ProviderConnection(null, "hosted", ProviderDialect.OPENAI,
+      "https://api.example.com", "sk-1", "", 16));
+
+    registry.updateProvider(saved.id(), new ProviderConnection(null, "hosted", ProviderDialect.OPENAI,
+      "http://127.0.0.1:9999", null, "", 16));
+
+    ProviderConnection stored = repo.provider(saved.id()).orElseThrow();
+    assertThat(stored.baseUrl()).isEqualTo("http://127.0.0.1:9999");
+    assertThat(stored.apiKey()).isEmpty();
+  }
+
+  @Test
+  void azureProviderWithoutKeyIsRejected() {
+    assertThatThrownBy(() -> registry.createProvider(new ProviderConnection(null, "foundry", ProviderDialect.AZURE,
+      "https://res.openai.azure.com", "", "2024-10-21", 4)))
+      .isInstanceOf(SlotValidationException.class);
+    assertThat(registry.providers()).extracting(ProviderConnection::name).doesNotContain("foundry");
+
+    ProviderConnection keyless = registry.createProvider(new ProviderConnection(null, "keyless", ProviderDialect.OPENAI,
+      "https://res.openai.azure.com", "", "2024-10-21", 4));
+    assertThatThrownBy(() -> registry.updateProvider(keyless.id(), new ProviderConnection(null, "keyless",
+      ProviderDialect.AZURE, "https://res.openai.azure.com", null, "2024-10-21", 4)))
+      .isInstanceOf(SlotValidationException.class);
+    assertThat(repo.provider(keyless.id()).orElseThrow().dialect()).isEqualTo(ProviderDialect.OPENAI);
+  }
+
+  @Test
+  void aSaveWhoseMemberCannotBeBuiltLeavesTheAssignmentsUnchanged() {
+    // Written straight to the repository: the registry itself refuses an azure provider with no key.
+    ProviderConnection broken = repo.insertProvider(new ProviderConnection(null, "broken", ProviderDialect.AZURE,
+      "https://res.openai.azure.com", "", "2024-10-21", 4));
+    List<StoredAssignment> before = repo.assignments();
+
+    assertThatThrownBy(() -> registry.updateSlot(Slot.SMALL, assignment(Slot.SMALL, SlotRole.PRIMARY, broken, "m"),
+      null, false, false))
+      .isInstanceOf(SlotValidationException.class);
+    assertThatThrownBy(() -> registry.updateSlot(Slot.BIG, null, assignment(Slot.BIG, SlotRole.FALLBACK, broken, "m"),
+      false, false))
+      .isInstanceOf(SlotValidationException.class);
+
+    assertThat(repo.assignments()).isEqualTo(before);
+    assertThat(slots.snapshot(Slot.SMALL).primary().servedBy().providerName()).isEqualTo("ollama");
+    assertThat(slots.snapshot(Slot.BIG).fallback()).isNull();
+  }
+
+  @Test
+  void aKeylessAzureEditOfARunningProviderChangesNothing() {
+    ProviderConnection keyless = registry.createProvider(new ProviderConnection(null, "keyless",
+      ProviderDialect.OPENAI, stubUrl, "", "", 4));
+    registry.updateSlot(Slot.BIG, null, assignment(Slot.BIG, SlotRole.FALLBACK, keyless, "big-2"), false, false);
+    List<StoredAssignment> before = repo.assignments();
+
+    // A keyless azure edit fails validation before anything is written or built.
+    assertThatThrownBy(() -> registry.updateProvider(keyless.id(), new ProviderConnection(null, "keyless",
+      ProviderDialect.AZURE, stubUrl, null, "2024-10-21", 4)))
+      .isInstanceOf(SlotValidationException.class);
+
+    assertThat(repo.provider(keyless.id()).orElseThrow().dialect()).isEqualTo(ProviderDialect.OPENAI);
+    assertThat(repo.assignments()).isEqualTo(before);
+    assertThat(slots.snapshot(Slot.BIG).fallback().provider().dialect()).isEqualTo(ProviderDialect.OPENAI);
+  }
+
+  @Test
   void providerNeedsAtLeastOneConcurrentCall() {
     assertThatThrownBy(() -> registry.createProvider(new ProviderConnection(null, "zero", ProviderDialect.OPENAI,
       stubUrl, "k", "", 0)))
