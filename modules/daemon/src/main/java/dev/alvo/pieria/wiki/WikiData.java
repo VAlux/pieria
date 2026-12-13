@@ -2,6 +2,8 @@ package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.SlotRole;
 import java.time.Instant;
 import java.util.List;
 
@@ -33,7 +35,10 @@ public final class WikiData {
         evidence,links,temporalFacts,totalSources,omittedSources,maxOutputTokens,nextBoundary,List.of());
     }
   }
-  public record Version(String id, String pageId, String fingerprint, String body, Bundle bundle, Instant createdAt) {}
+  /** {@code generatedBy} is the member that wrote the article; null for a version that predates provenance. */
+  public record Version(String id, String pageId, String fingerprint, String body, Bundle bundle, Instant createdAt,
+                        ServedBy generatedBy) {}
+  /** {@code use} is the big-slot member the job must write with; null lets the slot choose. */
   public record Job(String id, String profileId, String pageId, String fingerprint, String status, int attempts,
-                    long fence, Instant leaseUntil, String errorCode, String resultVersion, Bundle bundle) {}
+                    long fence, Instant leaseUntil, String errorCode, String resultVersion, Bundle bundle, SlotRole use) {}
 }

@@ -1,6 +1,7 @@
 package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.api.request.WikiEvaluateRequest;
+import dev.alvo.pieria.api.response.GeneratedBy;
 import dev.alvo.pieria.api.response.WikiResponse;
 import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.config.PieriaProperties;
@@ -9,6 +10,7 @@ import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.slots.ModelSlots;
 import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -29,10 +31,20 @@ public class WikiService {
   }
   public String profile(String name) { return store.findProfile(name).orElseThrow(()->NotFoundException.profile(name)).id(); }
   public WikiProperties settings(String p) { return config.resolve(p).wiki(); }
+  /**
+   * What shapes an article besides its evidence. The model is deliberately absent: a model change
+   * never stales an article, and each version records the model that wrote it instead.
+   */
   public String rendering(String p) {
     WikiProperties c=settings(p);
-    return Hash.hash128("wiki-prompt-1",slots.snapshot(Slot.BIG).primary().assignment().model(),String.valueOf(properties.model().reasoning()),
+    return Hash.hash128("wiki-prompt-2",String.valueOf(properties.model().reasoning()),
       Integer.toString(c.inputTokens()),Integer.toString(c.outputTokens()),Integer.toString(c.maxSources()));
+  }
+  /** Whether the big slot has a fallback a job can be asked to write with. */
+  public boolean fallbackConfigured() { return slots.snapshot(Slot.BIG).fallback()!=null; }
+  /** The model that wrote {@code version}, as a response reports it; null without a version or provenance. */
+  private static GeneratedBy generatedBy(Version version) {
+    return version==null || version.generatedBy()==null?null:version.generatedBy().toGeneratedBy();
   }
   private WikiResponse.State state(WikiRepository w,String p) {
     State s=w.state(p);return new WikiResponse.State(settings(p).enabled(),s.initialized() && s.policy().equals(WikiProjectionService.policy(settings(p))),w.watermark(p),s.checkpoint(),s.revision());
@@ -57,7 +69,7 @@ public class WikiService {
       || state.nextBoundary()!=null && !state.nextBoundary().isAfter(w.snapshot().asOf())?"needs-check":
       version.get().bundle().scopeRevision()!=page.scopeRevision()?"stale":"current";
     return new WikiResponse.Card(page.id(),page.title(),page.kind(),WikiText.title(page.anchor()),page.parentId(),page.revision(),
-      w.evidenceCount(p,page.id(),w.snapshot()),generation,freshness);
+      w.evidenceCount(p,page.id(),w.snapshot()),generation,freshness,generatedBy(version.orElse(null)));
   }
   private static WikiResponse.Evidence evidence(Evidence e) {return new WikiResponse.Evidence(e.ref(),e.memoryId(),e.content(),e.type(),e.role(),e.validity(),e.truncated());}
   private static WikiResponse.Evidence evidence(Member member,Source source,String ref) {
@@ -71,12 +83,13 @@ public class WikiService {
     if(parts.length!=2 || !parts[0].equals(Hash.hash128(context,Long.toString(revision)))) throw new WikiException(409,"cursor_expired");
     return parts[1];
   }
-  public WikiResponse.Directory directory(String name,String parent,String cursor,int limit) {
+  /** One page of {@code parent}'s children; {@code generatedModel}, when set, keeps those whose current article that model wrote. */
+  public WikiResponse.Directory directory(String name,String parent,String cursor,int limit,String generatedModel) {
     String p=profile(name);bound(limit,100);
     return store.readWiki(w->{
       var state=state(w,p);if(!state.enabled()) return new WikiResponse.Directory(state,List.of(),null);
       String context=p+":directory:"+parent;String start=after(cursor,state.revision(),context);
-      var pages=w.directory(p,parent,start,limit+1);
+      var pages=w.directory(p,parent,start,limit+1,generatedModel);
       var slice=pages.stream().limit(limit).toList();
       String next=pages.size()>limit?Hash.hash128(context,Long.toString(state.revision()))+":"+slice.getLast().id():null;
       return new WikiResponse.Directory(state,slice.stream().map(page->card(w,p,page)).toList(),next);
@@ -100,14 +113,13 @@ public class WikiService {
       if(version.isPresent() && !card.freshness().equals("needs-check")) {
         try {
           Bundle selected=WikiEvidenceSelector.select(w,p,page,settings(p),version.get().bundle().rendering());
-          card=new WikiResponse.Card(card.id(),card.title(),card.kind(),card.scope(),card.parentId(),card.descriptorRevision(),card.evidenceCount(),card.generation(),
-            selected.fingerprint().equals(version.get().fingerprint())?"current":"stale");
+          card=card.withFreshness(selected.fingerprint().equals(version.get().fingerprint())?"current":"stale");
         } catch(WikiException e) {
-          card=new WikiResponse.Card(card.id(),card.title(),card.kind(),card.scope(),card.parentId(),card.descriptorRevision(),card.evidenceCount(),card.generation(),"needs-check");
+          card=card.withFreshness("needs-check");
         }
       }
       var v=version.orElse(null);
-      return new WikiResponse.Page(state(w,p),card,v==null?null:v.body(),v==null?null:v.id(),evidence,
+      return new WikiResponse.Page(state(w,p),card,v==null?null:v.body(),v==null?null:v.id(),generatedBy(v),evidence,
         w.links(p,page.id()).stream().map(l->new WikiResponse.Link(l.id(),l.title(),l.kind())).toList(),job(w.latestJob(p,page.id()).orElse(null)),
         total,v==null?Math.max(0,total-evidence.size()):v.bundle().omittedSources(),added,removed,
         v!=null && !v.bundle().rendering().equals(rendering(p)));
@@ -128,18 +140,22 @@ public class WikiService {
   public WikiResponse.Evaluation evaluate(String name,String id,WikiEvaluateRequest request) {
     String p=profile(name);WikiProperties cfg=settings(p);
     if(!cfg.enabled()) throw new WikiException(409,"wiki_disabled");
-    if(request==null || request.expectedDescriptorRevision()==null || !List.of("initial","refresh","retry").contains(Objects.toString(request.intent(),"")))
+    if(request==null || request.expectedDescriptorRevision()==null || !List.of("initial","refresh","retry").contains(Objects.toString(request.intent(),""))
+        || request.use()!=null && !List.of("primary","fallback").contains(request.use()))
       throw new WikiException(400,"invalid_evaluation");
+    SlotRole use=request.use()==null?null:SlotRole.fromWire(request.use());
+    if(use==SlotRole.FALLBACK && !fallbackConfigured()) throw new WikiException(409,"no_fallback");
     return store.writeWiki(w->{
       Page page=require(w,p,w.canonical(p,id));
       if(page.revision()!=request.expectedDescriptorRevision() || !Objects.equals(w.version(p,page.currentVersion()).map(Version::id).orElse(null),request.expectedVersionId())) throw new WikiException(409,"page_changed");
       if(page.kind().equals("directory")) return new WikiResponse.Evaluation("evidence-only","directory",null,null);
-      var previous=w.version(p,page.currentVersion());
+      // Naming a member asks for a new article from it, so an existing one never answers instead.
+      var previous=use==null?w.version(p,page.currentVersion()):Optional.<Version>empty();
       if(request.intent().equals("initial") && previous.isPresent()) return new WikiResponse.Evaluation("ready",null,null,previous.get().id());
       Bundle bundle=WikiEvidenceSelector.select(w,p,page,cfg,rendering(p));
       if(bundle.evidence().size()<2) return new WikiResponse.Evaluation("evidence-only","insufficient_sources",null,null);
       if(previous.isPresent() && previous.get().fingerprint().equals(bundle.fingerprint())) return new WikiResponse.Evaluation("ready",null,null,previous.get().id());
-      Job job=w.enqueue(p,bundle,cfg.queueLimit());
+      Job job=w.enqueue(p,bundle,cfg.queueLimit(),use);
       return new WikiResponse.Evaluation(job.status(),null,job(job),null);
     });
   }
@@ -194,7 +210,7 @@ public class WikiService {
       Bundle bundle=WikiEvidenceSelector.select(w,profileId,page,cfg,rendering(profileId));
       if(bundle.evidence().size()<2) return new WikiResponse.Evaluation("evidence-only","insufficient_sources",null,null);
       if(previous.isPresent() && previous.get().fingerprint().equals(bundle.fingerprint())) return new WikiResponse.Evaluation("ready",null,null,previous.get().id());
-      Job job=w.enqueue(profileId,bundle,cfg.queueLimit());
+      Job job=w.enqueue(profileId,bundle,cfg.queueLimit(),null);
       return new WikiResponse.Evaluation(job.status(),null,job(job),null);
     });
   }
@@ -218,7 +234,8 @@ public class WikiService {
   public WikiResponse.Job job(String name,String id) {
     String p=profile(name);return store.readWiki(w->job(w.job(p,id).orElseThrow(()->new WikiException(404,"job_not_found"))));
   }
-  public WikiResponse.Search search(String name,String query,String mode,int limit) {
+  /** Pages and unassigned evidence matching {@code query}; {@code generatedModel}, when set, keeps pages whose current article that model wrote. */
+  public WikiResponse.Search search(String name,String query,String mode,int limit,String generatedModel) {
     String p=profile(name);bound(limit,50);
     if(query==null || query.isBlank() || query.length()>1000 || !List.of("lexical","semantic").contains(mode)) throw new WikiException(400,"invalid_search");
     float[] embedding=null;boolean degraded=false;
@@ -250,7 +267,9 @@ public class WikiService {
         if(!assigned && unassigned.size()<limit) unassigned.add(evidence(new Member(source.id(),"unassigned",1),source,source.id()));
       }
       String literal=query.strip().toLowerCase(Locale.ROOT);
-      List<Page> pages=scores.keySet().stream().map(id->w.page(p,id)).flatMap(Optional::stream).toList();
+      List<Page> pages=scores.keySet().stream().map(id->w.page(p,id)).flatMap(Optional::stream)
+        .filter(page->generatedModel==null || w.version(p,page.currentVersion())
+          .map(v->v.generatedBy()!=null && generatedModel.equals(v.generatedBy().model())).orElse(false)).toList();
       Comparator<Page> order=Comparator.<Page>comparingInt(page->page.title().equalsIgnoreCase(literal) || page.anchor().equalsIgnoreCase("topic:"+literal)?0:1)
         .thenComparing(Comparator.<Page>comparingDouble(page->scores.get(page.id())).reversed()).thenComparing(Page::id);
       var results=new ArrayList<WikiResponse.Card>();var remaining=new ArrayList<>(pages);

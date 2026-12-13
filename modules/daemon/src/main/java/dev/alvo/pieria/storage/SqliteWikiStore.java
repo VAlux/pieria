@@ -2,6 +2,9 @@ package dev.alvo.pieria.storage;
 
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.tools.Hash;
 import dev.alvo.pieria.wiki.WikiRepository;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -98,12 +101,17 @@ final class SqliteWikiStore implements WikiRepository {
   @Override public List<Page> pages(String p,String after,int limit) {
     return db.sql("SELECT * FROM wiki_pages WHERE profile_id=? AND id>? ORDER BY id LIMIT ?").params(p,after,limit).query(this::mapPage).list();
   }
-  @Override public List<Page> directory(String p,String parent,String after,int limit) {
+  @Override public List<Page> directory(String p,String parent,String after,int limit,String generatedModel) {
     Page cursor=after.isEmpty()?null:page(p,after).orElseThrow(()->new dev.alvo.pieria.wiki.WikiException(409,"cursor_expired"));
     if(cursor!=null && !Objects.equals(parent,cursor.parentId())) throw new dev.alvo.pieria.wiki.WikiException(409,"cursor_expired");
     String where=parent==null?"parent_id IS NULL":"parent_id=?";
     List<Object> params=new ArrayList<>();params.add(p);if(parent!=null)params.add(parent);
     if(cursor!=null) {where+=" AND (lower(title),id)>(?,?)";params.add(cursor.title().toLowerCase(Locale.ROOT));params.add(after);}
+    if(generatedModel!=null) {
+      where+=" AND EXISTS(SELECT 1 FROM wiki_versions v WHERE v.profile_id=wiki_pages.profile_id AND v.id=wiki_pages.current_version"
+        +" AND v.suppressed=0 AND v.generated_model=?)";
+      params.add(generatedModel);
+    }
     params.add(limit);
     return db.sql("SELECT * FROM wiki_pages WHERE profile_id=? AND suppressed=0 AND lifecycle='active' AND "+where+" ORDER BY lower(title),id LIMIT ?")
       .params(params).query(this::mapPage).list();
@@ -365,14 +373,19 @@ final class SqliteWikiStore implements WikiRepository {
     if(id==null) return Optional.empty();
     return db.sql("SELECT * FROM wiki_versions WHERE profile_id=? AND id=? AND suppressed=0")
       .params(p,id).query((r,n)->new Version(r.getString("id"),r.getString("page_id"),r.getString("fingerprint"),r.getString("body"),
-        json.readValue(r.getString("bundle"),Bundle.class),instant(r.getString("created_at")))).optional()
+        json.readValue(r.getString("bundle"),Bundle.class),instant(r.getString("created_at")),generatedBy(r))).optional()
       .filter(v->!forgotten(p,v.bundle()));
   }
+  /** The big-slot member a version records; null for a version written before provenance was kept. */
+  private static ServedBy generatedBy(ResultSet r) throws SQLException {
+    String role=r.getString("generated_role");
+    return role==null?null:new ServedBy(Slot.BIG,SlotRole.fromWire(role),r.getString("generated_provider"),r.getString("generated_model"));
+  }
   private Job mapJob(ResultSet r,int n) throws SQLException {
-    String bundle=r.getString("bundle");
+    String bundle=r.getString("bundle");String use=r.getString("use_role");
     return new Job(r.getString("id"),r.getString("profile_id"),r.getString("page_id"),r.getString("fingerprint"),r.getString("status"),r.getInt("attempts"),
       r.getLong("fence"),instant(r.getString("lease_until")),r.getString("error_code"),r.getString("result_version"),
-      bundle.equals("{}")?null:json.readValue(bundle,Bundle.class));
+      bundle.equals("{}")?null:json.readValue(bundle,Bundle.class),use==null?null:SlotRole.fromWire(use));
   }
   @Override public Optional<Job> job(String p,String id) { return db.sql("SELECT * FROM wiki_jobs WHERE profile_id=? AND id=?").params(p,id).query(this::mapJob).optional(); }
   @Override public Optional<Job> latestJob(String p,String page) {
@@ -386,15 +399,16 @@ final class SqliteWikiStore implements WikiRepository {
   private void dependency(String p,String kind,String owner,String memory) {
     db.sql("INSERT OR IGNORE INTO wiki_dependencies VALUES(?,?,?,?)").params(p,kind,owner,memory).update();
   }
-  @Override public Job enqueue(String p,Bundle b,int queueLimit) {
+  @Override public Job enqueue(String p,Bundle b,int queueLimit,SlotRole use) {
     var live=liveJob(p,b.pageId());
-    if(live.isPresent() && live.get().fingerprint().equals(b.fingerprint())) return live.get();
+    // A request that names no member joins whatever is already writing the same evidence.
+    if(live.isPresent() && live.get().fingerprint().equals(b.fingerprint()) && (use==null || use==live.get().use())) return live.get();
     live.ifPresent(j->finish(j,"obsolete","inputs_changed",null));
     if(count("SELECT COUNT(*) FROM wiki_jobs WHERE status IN ('queued','generating')")>=queueLimit)
       throw new dev.alvo.pieria.wiki.WikiException(429,"queue_full");
     String id=UUID.randomUUID().toString();
-    db.sql("INSERT INTO wiki_jobs(profile_id,id,page_id,fingerprint,bundle,available_at,created_at) VALUES(?,?,?,?,?,?,?)")
-      .params(p,id,b.pageId(),b.fingerprint(),json.writeValueAsString(b),time(Instant.now()),time(Instant.now())).update();
+    db.sql("INSERT INTO wiki_jobs(profile_id,id,page_id,fingerprint,bundle,available_at,created_at,use_role) VALUES(?,?,?,?,?,?,?,?)")
+      .params(p,id,b.pageId(),b.fingerprint(),json.writeValueAsString(b),time(Instant.now()),time(Instant.now()),use==null?null:use.wire()).update();
     for(Evidence e:b.evidence()) dependency(p,"job",id,e.memoryId());
     for(Member m:members(p,b.pageId())) dependency(p,"job",id,m.memoryId());
     for(Link link:b.links()) for(Member m:members(p,link.id())) dependency(p,"job",id,m.memoryId());
@@ -427,7 +441,7 @@ final class SqliteWikiStore implements WikiRepository {
       if(count("SELECT COUNT(*) FROM memories WHERE profile_id=? AND id=? AND forgotten=0",p,e.memoryId())==0) return true;
     return false;
   }
-  @Override public boolean publish(Job j,Bundle current,String body) {
+  @Override public boolean publish(Job j,Bundle current,String body,ServedBy servedBy) {
     if(!exists(j.profileId()) || !j.fingerprint().equals(current.fingerprint()) || forgotten(j.profileId(),current)) return false;
     State state=state(j.profileId());Page page=page(j.profileId(),j.pageId()).orElseThrow();
     if(!state.initialized() || state.checkpoint()!=watermark(j.profileId()) || current.watermark()!=state.checkpoint()
@@ -436,10 +450,16 @@ final class SqliteWikiStore implements WikiRepository {
     var active=job(j.profileId(),j.id());
     if(active.isEmpty() || !active.get().status().equals("generating") || active.get().fence()!=j.fence()
         || active.get().leaseUntil()==null || !active.get().leaseUntil().isAfter(Instant.now())) return false;
-    String id=Hash.hash128(j.profileId(),j.pageId(),j.fingerprint());
-    db.sql("INSERT OR IGNORE INTO wiki_versions VALUES(?,?,?,?,?,?,0,?)")
-      .params(j.profileId(),id,j.pageId(),j.fingerprint(),body,json.writeValueAsString(current),time(Instant.now())).update();
-    // A suppressed fingerprint can never be resurrected by INSERT OR IGNORE.
+    // A suppressed fingerprint can never be resurrected, not even by another model's version of it.
+    if(count("SELECT COUNT(*) FROM wiki_versions WHERE profile_id=? AND page_id=? AND fingerprint=? AND suppressed=1",
+        j.profileId(),j.pageId(),j.fingerprint())>0) return false;
+    String id=Hash.hash128(j.profileId(),j.pageId(),j.fingerprint(),servedBy.providerName(),servedBy.model());
+    // The same model writing the same evidence again (a requested regeneration) replaces its text.
+    db.sql("INSERT INTO wiki_versions(profile_id,id,page_id,fingerprint,body,bundle,suppressed,created_at,generated_role,generated_provider,generated_model)"
+        +" VALUES(?,?,?,?,?,?,0,?,?,?,?) ON CONFLICT(profile_id,id) DO UPDATE SET body=excluded.body,bundle=excluded.bundle,"
+        +"created_at=excluded.created_at,generated_role=excluded.generated_role WHERE suppressed=0")
+      .params(j.profileId(),id,j.pageId(),j.fingerprint(),body,json.writeValueAsString(current),time(Instant.now()),
+        servedBy.role().wire(),servedBy.providerName(),servedBy.model()).update();
     if(version(j.profileId(),id).isEmpty()) return false;
     db.sql("INSERT OR IGNORE INTO wiki_dependencies SELECT profile_id,'version',?,memory_id FROM wiki_dependencies WHERE profile_id=? AND owner_kind='job' AND owner_id=?")
       .params(id,j.profileId(),j.id()).update();

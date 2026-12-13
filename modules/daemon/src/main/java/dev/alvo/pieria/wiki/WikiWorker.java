@@ -2,6 +2,10 @@ package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.config.WikiProperties;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.slots.ModelRoleOverride;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -69,25 +73,33 @@ public class WikiWorker {
   private void run(Job job,WikiProperties cfg) {
     Future<String> call=null;
     try {
+      // The fallback may have been removed since the job was queued; a forced role cannot be served then.
+      if(job.use()==SlotRole.FALLBACK && !wiki.fallbackConfigured()) throw new WikiException(409,"no_fallback");
       Bundle input=store.readWiki(w->{
         if(!w.exists(job.profileId()) || !wiki.settings(job.profileId()).enabled() || job.bundle()==null || w.forgotten(job.profileId(),job.bundle())) throw new WikiException(409,"source_unavailable");
         Page page=w.page(job.profileId(),job.pageId()).orElseThrow();
         Bundle now=WikiEvidenceSelector.select(w,job.profileId(),page,cfg,wiki.rendering(job.profileId()));
         if(!now.fingerprint().equals(job.fingerprint())) throw new WikiException(409,"inputs_changed");return now;
       });
+      var usage=new InferenceUsageAccumulator();
       call=executor.submit(()-> {
-        var usage=new InferenceUsageAccumulator();
-        try(var ignored=InferenceUsageSink.bind(usage)) {return model.synthesizeWiki(input);}
+        // Both bindings are thread-local, so they are made on the thread that calls the model.
+        try(var ignored=InferenceUsageSink.bind(usage);var role=job.use()==null?null:ModelRoleOverride.force(job.use())) {
+          return model.synthesizeWiki(input);
+        }
         finally {
           try {if(store.readWiki(w->w.exists(job.profileId()))) store.recordInferenceUsage(job.profileId(),usage.lines());}
           catch(RuntimeException ignored) {LOG.warn("wiki usage job={} unavailable",job.id());}
         }
       });
       String body=WikiEvidenceSelector.validate(call.get(cfg.timeoutSeconds(),TimeUnit.SECONDS),input);
+      // One call, one answer: the member that answered it is the one the slot ended on.
+      ServedBy writer=usage.servedBy(Slot.BIG).stream().reduce((first,second)->second)
+        .orElseThrow(()->new IllegalStateException("wiki synthesis reported no serving model"));
       boolean published=store.writeWiki(w->{
         if(!w.exists(job.profileId()) || !wiki.settings(job.profileId()).enabled()) return false;
         Bundle current=WikiEvidenceSelector.select(w,job.profileId(),w.page(job.profileId(),job.pageId()).orElseThrow(),wiki.settings(job.profileId()),wiki.rendering(job.profileId()));
-        return w.publish(job,current,body);
+        return w.publish(job,current,body,writer);
       });
       if(!published) finish(job,"obsolete","inputs_changed",null);
     } catch(WikiException e) {

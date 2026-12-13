@@ -1,6 +1,8 @@
 package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.SlotRole;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -20,7 +22,8 @@ public interface WikiRepository {
   List<String> candidateMemories(String profile, Source source, TemporalSnapshot snapshot, int limit);
   boolean distinctiveEntity(String profile, String entity, TemporalSnapshot snapshot);
   List<Page> pages(String profile, String after, int limit);
-  List<Page> directory(String profile, String parent, String after, int limit);
+  /** Active child pages of {@code parent}; with {@code generatedModel} set, only those whose current article that model wrote. */
+  List<Page> directory(String profile, String parent, String after, int limit, String generatedModel);
   int evidenceCount(String profile, String page, TemporalSnapshot snapshot);
   Optional<Page> page(String profile, String id);
   Optional<Page> anchor(String profile, String anchor);
@@ -50,10 +53,20 @@ public interface WikiRepository {
   Optional<Job> job(String profile, String id);
   Optional<Job> latestJob(String profile, String page);
   Optional<Job> liveJob(String profile, String page);
-  Job enqueue(String profile, Bundle bundle, int queueLimit);
+  /**
+   * Queues {@code bundle}'s article, or returns the live job already writing it. {@code use} names the
+   * member that must write it ({@code null} lets the slot choose); a live job for the same evidence
+   * with another requested member is replaced.
+   */
+  Job enqueue(String profile, Bundle bundle, int queueLimit, SlotRole use);
   Optional<Job> claim(String profile, Instant now, int maxAttempts);
   boolean heartbeat(Job job, Instant now);
   void finish(Job job, String status, String code, Instant retryAt);
-  boolean publish(Job job, Bundle current, String body);
+  /**
+   * Stores {@code body} as the version {@code servedBy} wrote for the job's evidence and makes it the
+   * page's current article. False when the inputs moved, the job lost its lease, or any version of
+   * the same evidence was suppressed, whichever model wrote it.
+   */
+  boolean publish(Job job, Bundle current, String body, ServedBy servedBy);
   boolean forgotten(String profile, Bundle bundle);
 }

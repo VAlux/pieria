@@ -5,6 +5,16 @@ import dev.alvo.pieria.api.controller.WikiController;
 import dev.alvo.pieria.cluster.ClusterRepository;
 import dev.alvo.pieria.api.request.WikiEvaluateRequest;
 import dev.alvo.pieria.config.*;
+import dev.alvo.pieria.api.response.GeneratedBy;
+import dev.alvo.pieria.api.response.WikiResponse;
+import dev.alvo.pieria.model.provider.OllamaModelProviderAdapter;
+import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.ProviderConnection;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotMember;
+import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.model.slots.SlotSnapshot;
 import dev.alvo.pieria.model.slots.TestSlots;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
@@ -34,7 +44,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class WikiIntegrationTests {
   @TempDir Path temp;
   HikariDataSource ds;JdbcClient jdbc;MemoryStore store;WikiProperties cfg;WikiProjectionService projection;
-  WikiService service;MockMvc mvc;String profile;AtomicInteger calls;
+  WikiService service;MockMvc mvc;String profile;AtomicInteger calls;ModelSlots slots;
+  static final ProviderConnection PROVIDER=TestSlots.provider("test",4);
+  static final ServedBy PRIMARY_A=new ServedBy(Slot.BIG,SlotRole.PRIMARY,PROVIDER.name(),"model-a");
   static final String ARTICLE="{\"sections\":[{\"title\":\"Overview\",\"paragraphs\":[{\"text\":\"The sources describe a local daemon.\",\"citations\":[\"E1\",\"E2\"]}]}]}";
   @BeforeEach void setup() {
     ds=new HikariDataSource();ds.setJdbcUrl("jdbc:sqlite:"+temp.resolve("wiki.db")+"?busy_timeout=10000&foreign_keys=on&transaction_mode=IMMEDIATE");
@@ -51,21 +63,26 @@ class WikiIntegrationTests {
       @Override public float[] embed(String text) {calls.incrementAndGet();throw new IllegalStateException("offline");}
       @Override public String synthesizeWiki(Bundle b) {calls.incrementAndGet();return ARTICLE;}
     };
-    service=new WikiService(store,resolver,model,props,TestSlots.of(null,null,null));projection=new WikiProjectionService(store);
+    slots=TestSlots.of(null,null,null);bigSlot(member(SlotRole.PRIMARY,"model-a"),member(SlotRole.FALLBACK,"model-f"));
+    service=new WikiService(store,resolver,model,props,slots);projection=new WikiProjectionService(store);
     profile=store.getOrCreateProfile("wiki-test").id();mvc=MockMvcBuilders.standaloneSetup(new WikiController(service)).build();
   }
   @AfterEach void close() {ds.close();}
   Memory source(String text,String key) {return store.insertMemory(profile,Memory.of(MemoryType.EVENT,text,"wiki-fixture",key,null));}
   void project() {for(int i=0;i<500;i++) if(!projection.tick(profile,cfg))return;fail("Projection did not settle");}
   Page topic(String key) {return store.readWiki(w->w.anchor(profile,"topic:"+key).orElseThrow());}
-  WikiEvaluateRequest request(Page page,String intent) {return new WikiEvaluateRequest(page.revision(),page.currentVersion(),intent);}
+  WikiEvaluateRequest request(Page page,String intent) {return new WikiEvaluateRequest(page.revision(),page.currentVersion(),intent,null);}
+  static SlotMember member(SlotRole role,String model) {
+    return TestSlots.member(Slot.BIG,role,PROVIDER,new OllamaModelProviderAdapter(),model,"none","",null,null);
+  }
+  void bigSlot(SlotMember primary,SlotMember fallback) {slots.install(new SlotSnapshot(Slot.BIG,primary,fallback));}
   Page seed() {source("The local daemon owns the SQLite writer.","storage");source("The memory database uses WAL transactions.","storage");project();return topic("storage");}
   Bundle bundle(Page page) {return store.readWiki(w->WikiEvidenceSelector.select(w,profile,page,cfg,service.rendering(profile)));}
   Job enqueue(Page page) {var evaluation=service.evaluate("wiki-test",page.id(),request(page,"initial"));return store.readWiki(w->w.job(profile,evaluation.job().id()).orElseThrow());}
   Job claim() {return store.writeWiki(w->w.claim(profile,Instant.now(),2).orElseThrow());}
   String publish(Page page) {
     enqueue(page);Job job=claim();Bundle bundle=bundle(page);
-    assertTrue(store.<Boolean>writeWiki(w->w.publish(job,bundle,WikiEvidenceSelector.validate(ARTICLE,bundle))));
+    assertTrue(store.<Boolean>writeWiki(w->w.publish(job,bundle,WikiEvidenceSelector.validate(ARTICLE,bundle),PRIMARY_A)));
     return store.readWiki(w->w.page(profile,page.id()).orElseThrow().currentVersion());
   }
   @Test void statusCountsArticlesAndBuildQueuesThemUntilWritten() throws Exception {
@@ -80,7 +97,7 @@ class WikiIntegrationTests {
     long deadline=System.nanoTime()+java.time.Duration.ofSeconds(20).toNanos();
     while(store.readWiki(w->w.liveJob(profile,page.id())).isEmpty() && System.nanoTime()<deadline) Thread.sleep(20);
     Job job=claim();Bundle bundle=bundle(page);
-    assertTrue(store.<Boolean>writeWiki(w->w.publish(job,bundle,WikiEvidenceSelector.validate(ARTICLE,bundle))));
+    assertTrue(store.<Boolean>writeWiki(w->w.publish(job,bundle,WikiEvidenceSelector.validate(ARTICLE,bundle),PRIMARY_A)));
     while(tasks.find(id).orElseThrow().status()==dev.alvo.pieria.task.TaskStatus.RUNNING && System.nanoTime()<deadline) Thread.sleep(50);
 
     var done=tasks.find(id).orElseThrow();
@@ -101,8 +118,8 @@ class WikiIntegrationTests {
   @Test void descriptorAndEvidenceSearchNeedNoModelAndTasksRemainDiscoverable() {
     var page=seed();source("Prepare the release checklist for packaging.",null);
     store.insertMemory(profile,Memory.of(MemoryType.TASK,"Review daemon certificates","t",null,null));project();
-    assertTrue(service.search("wiki-test","SQLite","lexical",20).pages().stream().anyMatch(p->p.id().equals(page.id())));
-    assertEquals(1,service.search("wiki-test","certificates","lexical",20).unassigned().size());
+    assertTrue(service.search("wiki-test","SQLite","lexical",20,null).pages().stream().anyMatch(p->p.id().equals(page.id())));
+    assertEquals(1,service.search("wiki-test","certificates","lexical",20,null).unassigned().size());
     assertEquals("absent",service.page("wiki-test",page.id()).page().generation());assertEquals(0,calls.get());
   }
   @Test void sharedClusterHasOneStableWikiPageWithBothNavigationPaths() {
@@ -226,20 +243,20 @@ class WikiIntegrationTests {
     store.forgetMemory(profile,id);
     assertEquals(410,assertThrows(WikiException.class,()->service.page("wiki-test",page.id())).status());
     assertEquals(0,jdbc.sql("SELECT COUNT(*) FROM wiki_versions WHERE body<>''").query(Integer.class).single());
-    assertFalse(service.search("wiki-test","storage","lexical",20).pages().stream().anyMatch(p->p.id().equals(page.id())));
+    assertFalse(service.search("wiki-test","storage","lexical",20,null).pages().stream().anyMatch(p->p.id().equals(page.id())));
     project();assertNull(service.page("wiki-test",page.id()).body());
   }
   @Test void forgottenSourceCannotBePublishedByInFlightJob() {
     Page page=seed();enqueue(page);Job job=claim();Bundle bundle=bundle(page);
     store.forgetMemory(profile,bundle.evidence().getFirst().memoryId());
-    assertFalse(store.<Boolean>writeWiki(w->w.publish(job,bundle,"old article")));
+    assertFalse(store.<Boolean>writeWiki(w->w.publish(job,bundle,"old article",PRIMARY_A)));
     assertEquals("cancelled",service.job("wiki-test",job.id()).status());
   }
   @Test void changedInputsCannotPublishEvenWhenCallerSuppliesAnOldBundle() {
     Page page=seed();enqueue(page);Job job=claim();Bundle old=bundle(page);
     source("Additional storage evidence arrived during synthesis.","storage");
-    assertFalse(store.<Boolean>writeWiki(w->w.publish(job,old,"stale completion")));
-    project();assertFalse(store.<Boolean>writeWiki(w->w.publish(job,old,"stale completion")));
+    assertFalse(store.<Boolean>writeWiki(w->w.publish(job,old,"stale completion",PRIMARY_A)));
+    project();assertFalse(store.<Boolean>writeWiki(w->w.publish(job,old,"stale completion",PRIMARY_A)));
     assertNull(service.page("wiki-test",page.id()).body());
   }
   @Test void deletionCannotBeResurrectedByJobAndProfileIsolationHolds() {
@@ -247,14 +264,14 @@ class WikiIntegrationTests {
     store.getOrCreateProfile("other");
     assertEquals(404,assertThrows(WikiException.class,()->service.page("other",page.id())).status());
     assertEquals(404,assertThrows(WikiException.class,()->service.job("other",job.id())).status());
-    store.deleteProfile(profile);assertFalse(store.<Boolean>writeWiki(w->w.publish(job,bundle,"old")));
+    store.deleteProfile(profile);assertFalse(store.<Boolean>writeWiki(w->w.publish(job,bundle,"old",PRIMARY_A)));
     assertEquals(0,jdbc.sql("SELECT COUNT(*) FROM wiki_jobs").query(Integer.class).single());
   }
   @Test void expiredLeaseRecoveryRejectsOldFence() {
     Page page=seed();enqueue(page);Job first=claim();Bundle bundle=bundle(page);
     Job second=store.writeWiki(w->w.claim(profile,Instant.now().plusSeconds(60),2).orElseThrow());
-    assertTrue(second.fence()>first.fence());assertFalse(store.<Boolean>writeWiki(w->w.publish(first,bundle,"old")));
-    assertTrue(store.<Boolean>writeWiki(w->w.publish(second,bundle,WikiEvidenceSelector.validate(ARTICLE,bundle))));
+    assertTrue(second.fence()>first.fence());assertFalse(store.<Boolean>writeWiki(w->w.publish(first,bundle,"old",PRIMARY_A)));
+    assertTrue(store.<Boolean>writeWiki(w->w.publish(second,bundle,WikiEvidenceSelector.validate(ARTICLE,bundle),PRIMARY_A)));
   }
   @Test void projectionCanResumeBetweenBatches() {
     seed();source("A new storage recipe records restore checks.","storage");
@@ -277,7 +294,7 @@ class WikiIntegrationTests {
     assertTrue(WikiEvidenceSelector.validate(ARTICLE,b).contains("#source-E1"));
   }
   @Test void lexicalFallbackWhenEmbeddingProviderIsOffline() {
-    seed();var result=service.search("wiki-test","SQLite","semantic",20);assertTrue(result.degraded());assertFalse(result.pages().isEmpty());assertEquals(1,calls.get());
+    seed();var result=service.search("wiki-test","SQLite","semantic",20,null);assertTrue(result.degraded());assertFalse(result.pages().isEmpty());assertEquals(1,calls.get());
   }
   @Test void mergeConfirmationNeedsDifferentCompletedProjectionRounds() {
     Page first=seed();source("A separate topic", "other");project();Page second=topic("other");
@@ -358,6 +375,141 @@ class WikiIntegrationTests {
       var projection=new WikiProjectionService(oldStore);for(int i=0;i<10 && projection.tick(p,cfg);i++) {}
       assertEquals(memory.content(),oldStore.findMemoryById(memory.id()).orElseThrow().content());
       assertEquals(1,oldStore.<Integer>readWiki(w->w.members(p,w.anchor(p,"topic:legacy").orElseThrow().id()).size()).intValue());
+    }
+  }
+
+  // --- Provenance: which model wrote a page, and regenerating it with a chosen one ---
+
+  /** Members asked to write, in order; a model listed in {@code failing} throws that failure instead. */
+  final List<String> asked=Collections.synchronizedList(new ArrayList<>());
+  final Map<String,RuntimeException> failing=new ConcurrentHashMap<>();
+  static RuntimeException transientFailure() {return new RuntimeException(new java.net.ConnectException("connection refused"));}
+  /** A worker whose model goes through the real slot router, so fallback and forced roles apply as in production. */
+  WikiWorker worker() {
+    return new WikiWorker(store,projection,service,new ModelGateway() {
+      @Override public String synthesizeRecall(String query,java.util.List<dev.alvo.pieria.retrieval.model.RecallCandidate> candidates) {throw new AssertionError();}
+      @Override public float[] embed(String text) {throw new AssertionError();}
+      @Override public String synthesizeWiki(Bundle bundle) {
+        return slots.callOnce(Slot.BIG,"synthesizeWiki",member->{
+          String model=member.servedBy().model();asked.add(model);
+          RuntimeException failure=failing.get(model);if(failure!=null) throw failure;
+          return ARTICLE;
+        });
+      }
+    });
+  }
+  /** Runs one worker tick and waits for the job it claimed to leave {@code generating}. */
+  WikiResponse.Job work(String jobId) throws InterruptedException {
+    var worker=worker();
+    try {
+      worker.tick();
+      long deadline=System.nanoTime()+java.time.Duration.ofSeconds(10).toNanos();
+      while(service.job("wiki-test",jobId).status().equals("generating") && System.nanoTime()<deadline) Thread.sleep(20);
+      return service.job("wiki-test",jobId);
+    } finally {worker.close();}
+  }
+  WikiResponse.Job generate(Page page,String intent,String use) throws InterruptedException {
+    Page latest=store.readWiki(w->w.page(profile,page.id()).orElseThrow());
+    var evaluation=service.evaluate("wiki-test",page.id(),new WikiEvaluateRequest(latest.revision(),latest.currentVersion(),intent,use));
+    assertNotNull(evaluation.job(),"expected a job, got "+evaluation.status());
+    return work(evaluation.job().id());
+  }
+  @Test void modelChangeDoesNotStalePages() throws Exception {
+    Page page=seed();assertEquals("succeeded",generate(page,"initial",null).status());
+    bigSlot(member(SlotRole.PRIMARY,"model-b"),member(SlotRole.FALLBACK,"model-f"));
+    var response=service.page("wiki-test",page.id());
+    assertEquals("current",response.page().freshness());assertFalse(response.renderingUpgrade());
+    assertEquals("ready",service.evaluate("wiki-test",page.id(),request(topic("storage"),"refresh")).status());
+  }
+  @Test void regenerateWithFallbackCreatesSecondVersion() throws Exception {
+    Page page=seed();assertEquals("succeeded",generate(page,"initial",null).status());
+    String first=service.page("wiki-test",page.id()).versionId();
+    var job=generate(page,"refresh","fallback");
+    assertEquals("succeeded",job.status());
+    var response=service.page("wiki-test",page.id());
+    assertNotEquals(first,response.versionId());assertEquals(job.versionId(),response.versionId());
+    assertEquals("fallback",response.generatedBy().role());assertEquals("model-f",response.generatedBy().model());
+    assertEquals(2,jdbc.sql("SELECT COUNT(*) FROM wiki_versions").query(Integer.class).single());
+  }
+  @Test void forcedFallbackFailureDoesNotUsePrimary() throws Exception {
+    Page page=seed();failing.put("model-f",transientFailure());
+    var job=generate(page,"initial","fallback");
+    assertEquals(List.of("model-f"),asked);
+    assertNotEquals("succeeded",job.status());assertEquals("model_unavailable",job.errorCode());
+    assertNull(service.page("wiki-test",page.id()).body());
+  }
+  @Test void useFallbackWithoutFallbackIs409() throws Exception {
+    Page page=seed();bigSlot(member(SlotRole.PRIMARY,"model-a"),null);
+    var e=assertThrows(WikiException.class,()->service.evaluate("wiki-test",page.id(),new WikiEvaluateRequest(page.revision(),null,"initial","fallback")));
+    assertEquals(409,e.status());assertEquals("no_fallback",e.getMessage());
+    mvc.perform(post("/v1/profiles/wiki-test/wiki/pages/"+page.id()+"/evaluate").contentType("application/json")
+      .content("{\"expectedDescriptorRevision\":"+page.revision()+",\"intent\":\"initial\",\"use\":\"fallback\"}"))
+      .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("no_fallback"));
+    assertEquals(0,jdbc.sql("SELECT COUNT(*) FROM wiki_jobs").query(Integer.class).single());
+    assertEquals(400,assertThrows(WikiException.class,()->service.evaluate("wiki-test",page.id(),new WikiEvaluateRequest(page.revision(),null,"initial","sideways"))).status());
+  }
+  @Test void suppressedFingerprintStaysSuppressedForAnyModel() {
+    Page page=seed();publish(page);
+    jdbc.sql("UPDATE wiki_versions SET suppressed=1,body='',bundle='{}'").update();
+    Page latest=topic("storage");
+    var evaluation=service.evaluate("wiki-test",page.id(),new WikiEvaluateRequest(latest.revision(),null,"refresh","fallback"));
+    Job job=claim();Bundle bundle=bundle(latest);
+    assertEquals(evaluation.job().id(),job.id());assertEquals(SlotRole.FALLBACK,job.use());
+    var other=new ServedBy(Slot.BIG,SlotRole.FALLBACK,PROVIDER.name(),"model-f");
+    assertFalse(store.<Boolean>writeWiki(w->w.publish(job,bundle,WikiEvidenceSelector.validate(ARTICLE,bundle),other)));
+    assertEquals(0,jdbc.sql("SELECT COUNT(*) FROM wiki_versions WHERE suppressed=0").query(Integer.class).single());
+  }
+  @Test void pageResponseCarriesGeneratedBy() throws Exception {
+    Page page=seed();
+    assertNull(service.page("wiki-test",page.id()).generatedBy());assertNull(service.page("wiki-test",page.id()).page().generatedBy());
+    publish(page);
+    var expected=new GeneratedBy("big","primary",PROVIDER.name(),"model-a");
+    var response=service.page("wiki-test",page.id());
+    assertEquals(expected,response.generatedBy());assertEquals(expected,response.page().generatedBy());
+    mvc.perform(get("/v1/profiles/wiki-test/wiki/pages/"+page.id())).andExpect(status().isOk())
+      .andExpect(jsonPath("$.generatedBy.model").value("model-a")).andExpect(jsonPath("$.page.generatedBy.role").value("primary"));
+    // A version written before provenance was recorded carries none.
+    jdbc.sql("UPDATE wiki_versions SET generated_role=NULL,generated_provider=NULL,generated_model=NULL").update();
+    assertNull(service.page("wiki-test",page.id()).generatedBy());
+  }
+  @Test void directoryFiltersByGeneratedModel() throws Exception {
+    Page page=seed();source("The garden irrigation valve opens at dawn.","garden");source("The garden hose leaks near the tap.","garden");project();
+    Page garden=topic("garden");publish(topic("storage"));
+    String parent=topic("storage").parentId();
+    assertTrue(service.directory("wiki-test",parent,null,30,null).pages().stream().anyMatch(c->c.id().equals(page.id())));
+    assertTrue(service.directory("wiki-test",garden.parentId(),null,30,null).pages().stream().anyMatch(c->c.id().equals(garden.id())));
+    var byA=service.directory("wiki-test",parent,null,30,"model-a").pages();
+    assertEquals(List.of(page.id()),byA.stream().map(WikiResponse.Card::id).toList());assertEquals("model-a",byA.getFirst().generatedBy().model());
+    assertTrue(service.directory("wiki-test",garden.parentId(),null,30,"model-a").pages().stream().noneMatch(c->c.id().equals(garden.id())));
+    assertTrue(service.directory("wiki-test",parent,null,30,"model-x").pages().isEmpty());
+    mvc.perform(get("/v1/profiles/wiki-test/wiki").param("parent",parent).param("generatedModel","model-a")).andExpect(status().isOk())
+      .andExpect(jsonPath("$.pages.length()").value(1)).andExpect(jsonPath("$.pages[0].id").value(page.id()));
+    assertTrue(service.search("wiki-test","garden","lexical",20,null).pages().stream().anyMatch(c->c.id().equals(garden.id())));
+    assertTrue(service.search("wiki-test","garden","lexical",20,"model-a").pages().isEmpty());
+    assertTrue(service.search("wiki-test","SQLite","lexical",20,"model-a").pages().stream().allMatch(c->c.id().equals(page.id())));
+    mvc.perform(get("/v1/profiles/wiki-test/wiki/search").param("q","garden").param("generatedModel","model-a")).andExpect(status().isOk())
+      .andExpect(jsonPath("$.pages.length()").value(0));
+  }
+  @Test void midJobSwitchStampsServingMember() throws Exception {
+    Page page=seed();failing.put("model-a",transientFailure());
+    var job=generate(page,"initial",null);
+    assertEquals("succeeded",job.status());assertEquals(List.of("model-a","model-f"),asked);
+    var response=service.page("wiki-test",page.id());
+    assertEquals("fallback",response.generatedBy().role());assertEquals("model-f",response.generatedBy().model());
+  }
+  @Test void migrationKeepsExistingVersionsWithoutProvenance() {
+    var older=new HikariDataSource();older.setJdbcUrl("jdbc:sqlite:"+temp.resolve("v17.db"));
+    try(older) {
+      Flyway.configure().dataSource(older).target("17").load().migrate();
+      var db=JdbcClient.create(older);
+      db.sql("INSERT INTO wiki_versions VALUES('p','v1','page','fp','body','{}',0,'2026-01-01T00:00:00Z')").update();
+      Flyway.configure().dataSource(older).load().migrate();
+      assertEquals(List.of("v1|body|null|null|null"),db.sql("SELECT id||'|'||body||'|'||COALESCE(generated_role,'null')||'|'"
+        +"||COALESCE(generated_provider,'null')||'|'||COALESCE(generated_model,'null') FROM wiki_versions").query(String.class).list());
+      assertEquals(1,db.sql("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='wiki_forget'").query(Integer.class).single());
+      // The same evidence may now be stored once per model.
+      db.sql("INSERT INTO wiki_versions VALUES('p','v2','page','fp','other','{}',0,'2026-01-01T00:00:00Z','fallback','provider','model-f')").update();
+      assertEquals(2,db.sql("SELECT COUNT(*) FROM wiki_versions").query(Integer.class).single());
     }
   }
 }

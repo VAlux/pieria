@@ -451,8 +451,7 @@ public class ProfileController {
    */
   private static GeneratedBy answeredBy(RecallResult result) {
     ServedBy served = result.answeredBy();
-    return served == null ? null
-      : new GeneratedBy(served.slot().wire(), served.role().wire(), served.providerName(), served.model());
+    return served == null ? null : served.toGeneratedBy();
   }
 
   @PostMapping(value = "/recall", produces = MediaType.TEXT_PLAIN_VALUE)

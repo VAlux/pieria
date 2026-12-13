@@ -1,5 +1,7 @@
 package dev.alvo.pieria.model.slots;
 
+import dev.alvo.pieria.api.response.GeneratedBy;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -15,5 +17,12 @@ public record ServedBy(Slot slot, SlotRole role, String providerName, String mod
     payload.put("provider", providerName);
     payload.put("model", model);
     return payload;
+  }
+
+  /**
+   * The wire form a response reports an asset's maker in, with the same fields as {@link #toPayload}.
+   */
+  public GeneratedBy toGeneratedBy() {
+    return new GeneratedBy(slot.wire(), role.wire(), providerName, model);
   }
 }

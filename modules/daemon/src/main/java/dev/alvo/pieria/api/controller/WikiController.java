@@ -23,11 +23,13 @@ public class WikiController {
     if(req.getParameter("asOf")!=null || req.getParameter("knownAsOf")!=null) throw new WikiException(400,"historical_wiki_unsupported");
   }
   @GetMapping({"","/"}) public WikiResponse.Directory directory(@PathVariable String name,
-      @RequestParam(required=false) String parent,@RequestParam(required=false) String cursor,@RequestParam(defaultValue="30") int limit) {
-    return wiki.directory(name,parent,cursor,limit);
+      @RequestParam(required=false) String parent,@RequestParam(required=false) String cursor,@RequestParam(defaultValue="30") int limit,
+      @RequestParam(required=false) String generatedModel) {
+    return wiki.directory(name,parent,cursor,limit,generatedModel);
   }
   @GetMapping("/search") public WikiResponse.Search search(@PathVariable String name,@RequestParam String q,
-      @RequestParam(defaultValue="lexical") String mode,@RequestParam(defaultValue="20") int limit) {return wiki.search(name,q,mode,limit);}
+      @RequestParam(defaultValue="lexical") String mode,@RequestParam(defaultValue="20") int limit,
+      @RequestParam(required=false) String generatedModel) {return wiki.search(name,q,mode,limit,generatedModel);}
   private URI pageUri(String name,String id) {
     return URI.create("/v1/profiles/"+URLEncoder.encode(name,StandardCharsets.UTF_8).replace("+","%20")+"/wiki/pages/"+id);
   }
