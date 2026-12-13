@@ -142,8 +142,10 @@ class ModelSlotRegistryTests {
 
     assertThatThrownBy(() -> registry.updateProvider(saved.id(), new ProviderConnection(null, "hosted",
       ProviderDialect.OPENAI, "https://other.example.com", "", "", 16)))
-      .isInstanceOf(SlotValidationException.class)
-      .hasMessage("api_key_required: enter the API key for the new base URL");
+      .isInstanceOfSatisfying(SlotValidationException.class, e -> {
+        assertThat(e.code()).isEqualTo("api_key_required");
+        assertThat(e.getMessage()).isEqualTo("enter the API key for the new base URL");
+      });
     assertThat(repo.provider(saved.id()).orElseThrow().baseUrl()).isEqualTo("https://api.example.com");
 
     // A loopback target is exempt: local providers ignore the key.

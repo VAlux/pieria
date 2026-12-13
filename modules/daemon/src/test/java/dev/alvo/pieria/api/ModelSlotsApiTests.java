@@ -30,6 +30,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.StringJoiner;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -62,6 +63,7 @@ class ModelSlotsApiTests {
 
   private static HttpServer server;
   private static String stubUrl;
+  private static final AtomicReference<String> lastAuthorization = new AtomicReference<>();
 
   @Autowired
   MockMvc mvc;
@@ -73,7 +75,10 @@ class ModelSlotsApiTests {
   @BeforeAll
   static void startStub() throws IOException {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/v1/embeddings", exchange -> respond(exchange, embeddingBody()));
+    server.createContext("/v1/embeddings", exchange -> {
+      lastAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+      respond(exchange, embeddingBody());
+    });
     server.createContext("/v1/models", exchange -> respond(exchange,
       "{\"object\":\"list\",\"data\":[{\"id\":\"stub-small\",\"object\":\"model\"},"
         + "{\"id\":\"stub-embed\",\"object\":\"model\"}]}"));
@@ -119,8 +124,8 @@ class ModelSlotsApiTests {
     mvc.perform(json(put("/v1/models/providers/" + id),
         new ProviderRequest("moved-" + id, "openai", "https://other.example.com", "", null, null)))
       .andExpect(status().isBadRequest())
-      .andExpect(jsonPath("$.code", is("invalid_slot")))
-      .andExpect(jsonPath("$.message", startsWith("api_key_required")));
+      .andExpect(jsonPath("$.code", is("api_key_required")))
+      .andExpect(jsonPath("$.message", notNullValue()));
   }
 
   @Test
@@ -265,10 +270,34 @@ class ModelSlotsApiTests {
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.reachable", is(true)));
 
-    mvc.perform(json(post("/v1/models/test"), new ModelTestRequest(stub, draft, "embedding", "stub-embed")))
-      .andExpect(status().isBadRequest());
     mvc.perform(json(post("/v1/models/test"), new ModelTestRequest(null, null, "embedding", "stub-embed")))
       .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void editedDraftOfSavedProviderUsesSavedKeyOnSameUrl() throws Exception {
+    String saved = createStubProvider(unique("edited"), "saved-key", stubUrl);
+    lastAuthorization.set(null);
+
+    ProviderRequest edit = new ProviderRequest(null, "openai", stubUrl + "/", "", null, null);
+    mvc.perform(json(post("/v1/models/test"), new ModelTestRequest(saved, edit, "embedding", "stub-embed")))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.reachable", is(true)));
+
+    assertThat(lastAuthorization.get()).isEqualTo("Bearer saved-key");
+  }
+
+  @Test
+  void editedDraftWithNewUrlAndNoKeyIs400ApiKeyRequired() throws Exception {
+    String saved = createStubProvider(unique("edited-elsewhere"), "saved-key", "https://api.example.com");
+    lastAuthorization.set(null);
+
+    ProviderRequest edit = new ProviderRequest(null, "openai", "https://other.example.com", "", null, null);
+    mvc.perform(json(post("/v1/models/test"), new ModelTestRequest(saved, edit, "embedding", "stub-embed")))
+      .andExpect(status().isBadRequest())
+      .andExpect(jsonPath("$.code", is("api_key_required")));
+
+    assertThat(lastAuthorization.get()).isNull();
   }
 
   @Test

@@ -1,7 +1,7 @@
 package dev.alvo.pieria.api.conversion;
 
+import dev.alvo.pieria.api.response.ModelTestResponse;
 import dev.alvo.pieria.api.response.ProviderResponse;
-import dev.alvo.pieria.api.response.ProviderTestResponse;
 import dev.alvo.pieria.api.response.SlotsResponse;
 import dev.alvo.pieria.model.ProviderProbeService.TierResult;
 import dev.alvo.pieria.model.slots.ModelAssignment;
@@ -31,8 +31,8 @@ public final class ModelSlotsResponses {
       slot.cooldownUntil(), slot.lastSwitchReason());
   }
 
-  public static ProviderTestResponse.Tier tier(TierResult r) {
-    return new ProviderTestResponse.Tier(r.tier(), r.model(), r.reachable(), r.latencyMs(), r.errorKind(), r.error(),
+  public static ModelTestResponse tier(TierResult r) {
+    return new ModelTestResponse(r.tier(), r.model(), r.reachable(), r.latencyMs(), r.errorKind(), r.error(),
       r.embeddingDimensions(), r.dimensionMatches());
   }
 

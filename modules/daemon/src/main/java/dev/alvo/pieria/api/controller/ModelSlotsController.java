@@ -5,8 +5,8 @@ import dev.alvo.pieria.api.request.ModelTestRequest;
 import dev.alvo.pieria.api.request.ProviderRequest;
 import dev.alvo.pieria.api.request.SlotAssignmentRequest;
 import dev.alvo.pieria.api.request.SlotUpdateRequest;
+import dev.alvo.pieria.api.response.ModelTestResponse;
 import dev.alvo.pieria.api.response.ProviderResponse;
-import dev.alvo.pieria.api.response.ProviderTestResponse;
 import dev.alvo.pieria.api.response.SlotUpdateResponse;
 import dev.alvo.pieria.api.response.SlotsResponse;
 import dev.alvo.pieria.model.slots.ModelSlotsService;
@@ -80,6 +80,10 @@ public class ModelSlotsController {
     return new SlotsResponse(models.slots().stream().map(ModelSlotsResponses::slot).toList());
   }
 
+  /**
+   * Replaces the primary and/or fallback given in full: efforts and prices left out take the shipped
+   * defaults ({@code none}, no enabled effort, no price) rather than the replaced assignment's values.
+   */
   @PutMapping("/slots/{slot}")
   public SlotUpdateResponse updateSlot(@PathVariable String slot, @RequestBody SlotUpdateRequest request) {
     SlotChange change = models.updateSlot(Slot.fromWire(slot), assignment(request.primary()),
@@ -89,19 +93,27 @@ public class ModelSlotsController {
   }
 
   /**
-   * @throws IllegalArgumentException unless exactly one of {@code providerId} and {@code draft} is set,
-   *                                  and a slot and a model are named
+   * Tests one model with one call on a saved provider ({@code providerId} alone), a new provider
+   * ({@code draft} alone), or an unsaved edit of a saved provider (both).
+   *
+   * @throws IllegalArgumentException when neither {@code providerId} nor {@code draft} is set, or no
+   *                                  slot or model is named
    */
   @PostMapping("/test")
-  public ProviderTestResponse.Tier test(@RequestBody ModelTestRequest request) {
+  public ModelTestResponse test(@RequestBody ModelTestRequest request) {
     boolean saved = request.providerId() != null && !request.providerId().isBlank();
-    if (saved == (request.draft() != null)) {
-      throw new IllegalArgumentException("name exactly one of providerId and draft");
+    boolean draft = request.draft() != null;
+    if (!saved && !draft) {
+      throw new IllegalArgumentException("name a saved providerId, a draft, or both");
     }
     if (request.model() == null || request.model().isBlank()) {
       throw new IllegalArgumentException("enter a model name");
     }
     Slot slot = Slot.fromWire(request.slot());
+    if (saved && draft) {
+      return ModelSlotsResponses.tier(models.testEdit(request.providerId(), draft(request.draft()), slot,
+        request.model()));
+    }
     return ModelSlotsResponses.tier(saved
       ? models.testSaved(request.providerId(), slot, request.model())
       : models.testDraft(draft(request.draft()), slot, request.model()));
@@ -109,7 +121,7 @@ public class ModelSlotsController {
 
   @ExceptionHandler(SlotValidationException.class)
   public ResponseEntity<Map<String, Object>> invalid(SlotValidationException e) {
-    return ResponseEntity.badRequest().body(body("invalid_slot", e.getMessage()));
+    return ResponseEntity.badRequest().body(body(e.code(), e.getMessage()));
   }
 
   @ExceptionHandler(ProviderInUseException.class)

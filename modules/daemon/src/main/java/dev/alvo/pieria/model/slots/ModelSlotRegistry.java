@@ -152,15 +152,7 @@ public class ModelSlotRegistry {
   public ProviderConnection updateProvider(String id, ProviderConnection draft) {
     synchronized (lock) {
       ProviderConnection stored = repo.provider(id).orElseThrow(() -> unknownProvider(id));
-      String key = draft.apiKey();
-      if (blank(key)) {
-        boolean sameUrl = ProviderUrls.sameRoot(stored.baseUrl(), draft.baseUrl());
-        if (!sameUrl && !blank(stored.apiKey()) && !ProviderUrls.isLoopback(draft.baseUrl())) {
-          throw new SlotValidationException("api_key_required: enter the API key for the new base URL");
-        }
-        key = sameUrl ? stored.apiKey() : "";
-      }
-      ProviderConnection clean = validated(id, draft, key);
+      ProviderConnection clean = validated(id, draft, keyForEdit(stored, draft.baseUrl(), draft.apiKey()));
       requireUniqueName(clean.name(), id);
       Map<String, ProviderConnection> providers = new LinkedHashMap<>(providersById());
       providers.put(id, clean);
@@ -177,6 +169,25 @@ public class ModelSlotRegistry {
       rebuilt.forEach(slots::install);
       return updated;
     }
+  }
+
+  /**
+   * The key an edit of {@code stored} to {@code baseUrl} runs with: {@code draftKey} when one is
+   * entered; else the stored key when the base URL keeps its root; else no key when nothing is stored
+   * or the new URL is loopback. A saved key never follows a provider to another host.
+   *
+   * @throws SlotValidationException {@code api_key_required} when a stored key would be needed for
+   *                                 another, non-loopback host
+   */
+  public static String keyForEdit(ProviderConnection stored, String baseUrl, String draftKey) {
+    if (!blank(draftKey)) {
+      return draftKey;
+    }
+    boolean sameUrl = ProviderUrls.sameRoot(stored.baseUrl(), baseUrl);
+    if (!sameUrl && !blank(stored.apiKey()) && !ProviderUrls.isLoopback(baseUrl)) {
+      throw SlotValidationException.apiKeyRequired("enter the API key for the new base URL");
+    }
+    return sameUrl ? stored.apiKey() : "";
   }
 
   /**
@@ -456,7 +467,7 @@ public class ModelSlotRegistry {
       throw new SlotValidationException("max concurrent calls must be at least 1");
     }
     if (draft.dialect() == ProviderDialect.AZURE && blank(apiKey)) {
-      throw new SlotValidationException("api_key_required: an Azure provider needs an API key");
+      throw SlotValidationException.apiKeyRequired("an Azure provider needs an API key");
     }
     return new ProviderConnection(id, draft.name().strip(), draft.dialect(), draft.baseUrl().strip(),
       apiKey == null ? "" : apiKey, draft.apiVersion() == null ? "" : draft.apiVersion().strip(),

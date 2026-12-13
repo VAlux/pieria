@@ -182,6 +182,27 @@ public class ModelSlotsService {
     return compared(slot, probe.probe(provider, slot, model.strip()));
   }
 
+  /**
+   * Tries {@code model} for {@code slot} on an unsaved edit of a saved provider: blank fields of
+   * {@code draft} keep the saved values, and a blank key takes the saved key only when the base URL
+   * keeps its root, by the same rule as {@link ModelSlotRegistry#updateProvider}.
+   *
+   * @throws SlotValidationException {@code api_key_required} when the edit moves a saved key to
+   *                                 another host without entering a new one
+   */
+  public TierResult testEdit(String providerId, ProviderDraft draft, Slot slot, String model) {
+    ProviderConnection stored = saved(providerId);
+    String baseUrl = blank(draft.baseUrl()) ? stored.baseUrl() : draft.baseUrl().strip();
+    ProviderConnection edited = new ProviderConnection(null,
+      blank(draft.name()) ? stored.name() : draft.name().strip(),
+      blank(draft.dialect()) ? stored.dialect() : dialect(draft.dialect()),
+      baseUrl,
+      ModelSlotRegistry.keyForEdit(stored, baseUrl, draft.apiKey()),
+      blank(draft.apiVersion()) ? stored.apiVersion() : draft.apiVersion().strip(),
+      1);
+    return compared(slot, probe.probe(edited, slot, model.strip()));
+  }
+
   private TierResult compared(Slot slot, TierResult result) {
     return slot == Slot.EMBEDDING ? result.comparedTo(registry.runningEmbedding().dimension()) : result;
   }
