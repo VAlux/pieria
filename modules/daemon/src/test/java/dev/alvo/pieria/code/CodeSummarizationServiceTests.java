@@ -100,11 +100,36 @@ class CodeSummarizationServiceTests {
 
   private SummarizationResult run(String granularity, List<SourceFile> files) {
     indexing.index("code", "t", files);
-    return service(granularity).summarize("code", files, IngestProgressListener.noop());
+    return service(granularity).summarize("code", files, IngestProgressListener.noop(), null);
   }
 
   private List<Memory> active(String topicKey) {
     return memoryStore.findActiveByTopicKey(profileId, MemoryType.FACT, topicKey);
+  }
+
+  @Test
+  void forcedCodeSummaryBypassesHashAndUsesRole() {
+    gateway.setServingRole(dev.alvo.pieria.model.slots.SlotRole.PRIMARY);
+    List<SourceFile> files = batch("class A {}", "class B {}");
+    indexing.index("code", "t", files);
+    CodeSummarizationService service = service("module");
+
+    service.summarize("code", files, IngestProgressListener.noop(), null);
+    int firstRun = gateway.summarizeCalls.size();
+    Memory plain = active(CodeSummarizationService.TOPIC_ARCHITECTURE).getFirst();
+    assertThat(plain.payload()).contains("\"generated_by\":[{\"slot\":\"big\",\"role\":\"primary\"");
+
+    // Unchanged code is skipped without a role...
+    service.summarize("code", files, IngestProgressListener.noop(), null);
+    assertThat(gateway.summarizeCalls).hasSize(firstRun);
+
+    // ...but a forced role summarizes it again, on that role.
+    SummarizationResult forced = service.summarize("code", files, IngestProgressListener.noop(),
+      dev.alvo.pieria.model.slots.SlotRole.FALLBACK);
+    assertThat(forced.stored()).isEqualTo(3);
+    assertThat(gateway.summarizeCalls).hasSize(firstRun + 3);
+    Memory after = active(CodeSummarizationService.TOPIC_ARCHITECTURE).getFirst();
+    assertThat(after.payload()).contains("\"role\":\"fallback\"").contains("\"provider\":\"fake-fallback\"");
   }
 
   @Test
@@ -162,7 +187,7 @@ class CodeSummarizationServiceTests {
     run("module", files);
     gateway.summarizeCalls.clear();
 
-    SummarizationResult second = service("module").summarize("code", files, IngestProgressListener.noop());
+    SummarizationResult second = service("module").summarize("code", files, IngestProgressListener.noop(), null);
 
     assertThat(second.stored()).isZero();
     assertThat(second.skippedUnchanged()).isEqualTo(3);
@@ -195,7 +220,7 @@ class CodeSummarizationServiceTests {
     indexing.index("code", "t", files);
     gateway.setFailSummaries(true);
 
-    SummarizationResult r = service("module").summarize("code", files, IngestProgressListener.noop());
+    SummarizationResult r = service("module").summarize("code", files, IngestProgressListener.noop(), null);
 
     assertThat(r.stored()).isZero();
     assertThat(r.failed()).isEqualTo(3);
@@ -209,14 +234,14 @@ class CodeSummarizationServiceTests {
     indexing.index("code", "t", files);
     gateway.setUnavailable(true);
 
-    SummarizationResult r = service("module").summarize("code", files, IngestProgressListener.noop());
+    SummarizationResult r = service("module").summarize("code", files, IngestProgressListener.noop(), null);
 
     assertThat(r.failed()).isEqualTo(3);
   }
 
   @Test
   void emptyBatchIsANoOp() {
-    SummarizationResult r = service("module").summarize("code", List.of(), IngestProgressListener.noop());
+    SummarizationResult r = service("module").summarize("code", List.of(), IngestProgressListener.noop(), null);
     assertThat(r).isEqualTo(SummarizationResult.empty());
     assertThat(gateway.summarizeCalls).isEmpty();
   }

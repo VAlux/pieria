@@ -19,6 +19,7 @@ import dev.alvo.pieria.ingestion.model.VerificationResult;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.UnparseableExtractionException;
 import dev.alvo.pieria.model.ModelUnavailableException;
+import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -956,7 +957,7 @@ public class IngestionService {
             StoredOne s = storeMemory(profileId, sessionId, survivor.content(), survivor.classification(),
               graph, graphOutcome, perMemorySourceTokens, statedAtByChunk.get(chunkIndex),
               chunks.stream().filter(c -> c.index() == chunkIndex).findFirst().orElse(null),
-              k + 1, survivors.size(), origin, citations);
+              k + 1, survivors.size(), origin, citations, usage);
             sqliteStoreNanos += System.nanoTime() - storeStart;
             stored.add(s.stored());
             if (s.superseded()) {
@@ -1038,15 +1039,17 @@ public class IngestionService {
   private StoredOne storeMemory(String profileId, String sessionId, String content,
                                 Classification classification, GraphFragment graph, GraphOutcome graphOutcome,
                                 long sourceTokens, Instant statedAt, Chunk sourceChunk, int index, int total,
-                                IngestOrigin origin, IngestCitations citations) {
+                                IngestOrigin origin, IngestCitations citations,
+                                InferenceUsageAccumulator usage) {
     log.debug("ingest classified candidate={}/{} type={} hasTopicKey={} interrogativeQueries={} graph={}",
       index, total, classification.type(), classification.topicKey() != null,
       classification.interrogativeQueries() == null ? 0 : classification.interrogativeQueries().size(),
       graphOutcome);
 
     String embedText = buildEmbedText(classification.interrogativeQueries(), content);
-    String statedPayload = MemoryPayloads.withStatedAt(
-      classification.payload() == null ? "{}" : classification.payload(), statedAt);
+    String statedPayload = MemoryPayloads.withGeneratedBy(MemoryPayloads.withStatedAt(
+      classification.payload() == null ? "{}" : classification.payload(), statedAt),
+      usage.servedBy(Slot.SMALL));
     String originPayload = origin == null ? statedPayload : MemoryOrigins.withOrigin(statedPayload, origin);
     String payload = MemoryCitations.withCitation(originPayload, citations, sourceChunk);
     Memory candidate = new Memory(

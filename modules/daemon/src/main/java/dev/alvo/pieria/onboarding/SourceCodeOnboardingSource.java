@@ -60,7 +60,7 @@ public class SourceCodeOnboardingSource implements OnboardingSource<SourceSpec.S
       SummarizationResult summaries = SummarizationResult.empty();
       if (summarize) {
         try {
-          summaries = summarization.summarize(profile, files, finishProgress);
+          summaries = summarization.summarize(profile, files, finishProgress, null);
         } catch (TaskCancelledException e) {
           throw e;
         } catch (RuntimeException e) {

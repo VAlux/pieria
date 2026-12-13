@@ -8,6 +8,8 @@ import dev.alvo.pieria.api.request.RecallRequest;
 import dev.alvo.pieria.api.request.RememberRequest;
 import dev.alvo.pieria.api.request.RevisionRequest;
 import dev.alvo.pieria.api.response.ExportLineResponse;
+import dev.alvo.pieria.api.response.GeneratedBy;
+import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.api.response.ExportLineResponse.ExportAttention;
 import dev.alvo.pieria.api.response.FactHistoryResponse;
 import dev.alvo.pieria.api.response.IngestResponse;
@@ -435,7 +437,7 @@ public class ProfileController {
     return new RecallResponse(result.answer(), memories, codeEvidence(result), debug ? debugBlock(result) : null,
       result.snapshot() == null ? null : new RecallResponse.TemporalContext(result.snapshot().asOf(), result.snapshot().knownAsOf(),
         result.snapshot().sequence(), profileService.temporalLimitations(result.snapshot().explicit())),
-      timings(result.timings()), sources(result), channelSummaries(result));
+      timings(result.timings()), sources(result), channelSummaries(result), answeredBy(result));
 
   }
 
@@ -447,6 +449,12 @@ public class ProfileController {
    * when the caller only wants the memories — and excludes code-indexer memories from the injected
    * block. Returns {@code 204 No Content} when nothing was recalled so the hook injects nothing.
    */
+  private static GeneratedBy answeredBy(RecallResult result) {
+    ServedBy served = result.answeredBy();
+    return served == null ? null
+      : new GeneratedBy(served.slot().wire(), served.role().wire(), served.providerName(), served.model());
+  }
+
   @PostMapping(value = "/recall", produces = MediaType.TEXT_PLAIN_VALUE)
   public ResponseEntity<String> recallContext(@PathVariable String name,
                                               @Valid @RequestBody RecallRequest request) {

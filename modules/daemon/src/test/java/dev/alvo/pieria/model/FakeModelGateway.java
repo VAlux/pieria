@@ -60,6 +60,7 @@ public class FakeModelGateway implements ModelGateway {
   private boolean unavailable;
   private boolean extractionModelMissing;
   private boolean failSummaries;
+  private dev.alvo.pieria.model.slots.SlotRole servingRole;
 
   /**
    * Every {@link #summarizeCode} input, in call order — lets tests count model calls (skip
@@ -166,9 +167,30 @@ public class FakeModelGateway implements ModelGateway {
     return "fake-small";
   }
 
+  /**
+   * Report every call as served by a fake member in {@code role}, the way the real gateway records
+   * the serving member into the bound usage accumulator. A role forced by
+   * {@link dev.alvo.pieria.model.slots.ModelRoleOverride} wins. {@code null} (the default) records
+   * nothing.
+   */
+  public void setServingRole(dev.alvo.pieria.model.slots.SlotRole role) {
+    this.servingRole = role;
+  }
+
+  private void recordServed(dev.alvo.pieria.model.slots.Slot slot) {
+    if (servingRole == null) {
+      return;
+    }
+    dev.alvo.pieria.model.slots.SlotRole forced = dev.alvo.pieria.model.slots.ModelRoleOverride.current();
+    dev.alvo.pieria.model.slots.SlotRole role = forced != null ? forced : servingRole;
+    dev.alvo.pieria.model.usage.InferenceUsageSink.current().recordServed(
+      new dev.alvo.pieria.model.slots.ServedBy(slot, role, "fake-" + role.wire(), "fake-" + slot.wire()));
+  }
+
   @Override
   public List<UnifiedCandidate> extractUnified(Chunk chunk) {
     failIfUnavailable();
+    recordServed(dev.alvo.pieria.model.slots.Slot.SMALL);
     if (chunk == null || chunk.transcript() == null || chunk.transcript().isBlank()) {
       return List.of();
     }
@@ -295,6 +317,7 @@ public class FakeModelGateway implements ModelGateway {
   @Override
   public String synthesizeRecall(String query, List<RecallCandidate> candidates) {
     failIfUnavailable();
+    recordServed(dev.alvo.pieria.model.slots.Slot.BIG);
     int count = candidates == null ? 0 : candidates.size();
     return "Answer to '" + query + "' from " + count + " candidate(s).";
   }
@@ -346,8 +369,11 @@ public class FakeModelGateway implements ModelGateway {
       throw new ModelUnavailableException("fake summaries are unavailable");
     }
     summarizeCalls.add(input);
+    recordServed(dev.alvo.pieria.model.slots.Slot.BIG);
+    dev.alvo.pieria.model.slots.SlotRole forced = dev.alvo.pieria.model.slots.ModelRoleOverride.current();
     return "summary[" + input.level().name().toLowerCase(Locale.ROOT) + ":" + input.subjectPath()
-      + "] outlines=" + input.outlines().size() + " children=" + input.childSummaries().size();
+      + "] outlines=" + input.outlines().size() + " children=" + input.childSummaries().size()
+      + (forced == null ? "" : " via " + forced.wire());
   }
 
   @Override

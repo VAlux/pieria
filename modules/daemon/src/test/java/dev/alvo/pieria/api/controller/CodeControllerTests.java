@@ -20,6 +20,10 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import dev.alvo.pieria.api.error.GlobalExceptionHandler;
+import dev.alvo.pieria.model.slots.TestSlots;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -30,6 +34,11 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.is;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Tests for {@link CodeController}: the POST endpoint maps the request through the indexing service
@@ -40,6 +49,7 @@ class CodeControllerTests {
   private Path dbFile;
   private HikariDataSource dataSource;
   private CodeController controller;
+  private MockMvc mvc;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -69,7 +79,10 @@ class CodeControllerTests {
     CodeSummarizationService summarization =
       new CodeSummarizationService(memoryStore, new FakeModelGateway(), summarizationProperties);
     controller = new CodeController(service, summarization, summarizationProperties,
-      JsonMapper.builder().build(), new TaskRegistry());
+      JsonMapper.builder().build(), new TaskRegistry(), TestSlots.of(null, null, null));
+    mvc = MockMvcBuilders.standaloneSetup(controller)
+      .setMessageConverters(new org.springframework.http.converter.json.JacksonJsonHttpMessageConverter())
+      .setControllerAdvice(new GlobalExceptionHandler()).build();
   }
 
   @AfterEach
@@ -86,7 +99,7 @@ class CodeControllerTests {
 
   @Test
   void indexReturnsCountsAndStatusReflectsThem() {
-    CodeIndexRequest request = new CodeIndexRequest("tree1", false, null,
+    CodeIndexRequest request = new CodeIndexRequest("tree1", false, null, null,
       List.of(new FileDto("Bar.java", "java", "h1", "class Bar {}")));
 
     CodeIndexResponse response = controller.index("code", request);
@@ -96,13 +109,13 @@ class CodeControllerTests {
 
     // Re-sending the same file is skipped (unchanged); --reindex forces a re-parse.
     CodeIndexResponse unchanged = controller.index("code",
-      new CodeIndexRequest("tree1", false, null,
+      new CodeIndexRequest("tree1", false, null, null,
         List.of(new FileDto("Bar.java", "java", "h1", "class Bar {}"))));
     assertThat(unchanged.filesSkippedUnchanged()).isEqualTo(1);
     assertThat(unchanged.filesParsed()).isEqualTo(0);
 
     CodeIndexResponse forced = controller.index("code",
-      new CodeIndexRequest("tree1", true, null,
+      new CodeIndexRequest("tree1", true, null, null,
         List.of(new FileDto("Bar.java", "java", "h1", "class Bar {}"))));
     assertThat(forced.filesSkippedUnchanged()).isEqualTo(0);
     assertThat(forced.filesParsed()).isEqualTo(1);
@@ -112,6 +125,32 @@ class CodeControllerTests {
     assertThat(status.present()).isTrue();
     assertThat(status.files()).isEqualTo(1);
     assertThat(status.symbols()).isEqualTo(2);
+  }
+
+  private static final String FILES = "\"reindex\":false,\"files\":[{\"repoRelPath\":\"Bar.java\",\"language\":\"java\",\"content\":\"class Bar {}\"}]";
+
+  @Test
+  void useOtherThanPrimaryOrFallbackIsABadRequest() throws Exception {
+    mvc.perform(post("/v1/profiles/code/code/async").contentType("application/json")
+        .content("{\"use\":\"secondary\"," + FILES + "}"))
+      .andExpect(status().isBadRequest())
+      .andExpect(jsonPath("$.error", is("bad_request")))
+      .andExpect(jsonPath("$.message", containsString("primary")));
+  }
+
+  @Test
+  void forcingAFallbackTheSlotDoesNotHaveIsABadRequest() throws Exception {
+    mvc.perform(post("/v1/profiles/code/code/async").contentType("application/json")
+        .content("{\"use\":\"fallback\",\"summarize\":true," + FILES + "}"))
+      .andExpect(status().isBadRequest())
+      .andExpect(jsonPath("$.message", is("the big slot has no fallback to summarize with")));
+  }
+
+  @Test
+  void aKnownUseIsAccepted() throws Exception {
+    mvc.perform(post("/v1/profiles/code/code/async").contentType("application/json")
+        .content("{\"use\":\"primary\",\"summarize\":false," + FILES + "}"))
+      .andExpect(status().isAccepted());
   }
 
   @Test

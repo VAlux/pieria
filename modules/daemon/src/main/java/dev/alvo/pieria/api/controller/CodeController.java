@@ -10,6 +10,9 @@ import dev.alvo.pieria.code.CodeIndexingService.SourceFile;
 import dev.alvo.pieria.code.CodeSummarizationService;
 import dev.alvo.pieria.code.CodeSummarizationService.SummarizationResult;
 import dev.alvo.pieria.config.CodeSummarizationProperties;
+import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.task.TaskCancelledException;
 import dev.alvo.pieria.task.TaskRegistry;
 import jakarta.validation.Valid;
@@ -49,16 +52,39 @@ public class CodeController {
   private final CodeSummarizationProperties summarizationProperties;
   private final ObjectMapper objectMapper;
   private final TaskRegistry tasks;
+  private final ModelSlots modelSlots;
 
   public CodeController(CodeIndexingService indexing,
                         CodeSummarizationService summarization,
                         CodeSummarizationProperties summarizationProperties,
-                        ObjectMapper objectMapper, TaskRegistry tasks) {
+                        ObjectMapper objectMapper, TaskRegistry tasks, ModelSlots modelSlots) {
     this.indexing = indexing;
     this.summarization = summarization;
     this.summarizationProperties = summarizationProperties;
     this.objectMapper = objectMapper;
     this.tasks = tasks;
+    this.modelSlots = modelSlots;
+  }
+
+  /**
+   * The role {@code use} forces on the big slot, or {@code null} when it is absent. Anything but
+   * {@code primary} or {@code fallback} is a 400, and so is {@code fallback} on a slot that has none:
+   * the caller finds out now, not from a task that fails later.
+   */
+  private SlotRole forcedRole(String use, boolean summarize) {
+    if (use == null) {
+      return null;
+    }
+    SlotRole role;
+    try {
+      role = SlotRole.fromWire(use);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("use must be \"primary\" or \"fallback\", was: " + use);
+    }
+    if (role == SlotRole.FALLBACK && summarize && modelSlots.snapshot(Slot.BIG).fallback() == null) {
+      throw new IllegalArgumentException("the big slot has no fallback to summarize with");
+    }
+    return role;
   }
 
   private static List<SourceFile> toSourceFiles(CodeIndexRequest request) {
@@ -113,6 +139,8 @@ public class CodeController {
       ? request.summarize()
       : summarizationProperties.enabled();
 
+    SlotRole forcedRole = forcedRole(request.use(), summarize);
+
     String kind = label == null || label.isBlank() ? "code" : label;
     UUID taskId = tasks.submit(kind, name, progress -> {
       var code = progress.lane("code");
@@ -121,7 +149,7 @@ public class CodeController {
       SummarizationResult summaries = SummarizationResult.empty();
       if (summarize) {
         try {
-          summaries = summarization.summarize(name, files, code);
+          summaries = summarization.summarize(name, files, code, forcedRole);
         } catch (TaskCancelledException e) {
           throw e;
         } catch (RuntimeException e) {

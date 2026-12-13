@@ -353,6 +353,25 @@ class ProfileApiTests {
   }
 
   @Test
+  void recallResponseNamesTheAnsweringModel() throws Exception {
+    remember();
+    stubModel().setServing(new dev.alvo.pieria.model.slots.ServedBy(dev.alvo.pieria.model.slots.Slot.BIG,
+      dev.alvo.pieria.model.slots.SlotRole.FALLBACK, "cloud", "gpt-big"));
+    try {
+      mvc.perform(post("/v1/profiles/alice/recall")
+          .contentType("application/json")
+          .content("{\"query\":\"tea\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.answeredBy.slot", is("big")))
+        .andExpect(jsonPath("$.answeredBy.role", is("fallback")))
+        .andExpect(jsonPath("$.answeredBy.provider", is("cloud")))
+        .andExpect(jsonPath("$.answeredBy.model", is("gpt-big")));
+    } finally {
+      stubModel().setServing(null);
+    }
+  }
+
+  @Test
   void recallWithDebugReturnsProvenanceAndChannels() throws Exception {
     remember();
     mvc.perform(post("/v1/profiles/alice/recall")

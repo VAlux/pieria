@@ -49,6 +49,7 @@ class IngestionServiceTests {
   private JdbcClient jdbc;
   private SqliteMemoryStore store;
   private IngestionService service;
+  private FakeModelGateway gateway;
 
   private static PieriaProperties props() {
     return props(VerifyMode.ALWAYS);
@@ -82,7 +83,8 @@ class IngestionServiceTests {
     store = new SqliteMemoryStore(jdbc);
     TranscriptNormalizer normalizer = new TranscriptNormalizer();
     Chunker chunker = new Chunker(normalizer);
-    service = new IngestionService(store, new FakeModelGateway(), normalizer, chunker,
+    gateway = new FakeModelGateway();
+    service = new IngestionService(store, gateway, normalizer, chunker,
       EffectiveConfigResolver.withoutOverrides(props()));
   }
 
@@ -110,6 +112,18 @@ class IngestionServiceTests {
     // not the ingest time, which for a back-filled transcript is years out.
     assertTrue(stored.getFirst().payload().contains("\"stated_at\":\"2023-05-25T13:14:00Z\""),
       "payload should record the speaking time, was: " + stored.getFirst().payload());
+  }
+
+  @Test
+  void ingestStampsServingSmallModel() {
+    gateway.setServingRole(dev.alvo.pieria.model.slots.SlotRole.FALLBACK);
+
+    List<Memory> stored = service.ingest("proj", "s1",
+      List.of(msg("user", "I love coffee"), msg("assistant", "noted")));
+
+    String payload = stored.getFirst().payload();
+    assertTrue(payload.contains("\"generated_by\":[{\"slot\":\"small\",\"role\":\"fallback\","
+      + "\"provider\":\"fake-fallback\",\"model\":\"fake-small\"}]"), "was: " + payload);
   }
 
   @Test

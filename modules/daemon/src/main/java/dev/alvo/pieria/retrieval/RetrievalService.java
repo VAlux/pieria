@@ -16,6 +16,8 @@ import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.retrieval.RetrievalDiagnostics.ChannelDiagnostics;
 import dev.alvo.pieria.retrieval.RetrievalDiagnostics.RerankDiagnostics;
@@ -365,7 +367,8 @@ public class RetrievalService {
         timings.analysisMs(), timings.embeddingMs(), timings.channelsMs(), timings.fusionMs(), timings.rerankMs(),
         timings.temporalMs(), timings.synthesisMs(), timings.totalMs());
       return new RecallResult(answer.value(), temporalCandidates(fused.value(), snapshot), temporal.value(), evidence,
-        diagnostics, snapshot, timings, channelDiagnostics);
+        diagnostics, snapshot, timings, channelDiagnostics,
+        answer.value() == null ? null : answeredBy(inferenceUsage));
 
     } finally {
       usageBinding.close();
@@ -779,6 +782,15 @@ public class RetrievalService {
     return fused.stream()
       .map(c -> owners.containsKey(c.memory().id()) ? c.ownedBy(owners.get(c.memory().id())) : c)
       .toList();
+  }
+
+  /**
+   * The member of the big slot that answered this recall. Synthesis is the only big-slot call of a
+   * recall, so the accumulator bound to it holds exactly the member that wrote the answer, or the
+   * last one when it moved to the fallback in between.
+   */
+  private static ServedBy answeredBy(InferenceUsageAccumulator usage) {
+    return usage.servedBy(Slot.BIG).stream().reduce((_, last) -> last).orElse(null);
   }
 
   private String synthesize(String query, List<RecallCandidate> fused, List<TemporalFact> temporalFacts,

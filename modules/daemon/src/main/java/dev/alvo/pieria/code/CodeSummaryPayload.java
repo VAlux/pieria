@@ -1,5 +1,7 @@
 package dev.alvo.pieria.code;
 
+import dev.alvo.pieria.model.slots.ServedBy;
+
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,6 +24,14 @@ public final class CodeSummaryPayload {
    * order; {@code path} is omitted when null (the architecture overview has no path).
    */
   public static String write(String level, String path, String hash) {
+    return write(level, path, hash, java.util.List.of());
+  }
+
+  /**
+   * As {@link #write(String, String, String)}, plus {@code generated_by}: the members that wrote the
+   * summary, each as {@link ServedBy#toPayload}. Omitted when {@code servedBy} is empty.
+   */
+  public static String write(String level, String path, String hash, java.util.Collection<ServedBy> servedBy) {
     StringBuilder sb = new StringBuilder();
     sb.append("{\"source\":\"code-summary\"");
     sb.append(",\"level\":\"").append(esc(level)).append('"');
@@ -29,6 +39,22 @@ public final class CodeSummaryPayload {
       sb.append(",\"path\":\"").append(esc(path)).append('"');
     }
     sb.append(",\"hash\":\"").append(esc(hash)).append('"');
+    if (!servedBy.isEmpty()) {
+      sb.append(",\"generated_by\":[");
+      boolean first = true;
+      for (ServedBy member : servedBy) {
+        sb.append(first ? "" : ",").append('{');
+        boolean firstField = true;
+        for (var field : member.toPayload().entrySet()) {
+          sb.append(firstField ? "" : ",").append('"').append(field.getKey()).append("\":\"")
+            .append(esc(field.getValue())).append('"');
+          firstField = false;
+        }
+        sb.append('}');
+        first = false;
+      }
+      sb.append(']');
+    }
     sb.append('}');
     return sb.toString();
   }

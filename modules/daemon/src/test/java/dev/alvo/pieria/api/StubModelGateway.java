@@ -22,6 +22,11 @@ import java.util.Locale;
 class StubModelGateway implements ModelGateway {
 
   private boolean unavailable;
+  private dev.alvo.pieria.model.slots.ServedBy serving;
+
+  void setServing(dev.alvo.pieria.model.slots.ServedBy serving) {
+    this.serving = serving;
+  }
 
   void setUnavailable(boolean unavailable) {
     this.unavailable = unavailable;
@@ -29,6 +34,9 @@ class StubModelGateway implements ModelGateway {
 
   @Override
   public String synthesizeRecall(String query, List<RecallCandidate> candidates) {
+    if (serving != null) {
+      dev.alvo.pieria.model.usage.InferenceUsageSink.current().recordServed(serving);
+    }
     if (unavailable) {
       throw new ModelUnavailableException("model down");
     }

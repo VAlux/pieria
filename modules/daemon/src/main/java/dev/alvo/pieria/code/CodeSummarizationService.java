@@ -8,6 +8,11 @@ import dev.alvo.pieria.ingestion.IngestProgressListener;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.ModelGateway.CodeSummaryInput;
 import dev.alvo.pieria.model.ModelGateway.CodeSummaryLevel;
+import dev.alvo.pieria.model.slots.ModelRoleOverride;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
+import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.tools.Hash;
 import org.jspecify.annotations.NonNull;
@@ -81,11 +86,14 @@ public class CodeSummarizationService {
    * Summarize the batch into the named profile per the configured granularity. Files must already
    * be indexed (the prompts draw on the derived {@code code:file:} facts). Reports one
    * {@code "summarize"} progress tick per target. Never throws.
+   *
+   * <p>With a {@code forcedRole} every target is summarized again whatever its hash says, and each
+   * call runs on that role of the big slot only (no fallover), so a role can be tried on purpose.
    */
   public SummarizationResult summarize(String profileName, List<SourceFile> files,
-                                       IngestProgressListener progress) {
+                                       IngestProgressListener progress, SlotRole forcedRole) {
     try {
-      return doSummarize(profileName, files == null ? List.of() : files, progress);
+      return doSummarize(profileName, files == null ? List.of() : files, progress, forcedRole);
     } catch (RuntimeException e) {
       log.warn("code summarization aborted ({}); index result unaffected", e.toString());
       return SummarizationResult.empty();
@@ -93,7 +101,7 @@ public class CodeSummarizationService {
   }
 
   private SummarizationResult doSummarize(String profileName, List<SourceFile> files,
-                                          IngestProgressListener progress) {
+                                          IngestProgressListener progress, SlotRole forcedRole) {
     if (files.isEmpty()) {
       return SummarizationResult.empty();
     }
@@ -141,7 +149,7 @@ public class CodeSummarizationService {
       for (SourceFile file : files) {
         String hash = PROMPT_VERSION + ":" + fileHashes.get(file.repoRelPath());
         switch (summarizeTarget(profileId, TOPIC_FILE_PREFIX + file.repoRelPath(), "file",
-          file.repoRelPath(), hash, () -> fileInput(profileId, file))) {
+          file.repoRelPath(), hash, forcedRole, () -> fileInput(profileId, file))) {
           case STORED -> stored++;
           case SKIPPED -> skipped++;
           case FAILED -> failed++;
@@ -155,7 +163,7 @@ public class CodeSummarizationService {
       for (var entry : byModule.entrySet()) {
         String module = entry.getKey();
         switch (summarizeTarget(profileId, TOPIC_MODULE_PREFIX + module, "module",
-          module, moduleHashes.get(module), () -> moduleInput(profileId, module, entry.getValue()))) {
+          module, moduleHashes.get(module), forcedRole, () -> moduleInput(profileId, module, entry.getValue()))) {
           case STORED -> stored++;
           case SKIPPED -> skipped++;
           case FAILED -> failed++;
@@ -165,7 +173,7 @@ public class CodeSummarizationService {
     }
 
     switch (summarizeTarget(profileId, TOPIC_ARCHITECTURE, "architecture",
-      null, archHash, () -> architectureInput(profileId, profileName, byModule))) {
+      null, archHash, forcedRole, () -> architectureInput(profileId, profileName, byModule))) {
       case STORED -> stored++;
       case SKIPPED -> skipped++;
       case FAILED -> failed++;
@@ -182,22 +190,29 @@ public class CodeSummarizationService {
    * otherwise call the model and store the keyed fact (superseding the stale summary).
    */
   private Outcome summarizeTarget(String profileId, String topicKey, String level, String path,
-                                  String hash, java.util.function.Supplier<CodeSummaryInput> input) {
+                                  String hash, SlotRole forcedRole,
+                                  java.util.function.Supplier<CodeSummaryInput> input) {
     try {
       List<Memory> active = store.findActiveByTopicKey(profileId, MemoryType.FACT, topicKey);
-      if (!active.isEmpty()
+      if (forcedRole == null && !active.isEmpty()
         && CodeSummaryPayload.hash(active.getFirst().payload()).filter(hash::equals).isPresent()) {
         return Outcome.SKIPPED;
       }
 
-      String text = gateway.summarizeCode(input.get());
+      // A fresh accumulator catches which member of the big slot wrote this summary.
+      InferenceUsageAccumulator usage = new InferenceUsageAccumulator();
+      String text;
+      try (InferenceUsageSink.Binding ignored = InferenceUsageSink.bind(usage);
+           ModelRoleOverride.Binding forced = forcedRole == null ? null : ModelRoleOverride.force(forcedRole)) {
+        text = gateway.summarizeCode(input.get());
+      }
       if (text == null || text.isBlank()) {
         log.warn("code summary for {} came back blank; skipping store", topicKey);
         return Outcome.FAILED;
       }
 
       Memory memory = Memory.of(MemoryType.FACT, text.strip(), CodeIndexingService.CODE_SESSION,
-        topicKey, CodeSummaryPayload.write(level, path, hash));
+        topicKey, CodeSummaryPayload.write(level, path, hash, usage.servedBy(Slot.BIG)));
       store.store(profileId, memory);
       return Outcome.STORED;
     } catch (RuntimeException e) {

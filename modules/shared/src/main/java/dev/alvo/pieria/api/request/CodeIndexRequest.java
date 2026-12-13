@@ -19,11 +19,15 @@ import java.util.List;
  * <p>{@code summarize} controls the LLM code-narrative pass after indexing (async endpoint only):
  * {@code null} follows the daemon's {@code pieria.code.summarization.enabled} config;
  * {@code true}/{@code false} force it on/off for this run.
+ *
+ * <p>{@code use} is {@code "primary"} or {@code "fallback"} (or {@code null}): summarize every file
+ * again, whatever its hash says, on that role of the big slot only, to try a role on purpose.
  */
 public record CodeIndexRequest(
   String treeHash,
   boolean reindex,
   Boolean summarize,
+  String use,
   @NotEmpty @Valid List<FileDto> files) {
 
   public record FileDto(
