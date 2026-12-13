@@ -1,9 +1,11 @@
 package dev.alvo.pieria.evaluation;
 
 import dev.alvo.pieria.PieriaApplication;
+import dev.alvo.pieria.model.slots.ModelSlotRegistry;
 import dev.alvo.pieria.model.slots.ModelSlots;
-import dev.alvo.pieria.model.slots.Slot;
-import dev.alvo.pieria.model.slots.SlotMember;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.SlotState;
+import dev.alvo.pieria.model.slots.StoredAssignment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
@@ -13,6 +15,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,16 +51,14 @@ public final class LiveDaemon implements AutoCloseable {
     this.baseUrl = Objects.requireNonNull(baseUrl, "baseUrl");
   }
 
-  /** Boots the daemon on a random loopback port against a fresh temp database. */
-  public static LiveDaemon start() {
-    return start(null);
-  }
-
   /**
    * Boots the daemon with {@code configFile} (nullable) layered over the bundled defaults, so the
-   * benchmark measures the pipeline the operator actually deploys rather than the shipped defaults.
+   * benchmark measures the pipeline the operator actually deploys rather than the shipped defaults,
+   * then saves the providers and slots of {@code modelsFile} (nullable; without it the seeded local
+   * provider runs). A models file that changes the embedding model needs one restart to promote it,
+   * so the daemon is started again over the same home when anything is left pending.
    */
-  public static LiveDaemon start(Path configFile) {
+  public static LiveDaemon start(Path configFile, Path modelsFile) {
     EvalHome home = EvalHome.create();
 
     SpringApplication application = new SpringApplication(PieriaApplication.class);
@@ -72,22 +73,28 @@ public final class LiveDaemon implements AutoCloseable {
       // owns the daemon's whole lifecycle, so there is no external client to wait for.
       "--server.shutdown=immediate"));
     args.addAll(home.springArgs(configFile));
+    String[] argv = args.toArray(String[]::new);
 
-    ConfigurableApplicationContext context;
+    ConfigurableApplicationContext context = null;
     try {
-      context = application.run(args.toArray(String[]::new));
-    } catch (RuntimeException e) {
-      home.close();
-      throw e;
-    }
-
-    try {
+      context = application.run(argv);
+      if (modelsFile != null) {
+        ModelSlotRegistry registry = context.getBean(ModelSlotRegistry.class);
+        EvalModels.read(modelsFile).apply(registry);
+        if (registry.assignments().stream().anyMatch(StoredAssignment::pending)) {
+          log.info("restarting the eval daemon to apply the embedding model from {}", modelsFile);
+          context.close();
+          context = application.run(argv);
+        }
+      }
       int port = ((WebServerApplicationContext) context).getWebServer().getPort();
       String baseUrl = "http://127.0.0.1:" + port;
       log.info("live eval daemon up at {} (home {})", baseUrl, home.root());
       return new LiveDaemon(context, home, baseUrl);
     } catch (RuntimeException e) {
-      context.close();
+      if (context != null) {
+        context.close();
+      }
       home.close();
       throw e;
     }
@@ -98,17 +105,23 @@ public final class LiveDaemon implements AutoCloseable {
     return baseUrl;
   }
 
-  /** Non-secret provider/model identity persisted with the benchmark report. */
+  /**
+   * Non-secret model identity persisted with the benchmark report: each slot's primary and fallback
+   * as {@code provider · model}, by provider name and never by URL.
+   */
   public Map<String, String> modelMetadata() {
-    ModelSlots slots = context.getBean(ModelSlots.class);
-    SlotMember small = slots.snapshot(Slot.SMALL).primary();
     Map<String, String> metadata = new LinkedHashMap<>();
-    metadata.put("provider", small.provider().name());
-    metadata.put("providerType", small.provider().dialect().wire());
-    metadata.put("extractionModel", small.assignment().model());
-    metadata.put("synthesisModel", slots.snapshot(Slot.BIG).primary().assignment().model());
-    metadata.put("embeddingModel", slots.snapshot(Slot.EMBEDDING).primary().assignment().model());
-    return Map.copyOf(metadata);
+    for (SlotState state : context.getBean(ModelSlots.class).states()) {
+      metadata.put(state.slot().wire() + " primary", describe(state.primary()));
+      if (state.fallback() != null) {
+        metadata.put(state.slot().wire() + " fallback", describe(state.fallback()));
+      }
+    }
+    return Collections.unmodifiableMap(metadata);
+  }
+
+  private static String describe(ServedBy member) {
+    return member.providerName() + " \u00b7 " + member.model();
   }
 
   @Override

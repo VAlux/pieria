@@ -2,7 +2,6 @@ package dev.alvo.pieria.model.slots;
 
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.model.ProviderProbeService;
-import dev.alvo.pieria.model.ProviderProbeService.TierResult;
 import dev.alvo.pieria.tools.ProviderUrls;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
@@ -17,9 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -115,6 +111,13 @@ public class ModelSlotRegistry {
 
   public List<ProviderConnection> providers() {
     return repo.providers();
+  }
+
+  /**
+   * Every saved assignment, running and pending.
+   */
+  public List<StoredAssignment> assignments() {
+    return repo.assignments();
   }
 
   /**
@@ -231,35 +234,6 @@ public class ModelSlotRegistry {
     return repo.assignments().stream()
       .map(s -> providers.get(s.assignment().providerId()))
       .anyMatch(p -> p != null && !p.isLoopback());
-  }
-
-  /**
-   * Probes the three slots on a draft of the small slot's running provider, for the console's
-   * pre-save provider test. Blank fields keep the running value; a blank key borrows the saved one
-   * only for the saved base URL. The embedding result says whether its width matches the index.
-   */
-  public List<TierResult> probeRunningDraft(String dialect, String baseUrl, String apiKey, String apiVersion,
-                                            String smallModel, String bigModel, String embeddingModel) {
-    SlotMember small = slots.snapshot(Slot.SMALL).primary();
-    ProviderConnection running = small.provider();
-    ProviderConnection draft = new ProviderConnection(running.id(), running.name(),
-      blank(dialect) ? running.dialect() : ProviderDialect.fromWire(dialect),
-      blank(baseUrl) ? running.baseUrl() : baseUrl.strip(),
-      blank(apiKey) ? null : apiKey,
-      blank(apiVersion) ? running.apiVersion() : apiVersion.strip(),
-      1);
-    String smallName = blank(smallModel) ? small.assignment().model() : smallModel.strip();
-    String big = blank(bigModel) ? slots.snapshot(Slot.BIG).primary().assignment().model() : bigModel.strip();
-    EmbeddingSpec index = runningEmbedding;
-    String embedding = blank(embeddingModel) ? index.model() : embeddingModel.strip();
-    try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-      Future<TierResult> smallResult = pool.submit(() -> probe.probe(draft, Slot.SMALL, smallName));
-      Future<TierResult> bigResult = pool.submit(() -> probe.probe(draft, Slot.BIG, big));
-      Future<TierResult> vectors = pool.submit(() -> probe.probe(draft, Slot.EMBEDDING, embedding));
-      return List.of(smallResult.get(), bigResult.get(), vectors.get().comparedTo(index.dimension()));
-    } catch (Exception e) {
-      throw new IllegalStateException("provider probe was interrupted", e);
-    }
   }
 
   private SlotUpdate updateChat(Slot slot, ModelAssignment primary, ModelAssignment fallback, boolean clearFallback) {
@@ -439,7 +413,7 @@ public class ModelSlotRegistry {
     ProviderConnection provider = requireProvider(a.providerId());
     String model = requireModel(a);
     requirePrices(a);
-    TierResult result = probe.probe(provider, Slot.EMBEDDING, model);
+    ProviderProbeService.TierResult result = probe.probe(provider, Slot.EMBEDDING, model);
     if (!result.reachable() || result.embeddingDimensions() == null || result.embeddingDimensions() <= 0) {
       String reason = result.error() == null ? "it returned no vector" : result.error();
       throw new SlotValidationException("could not probe the embedding model '" + model + "': " + reason);

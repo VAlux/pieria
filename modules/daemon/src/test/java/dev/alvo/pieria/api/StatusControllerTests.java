@@ -9,7 +9,11 @@ import dev.alvo.pieria.config.FirstRunProperties;
 import dev.alvo.pieria.api.request.RecallMode;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.StorageProperties;
+import dev.alvo.pieria.model.ProviderProbeService;
+import dev.alvo.pieria.model.slots.InMemoryProviderRepository;
+import dev.alvo.pieria.model.slots.ModelSlotRegistry;
 import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.ModelSlotsService;
 import dev.alvo.pieria.model.slots.ProviderDialect;
 import dev.alvo.pieria.model.slots.TestRegistry;
 import dev.alvo.pieria.setup.BootstrapService;
@@ -26,6 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.is;
@@ -51,10 +56,13 @@ class StatusControllerTests {
       // Mirrors the store rather than being hardcoded: the CI smoke test treats vectorSearch:true as
       // proof the native image loaded sqlite-vec, so a stub that reports false must serialize false.
       .andExpect(jsonPath("$.vectorSearch", is(false)))
-      .andExpect(jsonPath("$.modelProvider", is("test-provider")))
-      .andExpect(jsonPath("$.extractionModel", is("small")))
-      .andExpect(jsonPath("$.synthesisModel", is("large")))
-      .andExpect(jsonPath("$.embeddingModel", is("embed")))
+      .andExpect(jsonPath("$.slots[0].slot", is("small")))
+      .andExpect(jsonPath("$.slots[0].primary.providerName", is("test-provider")))
+      .andExpect(jsonPath("$.slots[0].primary.model", is("small")))
+      .andExpect(jsonPath("$.slots[0].serving", is("primary")))
+      .andExpect(jsonPath("$.slots[1].primary.model", is("large")))
+      .andExpect(jsonPath("$.slots[2].primary.model", is("embed")))
+      .andExpect(jsonPath("$.slots[2].primary.embeddingDimension", is(1024)))
       .andExpect(jsonPath("$.vectorizationOutboxDepth", is(0)))
       .andExpect(jsonPath("$.setup.directoriesReady", is(true)))
       .andExpect(jsonPath("$.setup.configDir", notNullValue()))
@@ -62,8 +70,8 @@ class StatusControllerTests {
       .andExpect(jsonPath("$.setup.runtimeDir", notNullValue()))
       .andExpect(jsonPath("$.host", is("127.0.0.1")))
       .andExpect(jsonPath("$.port", is(8077)))
-      .andExpect(jsonPath("$.providerLabel", is("test-provider")))
-      .andExpect(jsonPath("$.providerType", is("openai")))
+      .andExpect(jsonPath("$.modelProvider").doesNotExist())
+      .andExpect(jsonPath("$.providerType").doesNotExist())
       .andExpect(jsonPath("$.apiVersion", is(dev.alvo.pieria.api.ApiVersion.CURRENT)))
       .andExpect(jsonPath("$.daemonVersion", notNullValue()))
       .andExpect(jsonPath("$.restart.supported", notNullValue()));
@@ -82,10 +90,8 @@ class StatusControllerTests {
         false, 0.4, true, 30, 400, 4000L, 1.0),
       null);
     private final ModelSlots slots = TestRegistry.emptySlots();
-
-    Wiring() {
+    private final ModelSlotRegistry registry =
       TestRegistry.with(slots, "http://localhost:11434", ProviderDialect.OPENAI, "embed", 1024);
-    }
 
     @Bean
     PieriaProperties pieriaProperties() {
@@ -120,7 +126,9 @@ class StatusControllerTests {
     StatusService statusService(BootstrapService setupService, StorageProperties storage,
                                 PieriaProperties pieria, MemoryStore store) {
       return new StatusService(setupService, storage, pieria, store,
-        new org.springframework.mock.env.MockEnvironment(), new dev.alvo.pieria.daemon.DaemonSupervisor(), slots);
+        new org.springframework.mock.env.MockEnvironment(), new dev.alvo.pieria.daemon.DaemonSupervisor(),
+        new ModelSlotsService(registry, slots, new ProviderProbeService(new InMemoryProviderRepository()),
+          Clock.systemUTC()));
     }
 
     private static Path createTempRoot() {

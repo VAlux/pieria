@@ -1,5 +1,6 @@
 package dev.alvo.pieria.api.controller;
 
+import dev.alvo.pieria.api.conversion.ModelSlotsResponses;
 import dev.alvo.pieria.api.response.StatusResponse;
 import dev.alvo.pieria.api.response.StatusResponse.Setup;
 import dev.alvo.pieria.status.StatusService;
@@ -31,10 +32,7 @@ public class StatusController {
       status.databaseFile(),
       status.backend(),
       status.vectorSearch(),
-      status.provider(),
-      status.extractionModel(),
-      status.synthesisModel(),
-      status.embedding(),
+      status.slots().stream().map(ModelSlotsResponses::slot).toList(),
       status.outboxDepth(),
       new Setup(
         status.setup().enabled(),
@@ -47,8 +45,6 @@ public class StatusController {
         status.setup().paths().runtimeDir().toString()),
       status.host(),
       status.port(),
-      status.provider(),
-      status.providerType(),
       status.apiVersion(),
       status.daemonVersion(),
       new StatusResponse.Restart(status.restartMechanism() != null, status.restartMechanism()));

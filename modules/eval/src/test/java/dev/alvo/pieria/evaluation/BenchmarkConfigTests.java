@@ -17,6 +17,7 @@ class BenchmarkConfigTests {
 		// No --config: the run uses the daemon's bundled defaults, not the operator's config file.
 		assertThat(config.configFile()).isNull();
 		assertThat(config.configPath()).isNull();
+		assertThat(config.modelsPath()).isNull();
 		assertThat(config.conversations()).isZero();
 		assertThat(config.conversationIds()).isEmpty();
 		assertThat(config.sessions()).isZero();
@@ -32,13 +33,14 @@ class BenchmarkConfigTests {
 	@Test
 	void parsesEveryFlag() {
 		BenchmarkConfig config = BenchmarkConfig.parse(
-			"--dataset=/tmp/locomo.json", "--config=/tmp/pieria.properties",
+			"--dataset=/tmp/locomo.json", "--config=/tmp/pieria.properties", "--models=/tmp/models.json",
 			"--conversations=3", "--sessions=2", "--questions=15",
 			"--categories=1,4", "--runs=2", "--recall-limit=25", "--out=/tmp/reports", "--no-judge",
 			"--dry-run");
 
 		assertThat(config.datasetPath()).hasToString("/tmp/locomo.json");
 		assertThat(config.configPath()).hasToString("/tmp/pieria.properties");
+		assertThat(config.modelsPath()).hasToString("/tmp/models.json");
 		assertThat(config.conversations()).isEqualTo(3);
 		assertThat(config.sessions()).isEqualTo(2);
 		assertThat(config.questions()).isEqualTo(15);

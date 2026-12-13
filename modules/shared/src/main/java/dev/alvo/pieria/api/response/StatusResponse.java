@@ -1,8 +1,11 @@
 package dev.alvo.pieria.api.response;
 
+import java.util.List;
+
 /**
  * Local operational status for the daemon. Intended for localhost use; no provider URLs, tokens, or
- * secrets are included.
+ * secrets are included. {@code slots} names each slot's providers and models and which member is
+ * serving.
  *
  * <p>{@code vectorSearch} reports whether the sqlite-vec extension actually loaded. Vector search
  * degrades silently to FTS-only when it does not, so this is the one signal that distinguishes a
@@ -12,16 +15,11 @@ public record StatusResponse(String status,
                              String databasePath,
                              String backend,
                              boolean vectorSearch,
-                             String modelProvider,
-                             String extractionModel,
-                             String synthesisModel,
-                             String embeddingModel,
+                             List<SlotsResponse.SlotView> slots,
                              Long vectorizationOutboxDepth,
                              Setup setup,
                              String host,
                              int port,
-                             String providerLabel,
-                             String providerType,
                              int apiVersion,
                              String daemonVersion,
                              Restart restart) {

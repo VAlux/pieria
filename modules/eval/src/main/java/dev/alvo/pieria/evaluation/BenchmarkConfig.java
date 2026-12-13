@@ -19,6 +19,7 @@ import java.util.List;
 public record BenchmarkConfig(
 	String dataset,
 	String configFile,
+	String modelsFile,
 	int conversations,
 	List<String> conversationIds,
 	int sessions,
@@ -40,6 +41,9 @@ public record BenchmarkConfig(
 		  --config=<path>           daemon config file to benchmark against (e.g. your installed
 		                            pieria.properties). Without it the run uses the daemon's bundled
 		                            defaults, which may not be the pipeline you actually deploy.
+		  --models=<path>           JSON file of model providers and slots to run with (see
+		                            EvalModels). Without it the run uses the seeded local Ollama
+		                            provider and its default models.
 		  --conversations=<n|ids>   first n conversations, or a comma-separated sample_id list
 		                            (e.g. --conversations=3 or --conversations=conv-26,conv-30)
 		  --sessions=<n>            keep only sessions 1..n of each conversation; questions whose
@@ -74,6 +78,11 @@ public record BenchmarkConfig(
 		return configFile == null || configFile.isBlank() ? null : Path.of(configFile);
 	}
 
+	/** The models file to apply after the daemon starts, or {@code null} for the seeded defaults. */
+	public Path modelsPath() {
+		return modelsFile == null || modelsFile.isBlank() ? null : Path.of(modelsFile);
+	}
+
 	public Path outputPath() {
 		return Path.of(outputDirectory);
 	}
@@ -86,6 +95,7 @@ public record BenchmarkConfig(
 	public static BenchmarkConfig parse(String... args) {
 		String dataset = DEFAULT_DATASET;
 		String configFile = null;
+		String modelsFile = null;
 		int conversations = 0;
 		List<String> conversationIds = List.of();
 		int sessions = 0;
@@ -119,6 +129,7 @@ public record BenchmarkConfig(
 			switch (flag) {
 				case "dataset" -> dataset = requireText(value, flag);
 				case "config" -> configFile = requireText(value, flag);
+				case "models" -> modelsFile = requireText(value, flag);
 				case "conversations" -> {
 					// Either a count ("3") or an explicit sample_id list ("conv-26,conv-30").
 					requireText(value, flag);
@@ -140,7 +151,7 @@ public record BenchmarkConfig(
 			}
 		}
 
-		return new BenchmarkConfig(dataset, configFile, conversations, conversationIds, sessions,
+		return new BenchmarkConfig(dataset, configFile, modelsFile, conversations, conversationIds, sessions,
 			questions, categories, runs, recallLimit, out, judge, dryRun);
 	}
 

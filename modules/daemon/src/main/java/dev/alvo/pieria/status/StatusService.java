@@ -4,21 +4,21 @@ import dev.alvo.pieria.api.ApiVersion;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.StorageProperties;
 import dev.alvo.pieria.daemon.DaemonSupervisor;
-import dev.alvo.pieria.model.slots.ModelSlots;
-import dev.alvo.pieria.model.slots.Slot;
-import dev.alvo.pieria.model.slots.SlotMember;
+import dev.alvo.pieria.model.slots.ModelSlotsService;
+import dev.alvo.pieria.model.slots.ModelSlotsService.SlotOverview;
 import dev.alvo.pieria.setup.BootstrapService;
 import dev.alvo.pieria.setup.BootstrapService.SetupState;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.OptionalLong;
 
 /**
  * Aggregates daemon readiness for {@code /pieria-status}: setup state (via {@link BootstrapService}),
- * the configured backend/model identifiers, whether vector search actually came up, and the
- * vectorization outbox backlog. The outbox probe
+ * the backend, each model slot and which of its members is serving, whether vector search actually
+ * came up, and the vectorization outbox backlog. The outbox probe
  * is fail-open — a backend that does not support it (or a transient store error) yields no backlog
  * figure rather than a 500, so status stays informational.
  */
@@ -31,7 +31,7 @@ public class StatusService {
   private final MemoryStore store;
   private final Environment environment;
   private final DaemonSupervisor supervisor;
-  private final ModelSlots slots;
+  private final ModelSlotsService models;
   private final String daemonVersion;
 
   public StatusService(BootstrapService setupService,
@@ -40,21 +40,20 @@ public class StatusService {
                        MemoryStore store,
                        Environment environment,
                        DaemonSupervisor supervisor,
-                       ModelSlots slots) {
+                       ModelSlotsService models) {
     this.setupService = setupService;
     this.storage = storage;
     this.pieria = pieria;
     this.store = store;
     this.environment = environment;
     this.supervisor = supervisor;
-    this.slots = slots;
+    this.models = models;
     String version = StatusService.class.getPackage().getImplementationVersion();
     this.daemonVersion = version == null || version.isBlank() ? "dev" : version;
   }
 
   public StatusView status() {
     SetupState state = setupService.setupState();
-    SlotMember small = slots.snapshot(Slot.SMALL).primary();
     OptionalLong outboxDepth = outboxDepth();
 
     return new StatusView(
@@ -62,15 +61,11 @@ public class StatusService {
       state.paths().databaseFile().toString(),
       storage.backend(),
       store.isVectorSearchAvailable(),
-      small.provider().name(),
-      small.assignment().model(),
-      slots.snapshot(Slot.BIG).primary().assignment().model(),
-      slots.snapshot(Slot.EMBEDDING).primary().assignment().model(),
+      models.slots(),
       outboxDepth.isPresent() ? outboxDepth.getAsLong() : null,
       state,
       pieria.daemon().host(),
       boundPort(),
-      small.provider().dialect().wire(),
       ApiVersion.CURRENT,
       daemonVersion,
       supervisor.mechanism());
@@ -95,15 +90,11 @@ public class StatusService {
     String databaseFile,
     String backend,
     boolean vectorSearch,
-    String provider,
-    String extractionModel,
-    String synthesisModel,
-    String embedding,
+    List<SlotOverview> slots,
     Long outboxDepth,
     SetupState setup,
     String host,
     int port,
-    String providerType,
     int apiVersion,
     String daemonVersion,
     String restartMechanism) {

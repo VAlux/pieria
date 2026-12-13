@@ -3,6 +3,7 @@ package dev.alvo.pieria.evaluation;
 import dev.alvo.pieria.PieriaApplication;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.OpenAiModelGateway;
+import dev.alvo.pieria.model.slots.ModelSlotRegistry;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -19,11 +20,11 @@ import java.util.Objects;
  * <p>Like the daemon under test it runs against a throwaway {@link EvalHome}, so judging never opens
  * the operator's real store. No storage or pipeline is engaged here — only the model gateway is
  * reused, to judge answers already recorded by the daemon run. The context is started lazily by
- * {@link #fromSpring()} and must be {@link #close() closed} by the caller.
+ * {@link #fromSpring(Path, Path)} and must be {@link #close() closed} by the caller.
  *
- * <p>To judge against a different provider (e.g. a hosted OpenAI baseline), point
- * {@link #fromSpring(Path)} at a config file naming it, or bypass this class and hand any
- * {@link ModelGateway} to {@link JudgeRunner}.
+ * <p>To judge against a different provider (e.g. a hosted OpenAI baseline), hand
+ * {@link #fromSpring(Path, Path)} a models file whose {@code big} slot names it, or bypass this class
+ * and hand any {@link ModelGateway} to {@link JudgeRunner}.
  */
 public final class LiveModelGatewayFactory implements AutoCloseable {
 
@@ -39,10 +40,11 @@ public final class LiveModelGatewayFactory implements AutoCloseable {
   }
 
   /**
-   * Boots the judge against the same {@code configFile} (nullable) as the daemon under test, so the
-   * judge model is the one that config names rather than the bundled default.
+   * Boots the judge against the same {@code configFile} and {@code modelsFile} (both nullable) as the
+   * daemon under test, so the judge runs on the {@code big} slot that models file names rather than
+   * the seeded default.
    */
-  public static LiveModelGatewayFactory fromSpring(Path configFile) {
+  public static LiveModelGatewayFactory fromSpring(Path configFile, Path modelsFile) {
     EvalHome home = EvalHome.create();
     SpringApplication application = new SpringApplication(PieriaApplication.class);
     application.setWebApplicationType(WebApplicationType.NONE);
@@ -56,6 +58,9 @@ public final class LiveModelGatewayFactory implements AutoCloseable {
     }
 
     try {
+      if (modelsFile != null) {
+        EvalModels.read(modelsFile).apply(context.getBean(ModelSlotRegistry.class));
+      }
       return new LiveModelGatewayFactory(context, home, context.getBean(OpenAiModelGateway.class));
     } catch (RuntimeException e) {
       context.close();

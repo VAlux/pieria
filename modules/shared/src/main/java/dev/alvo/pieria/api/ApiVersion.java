@@ -8,7 +8,7 @@ package dev.alvo.pieria.api;
  */
 public final class ApiVersion {
 
-  public static final int CURRENT = 3;
+  public static final int CURRENT = 4;
 
   private ApiVersion() {
   }

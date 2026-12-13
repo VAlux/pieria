@@ -68,6 +68,13 @@ public final class BenchmarkRunner {
       return;
     }
 
+    Path modelsFile = config.modelsPath();
+    if (modelsFile != null && !Files.isRegularFile(modelsFile)) {
+      System.err.println("models file not found: " + modelsFile.toAbsolutePath());
+      System.exit(2);
+      return;
+    }
+
     List<EvaluationFixture> fixtures =
       new LoCoMoBenchmarkAdapter(new ObjectMapper()).load(dataset, config);
     if (fixtures.isEmpty()) {
@@ -83,7 +90,7 @@ public final class BenchmarkRunner {
 
     List<List<ConversationReport>> runs = new ArrayList<>(config.runs());
     Map<String, String> models;
-    try (LiveDaemon daemon = LiveDaemon.start(configFile)) {
+    try (LiveDaemon daemon = LiveDaemon.start(configFile, modelsFile)) {
       DaemonEvalClient client = new DaemonEvalClient(daemon.baseUrl());
       if (!client.healthy()) {
         throw new IllegalStateException("the eval daemon did not become healthy at " + daemon.baseUrl());
@@ -101,7 +108,7 @@ public final class BenchmarkRunner {
     // down by the time the judge context boots — the two never compete for the model provider.
     Spend judgeSpend = Spend.NONE;
     if (config.judge()) {
-      try (LiveModelGatewayFactory judge = LiveModelGatewayFactory.fromSpring(configFile)) {
+      try (LiveModelGatewayFactory judge = LiveModelGatewayFactory.fromSpring(configFile, modelsFile)) {
         JudgeRunner judgeRunner = new JudgeRunner(judge.gateway());
         runs.replaceAll(judgeRunner::judge);
         judgeSpend = judgeRunner.spend();

@@ -19,13 +19,13 @@ public class DefaultProviderSeeder {
   static final String BASE_URL = "http://127.0.0.1:11434";
   static final String API_KEY = "ollama";
   static final String API_VERSION = "2024-10-21";
-  static final int MAX_CONCURRENT_CALLS = 8;
+  public static final int MAX_CONCURRENT_CALLS = 8;
   static final String SMALL_MODEL = "qwen3.5:9b-mlx";
   static final String BIG_MODEL = "gemma4:12b-mlx";
   static final String EMBEDDING_MODEL = "mxbai-embed-large";
   static final int EMBEDDING_DIMENSION = 1024;
-  static final String DISABLED_EFFORT = "none";
-  static final String ENABLED_EFFORT = "";
+  public static final String DISABLED_EFFORT = "none";
+  public static final String ENABLED_EFFORT = "";
 
   private static final Logger LOGGER = LoggerFactory.getLogger(DefaultProviderSeeder.class);
 

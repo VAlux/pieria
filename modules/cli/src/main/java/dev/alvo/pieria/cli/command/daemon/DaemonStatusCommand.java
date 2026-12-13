@@ -1,6 +1,7 @@
 package dev.alvo.pieria.cli.command.daemon;
 
 import dev.alvo.pieria.api.response.HealthResponse;
+import dev.alvo.pieria.api.response.SlotsResponse;
 import dev.alvo.pieria.api.response.StatusResponse;
 import dev.alvo.pieria.cli.log.Logger;
 import dev.alvo.pieria.client.exception.DaemonUnavailableException;
@@ -14,7 +15,7 @@ import java.util.concurrent.Callable;
 /**
  * {@code pieria status} — report whether the daemon is running and, when it is, a rich
  * operational snapshot drawn from {@code /pieria-health} (overall health, db, model provider) and
- * {@code /pieria-status} (backend, models, paths, vectorization backlog).
+ * {@code /pieria-status} (backend, model slots, paths, vectorization backlog).
  *
  * <p>Exit codes: {@code 0} up, {@code 5} reachable-but-degraded, {@code 3} unreachable — so scripts
  * can distinguish the three states.
@@ -55,6 +56,35 @@ public final class DaemonStatusCommand implements Callable<Integer> {
     }
   }
 
+  private static String slotLabel(String slot) {
+    return slot.isEmpty() ? "Model" : Character.toUpperCase(slot.charAt(0)) + slot.substring(1) + " model";
+  }
+
+  /**
+   * {@code provider · model}, then the fallback, and a marker while the slot is serving its fallback.
+   */
+  private static String describe(SlotsResponse.SlotView slot) {
+    StringBuilder text = new StringBuilder(member(slot.primary()));
+    if (slot.fallback() != null) {
+      text.append(", fallback ").append(member(slot.fallback()));
+    }
+    if ("fallback".equals(slot.serving())) {
+      text.append(" [on fallback");
+      if (slot.cooldownUntil() != null) {
+        text.append(" until ").append(slot.cooldownUntil());
+      }
+      text.append(']');
+    }
+    if (slot.pendingPrimary() != null) {
+      text.append(" (after restart: ").append(member(slot.pendingPrimary())).append(')');
+    }
+    return text.toString();
+  }
+
+  private static String member(SlotsResponse.AssignmentView member) {
+    return member == null ? "—" : member.providerName() + " · " + member.model();
+  }
+
   private void printReport(HealthResponse health, StatusResponse status) {
     if (health != null) {
       line("Health", health.status());
@@ -70,10 +100,9 @@ public final class DaemonStatusCommand implements Callable<Integer> {
     // Called out explicitly because the daemon falls back to FTS-only without failing when the
     // sqlite-vec extension does not load; "disabled" here is the visible symptom.
     line("Vector search", status.vectorSearch() ? "enabled" : "disabled");
-    line("Provider", status.modelProvider());
-    line("Extraction model", status.extractionModel());
-    line("Synthesis model", status.synthesisModel());
-    line("Embedding", status.embeddingModel());
+    if (status.slots() != null) {
+      status.slots().forEach(slot -> line(slotLabel(slot.slot()), describe(slot)));
+    }
     line("Database path", status.databasePath());
     line("Vectorization backlog",
       status.vectorizationOutboxDepth() == null ? "unknown" : status.vectorizationOutboxDepth().toString());

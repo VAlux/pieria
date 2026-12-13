@@ -2,7 +2,12 @@ package dev.alvo.pieria.harvest;
 
 import com.zaxxer.hikari.HikariDataSource;
 import dev.alvo.pieria.config.HarvestProperties;
+import dev.alvo.pieria.model.slots.ModelAssignment;
+import dev.alvo.pieria.model.slots.ModelSlotRegistry;
+import dev.alvo.pieria.model.slots.ProviderConnection;
 import dev.alvo.pieria.model.slots.ProviderDialect;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.model.slots.TestRegistry;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
@@ -565,6 +570,22 @@ class HarvestSourceServiceTests {
   @Test
   void remoteProviderIsReported() {
     assertThat(service("https://api.openai.com").usesRemoteModelProvider()).isTrue();
+  }
+
+  @Test
+  void harvestTreatsRemoteFallbackAsRemote() {
+    ModelSlotRegistry models = TestRegistry.with("http://127.0.0.1:11434", ProviderDialect.OPENAI, "embed", 1024);
+    HarvestSourceService local = new HarvestSourceService(store, memories,
+      new HarvesterRegistry(new HarvestPaths(temp.resolve("harvesters"), temp.resolve("no-bin"))), secrets,
+      ingestor, scheduler, runs, authorizations, models);
+    assertThat(local.usesRemoteModelProvider()).isFalse();
+
+    ProviderConnection remote = models.createProvider(new ProviderConnection(null, "remote", ProviderDialect.OPENAI,
+      "https://api.example.com", "remote-key", "", 4));
+    models.updateSlot(Slot.BIG, null, new ModelAssignment(Slot.BIG, SlotRole.FALLBACK, remote.id(), "remote-big",
+      "none", "", 0.0, 0.0, null), false, false);
+
+    assertThat(local.usesRemoteModelProvider()).isTrue();
   }
 
   @Test
