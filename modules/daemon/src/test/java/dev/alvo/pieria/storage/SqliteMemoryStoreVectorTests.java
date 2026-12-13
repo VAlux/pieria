@@ -33,6 +33,8 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -179,6 +181,71 @@ class SqliteMemoryStoreVectorTests {
     assertEquals(id, store.drainOutbox(1).getFirst().memoryId());
     store.upsertEmbedding(id, vec(0f, 1f, 0f, 0f));
     assertEquals(1, vecRows(id));
+  }
+
+  @Test
+  void embeddingProviderChangeWithSameModelKeepsVectors() {
+    VecExtension.requireLoaded(store.isVectorSearchAvailable());
+    var transactions = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+    new SqliteVectorIndex(jdbc, cap, models("embed"), store, transactions).initialize();
+    Profile profile = store.getOrCreateProfile("provider-move");
+    String id = store.store(profile.id(), Memory.of(MemoryType.FACT, "Keeps its vector", "s", null, null)).stored().id();
+    store.completeVectorization(id, vec(1f, 0f, 0f, 0f));
+
+    ModelSlotRegistry moved = TestRegistry.with("https://other.example/v1", ProviderDialect.OPENAI, "embed", DIM);
+    new SqliteVectorIndex(jdbc, cap, moved, store, transactions).initialize();
+
+    assertTrue(store.embeddingsFor(profile.id(), List.of(id)).containsKey(id));
+    assertEquals(1, vecRows(id));
+    assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM vectorization_outbox").query(Integer.class).single());
+  }
+
+  @Test
+  void acknowledgedWidthChangeRebuildsAtNewWidth() {
+    VecExtension.requireLoaded(store.isVectorSearchAvailable());
+    var transactions = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+    new SqliteVectorIndex(jdbc, cap, models("embed"), store, transactions).initialize();
+    Profile profile = store.getOrCreateProfile("width-change");
+    String id = store.store(profile.id(), Memory.of(MemoryType.FACT, "Gets re-embedded", "s", null, null)).stored().id();
+    store.completeVectorization(id, vec(1f, 0f, 0f, 0f));
+
+    ModelSlotRegistry promoted = TestRegistry.started(withPendingEmbedding("wide-embed", 768));
+    assertNotNull(promoted.previousEmbeddingIfPromoted());
+    new SqliteVectorIndex(jdbc, cap, promoted, store, transactions).initialize();
+
+    String ddl = jdbc.sql("SELECT sql FROM sqlite_master WHERE name = 'memories_vec'").query(String.class).single();
+    assertTrue(ddl.contains("FLOAT[768]"), ddl);
+    assertEquals(id, store.drainOutbox(1).getFirst().memoryId());
+    assertTrue(store.embeddingsFor(profile.id(), List.of(id)).isEmpty());
+  }
+
+  @Test
+  void unexpectedWidthMismatchStillRefusesToStart() {
+    VecExtension.requireLoaded(store.isVectorSearchAvailable());
+    var transactions = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+    ModelSlotRegistry wide = TestRegistry.with("http://localhost:11434", ProviderDialect.OPENAI, "embed", 768);
+    assertNull(wide.previousEmbeddingIfPromoted());
+
+    var failure = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+      () -> new SqliteVectorIndex(jdbc, cap, wide, store, transactions).initialize());
+
+    assertTrue(failure.getMessage().contains("the embedding slot"), failure.getMessage());
+  }
+
+  private static dev.alvo.pieria.model.slots.InMemoryProviderRepository withPendingEmbedding(String model, int dimension) {
+    var repo = new dev.alvo.pieria.model.slots.InMemoryProviderRepository();
+    var provider = new dev.alvo.pieria.model.slots.ProviderConnection("test", "test-provider", ProviderDialect.OPENAI,
+      "http://localhost:11434", "test-key", "2024-10-21", 4);
+    repo.seed(provider, List.of(
+      new dev.alvo.pieria.model.slots.ModelAssignment(dev.alvo.pieria.model.slots.Slot.SMALL,
+        dev.alvo.pieria.model.slots.SlotRole.PRIMARY, "test", "small", "none", "", 0.0, 0.0, null),
+      new dev.alvo.pieria.model.slots.ModelAssignment(dev.alvo.pieria.model.slots.Slot.BIG,
+        dev.alvo.pieria.model.slots.SlotRole.PRIMARY, "test", "large", "none", "", 0.0, 0.0, null),
+      new dev.alvo.pieria.model.slots.ModelAssignment(dev.alvo.pieria.model.slots.Slot.EMBEDDING,
+        dev.alvo.pieria.model.slots.SlotRole.PRIMARY, "test", "embed", "", "", 0.0, 0.0, DIM)));
+    repo.putAssignment(new dev.alvo.pieria.model.slots.ModelAssignment(dev.alvo.pieria.model.slots.Slot.EMBEDDING,
+      dev.alvo.pieria.model.slots.SlotRole.PRIMARY, "test", model, "", "", 0.0, 0.0, dimension), true);
+    return repo;
   }
 
   // Startup runs before the HTTP port binds, so it must not scan the store for missing vectors:

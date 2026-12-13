@@ -34,9 +34,11 @@ import java.util.regex.Pattern;
  * because deleting tens of thousands of vec0 rows took most of a minute and the daemon looked dead.
  * The backfill only adds missing rows, so it waits until the daemon is serving.
  *
- * <p>If the configured embedding dimension conflicts with an already-existing {@code memories_vec}
- * of a different width, startup fails with a clear error (re-embedding the store at a new width is
- * an explicit, deliberate operation — see / 18).
+ * <p>The index identity is the embedding model and its width, not the provider that serves it, so
+ * moving a model to another provider keeps its vectors. If the embedding slot's width conflicts with
+ * an already-existing {@code memories_vec} of a different width, startup fails with a clear error,
+ * unless the slot registry promoted an approved change at this start, in which case the table is
+ * dropped and recreated at the new width and every memory is queued again.
  */
 @Component
 @DependsOnDatabaseInitialization
@@ -51,6 +53,7 @@ public class SqliteVectorIndex {
   private final String modelIdentity;
   private final TransactionTemplate writes;
   private final MemoryStore store;
+  private final boolean widthChangeApproved;
 
   public SqliteVectorIndex(JdbcClient jdbc,
                            VecCapability vecCapability,
@@ -61,9 +64,8 @@ public class SqliteVectorIndex {
     this.vecCapability = vecCapability;
     ModelSlotRegistry.EmbeddingSpec embedding = models.runningEmbedding();
     this.dimension = embedding.dimension();
-    var provider = embedding.provider();
-    this.modelIdentity = Hash.hash128(provider.baseUrl(), "\n", provider.dialect().wire(),
-      "\n", embedding.model(), "\n", Integer.toString(dimension));
+    this.widthChangeApproved = models.previousEmbeddingIfPromoted() != null;
+    this.modelIdentity = Hash.hash128(embedding.model(), "\n", Integer.toString(dimension));
     this.writes = new TransactionTemplate(transactions);
     this.store = store;
   }
@@ -72,6 +74,9 @@ public class SqliteVectorIndex {
   public void initialize() {
     writes.executeWithoutResult(_ -> {
       if (vecCapability.isLoaded()) {
+        if (widthChangeApproved && existingWidth().filter(width -> width != dimension).isPresent()) {
+          jdbc.sql("DROP TABLE memories_vec").update();
+        }
         verifyDimensionOrFail();
         createVectorTable();
       }
@@ -130,26 +135,25 @@ public class SqliteVectorIndex {
 
   /**
    * If a {@code memories_vec} table already exists with a different {@code FLOAT[n]} width than the
-   * configured dimension, fail fast: silently mixing widths would corrupt KNN results.
+   * embedding slot's, fail fast: silently mixing widths would corrupt KNN results. A width change
+   * the person approved is rebuilt before this runs.
    */
   private void verifyDimensionOrFail() {
-    Optional<String> existingDdl = jdbc.sql(
-        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'memories_vec'")
+    existingWidth().filter(width -> width != dimension).ifPresent(existing -> {
+      throw new IllegalStateException(
+        "Embedding dimension mismatch: memories_vec was created with FLOAT[" + existing
+          + "] but the embedding slot's width is " + dimension
+          + ". Change the width through the embedding slot so the change is approved and the index "
+          + "rebuilt, or restore the original width.");
+    });
+  }
+
+  private Optional<Integer> existingWidth() {
+    return jdbc.sql("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'memories_vec'")
       .query(String.class)
-      .optional();
-    if (existingDdl.isEmpty() || existingDdl.get() == null) {
-      return;
-    }
-    Matcher matcher = FLOAT_WIDTH.matcher(existingDdl.get());
-    if (matcher.find()) {
-      int existing = Integer.parseInt(matcher.group(1));
-      if (existing != dimension) {
-        throw new IllegalStateException(
-          "Embedding dimension mismatch: memories_vec was created with FLOAT[" + existing
-            + "] but the embedding slot's width is " + dimension
-            + ". Re-embedding at a new width is a deliberate operation; drop memories_vec and "
-            + "re-vectorize, or restore the original dimension.");
-      }
-    }
+      .optional()
+      .map(FLOAT_WIDTH::matcher)
+      .filter(Matcher::find)
+      .map(matcher -> Integer.parseInt(matcher.group(1)));
   }
 }
