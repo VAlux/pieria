@@ -715,7 +715,7 @@ public class SqliteMemoryStore implements MemoryStore {
     jdbc.sql("DELETE FROM ingest_ledger WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM profile_config WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM profile_usage WHERE profile_id = ?").param(profileId).update();
-    jdbc.sql("DELETE FROM profile_inference_usage WHERE profile_id = ?").param(profileId).update();
+    jdbc.sql("DELETE FROM profile_inference_spend WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("""
       DELETE FROM profile_audit_events
       WHERE profile_id = ? OR profile_name = (SELECT name FROM profiles WHERE id = ?)
@@ -959,10 +959,10 @@ public class SqliteMemoryStore implements MemoryStore {
     requireProfileForWrite(profileId);
     String now = Instant.now().toString();
     usage.forEach((tier, u) -> jdbc.sql("""
-        INSERT INTO profile_inference_usage \
-        (profile_id, tier, calls, prompt_tokens, completion_tokens, updated_at) \
-        VALUES (?, ?, ?, ?, ?, ?) \
-        ON CONFLICT (profile_id, tier) DO UPDATE SET \
+        INSERT INTO profile_inference_spend \
+        (profile_id, tier, role, provider_name, model, calls, prompt_tokens, completion_tokens, cost, updated_at) \
+        VALUES (?, ?, 'primary', '', '', ?, ?, ?, 0, ?) \
+        ON CONFLICT (profile_id, tier, role, provider_name, model) DO UPDATE SET \
         calls = calls + excluded.calls, \
         prompt_tokens = prompt_tokens + excluded.prompt_tokens, \
         completion_tokens = completion_tokens + excluded.completion_tokens, \
@@ -974,8 +974,9 @@ public class SqliteMemoryStore implements MemoryStore {
   @Override
   public Map<InferenceTier, TierUsage> inferenceUsage(String profileId) {
     return jdbc.sql("""
-        SELECT tier, calls, prompt_tokens, completion_tokens \
-        FROM profile_inference_usage WHERE profile_id = ?""")
+        SELECT tier, SUM(calls) AS calls, SUM(prompt_tokens) AS prompt_tokens, \
+        SUM(completion_tokens) AS completion_tokens \
+        FROM profile_inference_spend WHERE profile_id = ? GROUP BY tier""")
       .param(profileId)
       .query((rs, _) -> Map.entry(
         InferenceTier.valueOf(rs.getString("tier")),
