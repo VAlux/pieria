@@ -54,7 +54,8 @@ class OpenAiModelGatewayOriginPromptTests {
   }
 
   private static OpenAiModelGateway gateway(CapturingChatModel extraction, CapturingChatModel synthesis) {
-    PieriaProperties properties = new PieriaProperties(null, null, null,
+    PieriaProperties properties = new PieriaProperties(null, null,
+      new PieriaProperties.Provider("http://localhost:11434", "ollama", "ollama", "openai", "2024-10-21"),
       new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, null, null, null),
       null, null, null);
     return new OpenAiModelGateway(

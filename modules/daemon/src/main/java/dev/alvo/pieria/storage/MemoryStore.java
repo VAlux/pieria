@@ -37,7 +37,7 @@ import dev.alvo.pieria.domain.temporal.ConflictDecision;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.ingestion.model.OutboxEntry;
 import dev.alvo.pieria.model.usage.InferenceTier;
-import dev.alvo.pieria.model.usage.TierUsage;
+import dev.alvo.pieria.model.usage.UsageLine;
 import dev.alvo.pieria.retrieval.model.RecallCandidate;
 import dev.alvo.pieria.tools.Tokens;
 
@@ -301,19 +301,20 @@ public interface MemoryStore {
 
   /**
    * Accumulate one operation's real provider token usage into the profile's lifetime inference-spend
-   * counters, per {@link InferenceTier}. {@code usage} is a per-tier snapshot of an
-   * {@code InferenceUsageAccumulator}; an empty map is a no-op. Best-effort and accounting-only — a
-   * no-op for backends that do not track spend.
+   * counters, per {@link InferenceTier} and serving member. {@code lines} come from an
+   * {@code InferenceUsageAccumulator}; each line's cost is added as priced when it was recorded and
+   * an empty list is a no-op. Best-effort and accounting-only — a no-op for backends that do not
+   * track spend.
    */
-  default void recordInferenceUsage(String profileId, Map<InferenceTier, TierUsage> usage) {
+  default void recordInferenceUsage(String profileId, List<UsageLine> lines) {
   }
 
   /**
-   * The profile's lifetime inference-spend counters keyed by tier, or an empty map when the backend
-   * does not track spend or the profile has no rows yet.
+   * The profile's lifetime inference-spend lines, one per tier and serving member, or an empty list
+   * when the backend does not track spend or the profile has no rows yet.
    */
-  default Map<InferenceTier, TierUsage> inferenceUsage(String profileId) {
-    return Map.of();
+  default List<UsageLine> inferenceUsage(String profileId) {
+    return List.of();
   }
 
   /**

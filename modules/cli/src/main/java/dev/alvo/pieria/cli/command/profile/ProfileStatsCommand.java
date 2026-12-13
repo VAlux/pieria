@@ -3,6 +3,7 @@ package dev.alvo.pieria.cli.command.profile;
 import dev.alvo.pieria.api.response.ProfileStatsResponse;
 import dev.alvo.pieria.api.response.ProfileStatsResponse.ProfileImpact;
 import dev.alvo.pieria.api.response.ProfileStatsResponse.ProfileSpend;
+import dev.alvo.pieria.api.response.ProfileStatsResponse.ProfileSpend.ModelSpend;
 import dev.alvo.pieria.api.response.ProfileStatsResponse.ProfileSpend.TierSpend;
 import dev.alvo.pieria.client.ProfileClient;
 import picocli.CommandLine.Command;
@@ -92,8 +93,8 @@ public final class ProfileStatsCommand extends AbstractProfileCommand {
 
   /**
    * The "Inference spend" panel: the real provider tokens Pieria spent running the pipeline, broken
-   * down by model tier, with a per-million input/output cost estimate. The cost line shows only when
-   * at least one tier price is configured; the whole panel is omitted when nothing was spent or an
+   * down by model tier and by the model that served it, with the cost priced when each call was
+   * recorded. The cost line shows only when some recorded cost is above zero; the whole panel is omitted when nothing was spent or an
    * older daemon does not return the block.
    */
   private void renderSpend(ProfileSpend spend) {
@@ -105,6 +106,14 @@ public final class ProfileStatsCommand extends AbstractProfileCommand {
     for (TierSpend t : spend.tiers()) {
       line("  " + t.tier(), String.format(Locale.ROOT, "prompt %s   out %s   (%s calls)",
         humanize(t.promptTokens()), humanize(t.completionTokens()), humanize(t.calls())));
+      if (t.models() != null) {
+        for (ModelSpend m : t.models()) {
+          String cost = m.costUsd() > 0.0 ? String.format(Locale.ROOT, "   $%.4f", m.costUsd()) : "";
+          line("    " + m.role() + " " + m.provider() + "/" + m.model(),
+            String.format(Locale.ROOT, "prompt %s   out %s   (%s calls)%s",
+              humanize(m.promptTokens()), humanize(m.completionTokens()), humanize(m.calls()), cost));
+        }
+      }
     }
     long total = spend.totalPromptTokens() + spend.totalCompletionTokens();
     line("total", "~" + humanize(total) + " tokens");

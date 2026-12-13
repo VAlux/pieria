@@ -8,6 +8,7 @@ import dev.alvo.pieria.domain.profile.ProfileStats;
 import dev.alvo.pieria.domain.profile.ProfileUsage;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.TierUsage;
+import dev.alvo.pieria.model.usage.UsageLine;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.stereotype.Service;
 
@@ -18,9 +19,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Aggregates a profile's stats, lifetime impact counters, and per-tier inference spend, costing
- * spend with the configured tier prices. Owns the pricing math the {@code /stats} endpoint used to
- * do inline.
+ * Aggregates a profile's stats, lifetime impact counters, and per-tier inference spend, reporting
+ * spend per serving model as it was priced when recorded.
  */
 @Service
 public class ProfileStatsService {
@@ -94,45 +94,45 @@ public class ProfileStatsService {
   }
 
   /**
-   * Map the stored per-tier inference-spend counters to the spend view, costing each tier with its
-   * configured input/output prices. Returns {@code null} when nothing has been spent yet so the
-   * client renders no panel.
+   * Group the stored spend lines by tier, each with its serving models. Costs were priced when the
+   * calls were recorded, so no price is read here. Returns {@code null} when nothing has been spent
+   * yet so the client renders no panel.
    */
-  private SpendView spendOf(Map<InferenceTier, TierUsage> usage) {
-    if (usage == null || usage.isEmpty()) {
+  private SpendView spendOf(List<UsageLine> lines) {
+    if (lines == null || lines.isEmpty()) {
       return null;
     }
-    // Stats binds with @DefaultValue in production; guard null for tests that construct properties directly.
-    Map<String, PieriaProperties.Stats.TierPrice> prices =
-      (properties == null || properties.stats() == null) ? Map.of() : properties.stats().spend();
+    Map<InferenceTier, List<UsageLine>> byTier = new java.util.EnumMap<>(InferenceTier.class);
+    lines.forEach(line -> byTier.computeIfAbsent(line.tier(), _ -> new ArrayList<>()).add(line));
 
     List<TierSpendView> tiers = new ArrayList<>();
     long totalPrompt = 0;
     long totalCompletion = 0;
     double totalCost = 0.0;
-    boolean costAvailable = false;
 
-    for (Map.Entry<InferenceTier, TierUsage> entry : usage.entrySet()) {
-      String tierName = entry.getKey().name().toLowerCase(Locale.ROOT);
-      TierUsage u = entry.getValue();
-      PieriaProperties.Stats.TierPrice price = prices.get(tierName);
-
+    for (Map.Entry<InferenceTier, List<UsageLine>> entry : byTier.entrySet()) {
+      long calls = 0;
+      long prompt = 0;
+      long completion = 0;
       double cost = 0.0;
-      if (price != null) {
-        cost = u.promptTokens() / 1_000_000.0 * price.inputPrice()
-          + u.completionTokens() / 1_000_000.0 * price.outputPrice();
-        if (price.inputPrice() > 0.0 || price.outputPrice() > 0.0) {
-          costAvailable = true;
-        }
+      List<ModelSpendView> models = new ArrayList<>();
+      for (UsageLine line : entry.getValue()) {
+        TierUsage u = line.usage();
+        calls += u.calls();
+        prompt += u.promptTokens();
+        completion += u.completionTokens();
+        cost += line.cost();
+        models.add(new ModelSpendView(line.servedBy().role().wire(), line.servedBy().providerName(),
+          line.servedBy().model(), u.calls(), u.promptTokens(), u.completionTokens(), line.cost()));
       }
-
-      tiers.add(new TierSpendView(tierName, u.calls(), u.promptTokens(), u.completionTokens(), cost));
-      totalPrompt += u.promptTokens();
-      totalCompletion += u.completionTokens();
+      tiers.add(new TierSpendView(entry.getKey().name().toLowerCase(Locale.ROOT),
+        calls, prompt, completion, cost, models));
+      totalPrompt += prompt;
+      totalCompletion += completion;
       totalCost += cost;
     }
 
-    return new SpendView(tiers, totalPrompt, totalCompletion, totalCost, costAvailable);
+    return new SpendView(tiers, totalPrompt, totalCompletion, totalCost, totalCost > 0.0);
   }
 
   public record ImpactView(long recallCount, long tokensSaved,
@@ -140,7 +140,12 @@ public class ProfileStatsService {
                            int contextWindowTokens, double pricePerMillionTokens) {
   }
 
-  public record TierSpendView(String tier, long calls, long promptTokens, long completionTokens, double cost) {
+  public record TierSpendView(String tier, long calls, long promptTokens, long completionTokens, double cost,
+                              List<ModelSpendView> models) {
+  }
+
+  public record ModelSpendView(String role, String provider, String model, long calls, long promptTokens,
+                               long completionTokens, double cost) {
   }
 
   public record SpendView(List<TierSpendView> tiers, long totalPrompt, long totalCompletion,

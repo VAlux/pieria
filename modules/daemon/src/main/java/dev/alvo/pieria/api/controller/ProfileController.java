@@ -17,6 +17,7 @@ import dev.alvo.pieria.api.response.MemorySearchResponse;
 import dev.alvo.pieria.api.response.ProfileStatsResponse;
 import dev.alvo.pieria.api.response.ProfileStatsResponse.ProfileImpact;
 import dev.alvo.pieria.api.response.ProfileStatsResponse.ProfileSpend;
+import dev.alvo.pieria.api.response.ProfileStatsResponse.ProfileSpend.ModelSpend;
 import dev.alvo.pieria.api.response.ProfileStatsResponse.ProfileSpend.TierSpend;
 import dev.alvo.pieria.api.response.ProfileSummary;
 import dev.alvo.pieria.api.response.RecallResponse;
@@ -471,7 +472,11 @@ public class ProfileController {
 
     ProfileSpend spend = s.spend() == null ? null : new ProfileSpend(
       s.spend().tiers().stream()
-        .map(t -> new TierSpend(t.tier(), t.calls(), t.promptTokens(), t.completionTokens(), t.cost()))
+        .map(t -> new TierSpend(t.tier(), t.calls(), t.promptTokens(), t.completionTokens(), t.cost(),
+          t.models().stream()
+            .map(m -> new ModelSpend(m.role(), m.provider(), m.model(), m.calls(), m.promptTokens(),
+              m.completionTokens(), m.cost()))
+            .toList()))
         .toList(),
       s.spend().totalPrompt(),
       s.spend().totalCompletion(),

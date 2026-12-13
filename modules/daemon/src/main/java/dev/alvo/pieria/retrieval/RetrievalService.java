@@ -380,7 +380,7 @@ public class RetrievalService {
    */
   private void recordInferenceUsage(String profileId, InferenceUsageAccumulator usage) {
     try {
-      store.recordInferenceUsage(profileId, usage.snapshot());
+      store.recordInferenceUsage(profileId, usage.lines());
     } catch (RuntimeException e) {
       LOGGER.warn("recording recall inference usage failed ({}); continuing", e.toString());
     }

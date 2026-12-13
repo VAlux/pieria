@@ -45,7 +45,10 @@ import dev.alvo.pieria.domain.temporal.ConflictDecision;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.ingestion.model.OutboxEntry;
 import dev.alvo.pieria.model.usage.InferenceTier;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.model.usage.TierUsage;
+import dev.alvo.pieria.model.usage.UsageLine;
 import dev.alvo.pieria.retrieval.model.RecallCandidate;
 import dev.alvo.pieria.tools.FtsQuery;
 import dev.alvo.pieria.tools.TextSimilarity;
@@ -952,38 +955,44 @@ public class SqliteMemoryStore implements MemoryStore {
 
   @Override
   @Transactional
-  public void recordInferenceUsage(String profileId, Map<InferenceTier, TierUsage> usage) {
-    if (usage == null || usage.isEmpty()) {
+  public void recordInferenceUsage(String profileId, List<UsageLine> lines) {
+    if (lines == null || lines.isEmpty()) {
       return;
     }
     requireProfileForWrite(profileId);
     String now = Instant.now().toString();
-    usage.forEach((tier, u) -> jdbc.sql("""
+    lines.forEach(line -> jdbc.sql("""
         INSERT INTO profile_inference_spend \
         (profile_id, tier, role, provider_name, model, calls, prompt_tokens, completion_tokens, cost, updated_at) \
-        VALUES (?, ?, 'primary', '', '', ?, ?, ?, 0, ?) \
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
         ON CONFLICT (profile_id, tier, role, provider_name, model) DO UPDATE SET \
         calls = calls + excluded.calls, \
         prompt_tokens = prompt_tokens + excluded.prompt_tokens, \
         completion_tokens = completion_tokens + excluded.completion_tokens, \
+        cost = cost + excluded.cost, \
         updated_at = excluded.updated_at""")
-      .params(profileId, tier.name(), u.calls(), u.promptTokens(), u.completionTokens(), now)
+      .params(profileId, line.tier().name(), line.servedBy().role().wire(), line.servedBy().providerName(),
+        line.servedBy().model(), line.usage().calls(), line.usage().promptTokens(),
+        line.usage().completionTokens(), line.cost(), now)
       .update());
   }
 
   @Override
-  public Map<InferenceTier, TierUsage> inferenceUsage(String profileId) {
+  public List<UsageLine> inferenceUsage(String profileId) {
     return jdbc.sql("""
-        SELECT tier, SUM(calls) AS calls, SUM(prompt_tokens) AS prompt_tokens, \
-        SUM(completion_tokens) AS completion_tokens \
-        FROM profile_inference_spend WHERE profile_id = ? GROUP BY tier""")
+        SELECT tier, role, provider_name, model, calls, prompt_tokens, completion_tokens, cost \
+        FROM profile_inference_spend WHERE profile_id = ? \
+        ORDER BY tier, role, provider_name, model""")
       .param(profileId)
-      .query((rs, _) -> Map.entry(
-        InferenceTier.valueOf(rs.getString("tier")),
-        new TierUsage(rs.getLong("calls"), rs.getLong("prompt_tokens"), rs.getLong("completion_tokens"))))
-      .list().stream()
-      .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue,
-        (a, b) -> b, () -> new EnumMap<>(InferenceTier.class)));
+      .query((rs, _) -> {
+        InferenceTier tier = InferenceTier.valueOf(rs.getString("tier"));
+        return new UsageLine(tier,
+          new ServedBy(tier.slot(), SlotRole.fromWire(rs.getString("role")),
+            rs.getString("provider_name"), rs.getString("model")),
+          new TierUsage(rs.getLong("calls"), rs.getLong("prompt_tokens"), rs.getLong("completion_tokens")),
+          rs.getDouble("cost"));
+      })
+      .list();
   }
 
   @Override

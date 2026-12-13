@@ -14,6 +14,10 @@ import dev.alvo.pieria.ingestion.TranscriptNormalizer;
 import dev.alvo.pieria.ingestion.trace.TraceIngestionService;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.model.usage.UsageLine;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.TierUsage;
 import dev.alvo.pieria.retrieval.RetrievalService;
@@ -527,23 +531,28 @@ class ProfileApiTests {
   }
 
   @Test
-  void statsReportsInferenceSpendWithPerTierCost() throws Exception {
+  void statsReportsInferenceSpendPricedWhenRecorded() throws Exception {
     Profile p = store.getOrCreateProfile("spendtest");
-    store.recordInferenceUsage(p.id(), java.util.Map.of(
-      InferenceTier.EXTRACTION, new TierUsage(10, 1_000_000, 200_000),
-      InferenceTier.SYNTHESIS, new TierUsage(2, 500_000, 100_000)));
+    store.recordInferenceUsage(p.id(), java.util.List.of(
+      new UsageLine(InferenceTier.EXTRACTION,
+        new ServedBy(Slot.SMALL, SlotRole.PRIMARY, "main", "small-a"), new TierUsage(10, 1_000_000, 200_000), 0.42),
+      new UsageLine(InferenceTier.SYNTHESIS,
+        new ServedBy(Slot.BIG, SlotRole.PRIMARY, "main", "big-a"), new TierUsage(2, 500_000, 100_000), 6.0)));
 
     mvc.perform(get("/v1/profiles/spendtest/stats"))
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.spend.costAvailable", is(true)))
       .andExpect(jsonPath("$.spend.totalPromptTokens", is(1500000)))
       .andExpect(jsonPath("$.spend.totalCompletionTokens", is(300000)))
-      // extraction: 1.0*0.30 + 0.2*0.60 = 0.42; synthesis: 0.5*3.0 + 0.1*15.0 = 3.0; total 3.42.
-      .andExpect(jsonPath("$.spend.totalCostUsd", org.hamcrest.Matchers.closeTo(3.42, 1e-6)))
-      .andExpect(jsonPath("$.spend.tiers[?(@.tier=='extraction')].costUsd",
-        org.hamcrest.Matchers.contains(org.hamcrest.Matchers.closeTo(0.42, 1e-6))))
+      .andExpect(jsonPath("$.spend.totalCostUsd", org.hamcrest.Matchers.closeTo(6.42, 1e-6)))
+      .andExpect(jsonPath("$.spend.tiers[?(@.tier=='synthesis')].costUsd",
+        org.hamcrest.Matchers.contains(org.hamcrest.Matchers.closeTo(6.0, 1e-6))))
       .andExpect(jsonPath("$.spend.tiers[?(@.tier=='synthesis')].calls",
-        org.hamcrest.Matchers.contains(2)));
+        org.hamcrest.Matchers.contains(2)))
+      .andExpect(jsonPath("$.spend.tiers[?(@.tier=='synthesis')].models[0].provider",
+        org.hamcrest.Matchers.contains("main")))
+      .andExpect(jsonPath("$.spend.tiers[?(@.tier=='synthesis')].models[0].model",
+        org.hamcrest.Matchers.contains("big-a")));
   }
 
   private void storeFact(String profile, String content) throws Exception {

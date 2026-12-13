@@ -20,6 +20,8 @@ import dev.alvo.pieria.ingestion.model.UnifiedCandidate;
 import dev.alvo.pieria.ingestion.model.VerificationResult;
 import dev.alvo.pieria.ingestion.model.VerificationVerdict;
 import dev.alvo.pieria.model.provider.ModelProviderAdapter;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.retrieval.model.GraphEvidence;
@@ -154,7 +156,7 @@ public class OpenAiModelGateway implements ModelGateway {
    * Log prompt/completion/total token usage for a single model-call {@code stage}. Null-safe at
    * every level: a missing {@link ChatResponse}, metadata, or {@link Usage} simply logs zeros.
    */
-  private static void logTokenUsage(String stage, ChatResponse chatResponse) {
+  private void logTokenUsage(String stage, ChatResponse chatResponse) {
     int prompt = 0;
     int completion = 0;
     int total = 0;
@@ -166,7 +168,21 @@ public class OpenAiModelGateway implements ModelGateway {
     }
     LOGGER.info("model stage={} promptTokens={} completionTokens={} totalTokens={}",
       stage, prompt, completion, total);
-    InferenceUsageSink.current().add(InferenceTier.forStage(stage), prompt, completion, 1);
+    recordUsage(InferenceTier.forStage(stage), prompt, completion);
+  }
+
+  /**
+   * Record one call under the configured model of its tier. Replaced by the real serving member
+   * when calls route through model slots.
+   */
+  private void recordUsage(InferenceTier tier, long prompt, long completion) {
+    String model = switch (tier) {
+      case EXTRACTION -> properties.model().extractionModel();
+      case SYNTHESIS -> properties.model().synthesisModel();
+      case EMBEDDING -> properties.model().embedding();
+    };
+    ServedBy servedBy = new ServedBy(tier.slot(), SlotRole.PRIMARY, properties.provider().name(), model);
+    InferenceUsageSink.current().add(tier, servedBy, prompt, completion, 1, 0.0);
   }
 
   private static int nullToZero(Integer value) {
@@ -357,7 +373,7 @@ public class OpenAiModelGateway implements ModelGateway {
    * every level. Some providers (Ollama included) do not surface embedding usage over the
    * OpenAI-compatible API, so a zero/absent usage is expected and simply skipped.
    */
-  private static void logEmbeddingUsage(EmbeddingResponse response) {
+  private void logEmbeddingUsage(EmbeddingResponse response) {
     if (response == null) {
       return;
     }
@@ -367,7 +383,7 @@ public class OpenAiModelGateway implements ModelGateway {
     int completion = nullToZero(usage.getCompletionTokens());
     LOGGER.info("model stage=embed promptTokens={} completionTokens={} totalTokens={}",
       prompt, completion, nullToZero(usage.getTotalTokens()));
-    InferenceUsageSink.current().add(InferenceTier.EMBEDDING, prompt, completion, 1);
+    recordUsage(InferenceTier.EMBEDDING, prompt, completion);
   }
 
   /**
@@ -1295,7 +1311,7 @@ public class OpenAiModelGateway implements ModelGateway {
       logTokenUsage("synthesizeWiki", response);
       return response == null || response.getResult() == null ? "" : response.getResult().getOutput().getText();
     } catch (RuntimeException e) {
-      InferenceUsageSink.current().add(InferenceTier.SYNTHESIS, 0, 0, 1);
+      recordUsage(InferenceTier.SYNTHESIS, 0, 0);
       throw new ModelUnavailableException("Wiki provider unavailable", e);
     }
   }

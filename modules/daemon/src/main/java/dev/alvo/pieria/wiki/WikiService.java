@@ -223,7 +223,7 @@ public class WikiService {
       var usage=new InferenceUsageAccumulator();
       try(var ignored=InferenceUsageSink.bind(usage)) { embedding=models.embed(query); }
       catch(RuntimeException e) { degraded=true; }
-      finally { if(store.findProfile(name).isPresent()) store.recordInferenceUsage(p,usage.snapshot()); }
+      finally { if(store.findProfile(name).isPresent()) store.recordInferenceUsage(p,usage.lines()); }
     }
     float[] vector=embedding;boolean fallback=degraded;
     return store.readWiki(w->{

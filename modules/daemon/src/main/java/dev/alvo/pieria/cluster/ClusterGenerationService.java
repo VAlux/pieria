@@ -54,7 +54,7 @@ public class ClusterGenerationService {
   }
 
   private void recordUsage(String profileId,InferenceUsageAccumulator usage) {
-    try {store.recordInferenceUsage(profileId,usage.snapshot());}
+    try {store.recordInferenceUsage(profileId,usage.lines());}
     catch(RuntimeException ignored) { /* Accounting cannot fail a generation. */ }
   }
 

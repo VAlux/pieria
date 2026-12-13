@@ -79,7 +79,7 @@ public class WikiWorker {
         var usage=new InferenceUsageAccumulator();
         try(var ignored=InferenceUsageSink.bind(usage)) {return model.synthesizeWiki(input);}
         finally {
-          try {if(store.readWiki(w->w.exists(job.profileId()))) store.recordInferenceUsage(job.profileId(),usage.snapshot());}
+          try {if(store.readWiki(w->w.exists(job.profileId()))) store.recordInferenceUsage(job.profileId(),usage.lines());}
           catch(RuntimeException ignored) {LOG.warn("wiki usage job={} unavailable",job.id());}
         }
       });

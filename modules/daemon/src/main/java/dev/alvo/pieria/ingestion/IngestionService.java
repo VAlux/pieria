@@ -593,7 +593,7 @@ public class IngestionService {
    */
   private void recordInferenceUsage(String profileId, InferenceUsageAccumulator usage) {
     try {
-      store.recordInferenceUsage(profileId, usage.snapshot());
+      store.recordInferenceUsage(profileId, usage.lines());
     } catch (RuntimeException e) {
       log.warn("recording ingest inference usage failed ({}); continuing", e.toString());
     }

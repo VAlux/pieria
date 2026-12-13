@@ -70,16 +70,16 @@ public record ProfileStatsResponse(String name,
   /**
    * Per-profile "inference spend": the real provider token usage Pieria incurred running the model
    * pipeline, broken down by model tier (extraction / synthesis / embedding). Tokens are the
-   * provider-reported prompt/completion counts (not the chars/4 heuristic). Per-tier {@code costUsd}
-   * is pre-computed server-side from the configured per-tier input/output prices; {@code costAvailable}
-   * is {@code true} only when at least one tier has a non-zero price configured, so the client knows
-   * whether to render the cost line.
+   * provider-reported prompt/completion counts (not the chars/4 heuristic). Each cost is priced when
+   * the call is recorded, from the price of the model that served it; {@code costAvailable} is
+   * {@code true} only when some recorded cost is above zero, so the client knows whether to render
+   * the cost line.
    *
    * @param tiers                 per-tier spend, in tier order; empty tiers are omitted
    * @param totalPromptTokens     Σ prompt (input) tokens across tiers
    * @param totalCompletionTokens Σ completion (output) tokens across tiers
-   * @param totalCostUsd          Σ per-tier cost; {@code 0} when no prices are configured
-   * @param costAvailable         whether any tier has a configured price (controls cost display)
+   * @param totalCostUsd          Σ per-tier cost; {@code 0} when no served model has a price
+   * @param costAvailable         whether any recorded cost is above zero (controls cost display)
    */
   public record ProfileSpend(List<TierSpend> tiers,
                              long totalPromptTokens,
@@ -94,13 +94,35 @@ public record ProfileStatsResponse(String name,
      * @param calls            number of model calls recorded for the tier
      * @param promptTokens     provider-reported input tokens
      * @param completionTokens provider-reported output tokens
-     * @param costUsd          cost for this tier from its configured input/output prices
+     * @param costUsd          cost for this tier, as priced when each call was recorded
+     * @param models           the same spend split by the model that served it
      */
     public record TierSpend(String tier,
                             long calls,
                             long promptTokens,
                             long completionTokens,
-                            double costUsd) {
+                            double costUsd,
+                            List<ModelSpend> models) {
+    }
+
+    /**
+     * One serving model's share of a tier's spend.
+     *
+     * @param role             "primary" or "fallback"
+     * @param provider         saved provider name
+     * @param model            model name
+     * @param calls            number of model calls it served
+     * @param promptTokens     provider-reported input tokens
+     * @param completionTokens provider-reported output tokens
+     * @param costUsd          cost priced when each call was recorded
+     */
+    public record ModelSpend(String role,
+                             String provider,
+                             String model,
+                             long calls,
+                             long promptTokens,
+                             long completionTokens,
+                             double costUsd) {
     }
   }
 }

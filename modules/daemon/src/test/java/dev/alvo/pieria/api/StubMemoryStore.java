@@ -26,6 +26,7 @@ import dev.alvo.pieria.domain.profile.ProfileStats;
 import dev.alvo.pieria.domain.sleep.SleepStamp;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.TierUsage;
+import dev.alvo.pieria.model.usage.UsageLine;
 import dev.alvo.pieria.retrieval.model.RecallCandidate;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.api.response.RevisionResponse;
@@ -48,7 +49,7 @@ import java.util.OptionalLong;
  * Minimal in-memory {@link MemoryStore} for API slice tests. Independent of the storage agent's
  * concrete implementation. Not thread-safe; sufficient for single-threaded MockMvc tests.
  */
-class StubMemoryStore implements MemoryStore {
+public class StubMemoryStore implements MemoryStore {
 
   private final Map<String, Profile> profilesByName = new LinkedHashMap<>();
   // profileId -> (memoryId -> memory)
@@ -60,7 +61,7 @@ class StubMemoryStore implements MemoryStore {
   // memoryId -> embedding written by completeVectorization
   private final Map<String, float[]> embeddings = new LinkedHashMap<>();
   // profileId -> per-tier inference spend
-  private final Map<String, Map<InferenceTier, TierUsage>> inferenceUsage = new LinkedHashMap<>();
+  private final Map<String, List<UsageLine>> inferenceUsage = new LinkedHashMap<>();
   // memoryId -> when and by which run it slept
   private final Map<String, SleepStamp> sleepStamps = new LinkedHashMap<>();
   private long enqueueSeq = 0;
@@ -99,16 +100,30 @@ class StubMemoryStore implements MemoryStore {
   }
 
   @Override
-  public void recordInferenceUsage(String profileId, Map<InferenceTier, TierUsage> usage) {
-    Map<InferenceTier, TierUsage> existing =
-      inferenceUsage.computeIfAbsent(profileId, k -> new EnumMap<>(InferenceTier.class));
-    usage.forEach((tier, u) -> existing.merge(tier, u, (a, b) -> new TierUsage(
-      a.calls() + b.calls(), a.promptTokens() + b.promptTokens(), a.completionTokens() + b.completionTokens())));
+  public void recordInferenceUsage(String profileId, List<UsageLine> lines) {
+    List<UsageLine> existing = inferenceUsage.computeIfAbsent(profileId, k -> new ArrayList<>());
+    for (UsageLine line : lines) {
+      int at = -1;
+      for (int i = 0; i < existing.size(); i++) {
+        if (existing.get(i).tier() == line.tier() && existing.get(i).servedBy().equals(line.servedBy())) {
+          at = i;
+        }
+      }
+      if (at < 0) {
+        existing.add(line);
+      } else {
+        UsageLine a = existing.get(at);
+        existing.set(at, new UsageLine(a.tier(), a.servedBy(), new TierUsage(
+          a.usage().calls() + line.usage().calls(),
+          a.usage().promptTokens() + line.usage().promptTokens(),
+          a.usage().completionTokens() + line.usage().completionTokens()), a.cost() + line.cost()));
+      }
+    }
   }
 
   @Override
-  public Map<InferenceTier, TierUsage> inferenceUsage(String profileId) {
-    return inferenceUsage.getOrDefault(profileId, Map.of());
+  public List<UsageLine> inferenceUsage(String profileId) {
+    return List.copyOf(inferenceUsage.getOrDefault(profileId, List.of()));
   }
 
   @Override

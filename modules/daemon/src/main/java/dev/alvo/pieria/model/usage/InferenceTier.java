@@ -1,5 +1,7 @@
 package dev.alvo.pieria.model.usage;
 
+import dev.alvo.pieria.model.slots.Slot;
+
 /**
  * The three model tiers Pieria spends inference tokens on. Spend is tracked per tier because the
  * tiers run different models at very different prices: the small/fast extraction model handles the
@@ -22,6 +24,17 @@ public enum InferenceTier {
    * Embedding model. Note: some providers (Ollama) do not report embedding token usage.
    */
   EMBEDDING;
+
+  /**
+   * The model slot whose members serve this tier.
+   */
+  public Slot slot() {
+    return switch (this) {
+      case EXTRACTION -> Slot.SMALL;
+      case SYNTHESIS -> Slot.BIG;
+      case EMBEDDING -> Slot.EMBEDDING;
+    };
+  }
 
   /**
    * Map a gateway call {@code stage} (the label already passed to the usage log line) to its tier.

@@ -64,7 +64,8 @@ class OpenAiModelGatewayReasoningTests {
   private static Harness harness(Reasoning reasoning, ModelProviderAdapter providerAdapter) {
     CapturingChatModel extraction = new CapturingChatModel("{\"verdict\":\"drop\",\"content\":\"\",\"reason\":\"x\"}");
     CapturingChatModel synthesis = new CapturingChatModel("an answer");
-    PieriaProperties properties = new PieriaProperties(null, null, null,
+    PieriaProperties properties = new PieriaProperties(null, null,
+      new PieriaProperties.Provider("http://localhost:11434", "ollama", "ollama", "openai", "2024-10-21"),
       new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, reasoning, null, null),
       null, null, null);
     // Mirror ModelGatewayConfig: OpenAI-typed default options, so the ChatClient merges the runtime

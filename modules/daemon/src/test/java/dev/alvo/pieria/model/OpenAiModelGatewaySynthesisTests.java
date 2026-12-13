@@ -50,7 +50,8 @@ class OpenAiModelGatewaySynthesisTests {
 
   private static Harness harness() {
     PromptCapturingChatModel synthesis = new PromptCapturingChatModel();
-    PieriaProperties properties = new PieriaProperties(null, null, null,
+    PieriaProperties properties = new PieriaProperties(null, null,
+      new PieriaProperties.Provider("http://localhost:11434", "ollama", "ollama", "openai", "2024-10-21"),
       new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, null, null, null),
       null, null, null);
     OpenAiModelGateway gateway = new OpenAiModelGateway(

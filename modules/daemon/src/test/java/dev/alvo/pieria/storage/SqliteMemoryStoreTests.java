@@ -13,6 +13,10 @@ import dev.alvo.pieria.domain.profile.ProfileCount;
 import dev.alvo.pieria.domain.profile.ProfileStats;
 import dev.alvo.pieria.domain.profile.ProfileUsage;
 import dev.alvo.pieria.ingestion.model.OutboxEntry;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.model.usage.UsageLine;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.TierUsage;
 import dev.alvo.pieria.retrieval.model.RecallCandidate;
@@ -327,37 +331,36 @@ class SqliteMemoryStoreTests {
   }
 
   @Test
-  void recordInferenceUsageUpsertsAndAccumulatesPerTier() {
+  void recordInferenceUsageUpsertsAndAccumulatesPerServingModel() {
     Profile p = store.getOrCreateProfile("spend");
+    ServedBy small = new ServedBy(Slot.SMALL, SlotRole.PRIMARY, "main", "small-a");
+    ServedBy bigPrimary = new ServedBy(Slot.BIG, SlotRole.PRIMARY, "main", "big-a");
+    ServedBy bigFallback = new ServedBy(Slot.BIG, SlotRole.FALLBACK, "backup", "big-b");
 
-    store.recordInferenceUsage(p.id(), Map.of(
-      InferenceTier.EXTRACTION, new TierUsage(3, 1_200, 80),
-      InferenceTier.SYNTHESIS, new TierUsage(1, 400, 120)));
-    // Second operation accumulates onto the existing rows; embedding appears for the first time.
-    store.recordInferenceUsage(p.id(), Map.of(
-      InferenceTier.EXTRACTION, new TierUsage(2, 800, 20),
-      InferenceTier.EMBEDDING, new TierUsage(5, 0, 0)));
+    store.recordInferenceUsage(p.id(), List.of(
+      new UsageLine(InferenceTier.EXTRACTION, small, new TierUsage(3, 1_200, 80), 0.5),
+      new UsageLine(InferenceTier.SYNTHESIS, bigPrimary, new TierUsage(1, 400, 120), 2.0)));
+    store.recordInferenceUsage(p.id(), List.of(
+      new UsageLine(InferenceTier.EXTRACTION, small, new TierUsage(2, 800, 20), 0.25),
+      new UsageLine(InferenceTier.SYNTHESIS, bigFallback, new TierUsage(4, 10, 5), 6.0)));
 
-    Map<InferenceTier, TierUsage> usage = store.inferenceUsage(p.id());
+    List<UsageLine> usage = store.inferenceUsage(p.id());
     assertEquals(3, usage.size());
 
-    TierUsage extraction = usage.get(InferenceTier.EXTRACTION);
-    assertEquals(5, extraction.calls());
-    assertEquals(2_000, extraction.promptTokens());
-    assertEquals(100, extraction.completionTokens());
+    UsageLine extraction = usage.stream().filter(l -> l.tier() == InferenceTier.EXTRACTION).findFirst().orElseThrow();
+    assertEquals(small, extraction.servedBy());
+    assertEquals(5, extraction.usage().calls());
+    assertEquals(2_000, extraction.usage().promptTokens());
+    assertEquals(100, extraction.usage().completionTokens());
+    assertEquals(0.75, extraction.cost(), 1e-9);
 
-    TierUsage synthesis = usage.get(InferenceTier.SYNTHESIS);
-    assertEquals(1, synthesis.calls());
-    assertEquals(400, synthesis.promptTokens());
-    assertEquals(120, synthesis.completionTokens());
+    assertTrue(usage.stream().anyMatch(l -> l.servedBy().equals(bigPrimary) && l.cost() == 2.0));
+    assertTrue(usage.stream().anyMatch(l -> l.servedBy().equals(bigFallback) && l.cost() == 6.0
+      && l.usage().calls() == 4));
 
-    TierUsage embedding = usage.get(InferenceTier.EMBEDDING);
-    assertEquals(5, embedding.calls());
-    assertEquals(0, embedding.promptTokens());
-
-    // An empty snapshot is a no-op (and never throws).
-    store.recordInferenceUsage(p.id(), Map.of());
-    assertEquals(5, store.inferenceUsage(p.id()).get(InferenceTier.EXTRACTION).calls());
+    // An empty list is a no-op (and never throws).
+    store.recordInferenceUsage(p.id(), List.of());
+    assertEquals(3, store.inferenceUsage(p.id()).size());
   }
 
   @Test
