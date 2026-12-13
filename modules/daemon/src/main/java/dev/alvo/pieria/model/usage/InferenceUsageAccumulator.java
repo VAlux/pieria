@@ -1,7 +1,13 @@
 package dev.alvo.pieria.model.usage;
 
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+
+import java.util.Collections;
 import java.util.EnumMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
@@ -14,6 +20,7 @@ import java.util.concurrent.atomic.LongAdder;
 public final class InferenceUsageAccumulator {
 
   private final Map<InferenceTier, Counters> counters;
+  private final Map<Slot, Set<ServedBy>> served;
 
   public InferenceUsageAccumulator() {
     EnumMap<InferenceTier, Counters> initial = new EnumMap<>(InferenceTier.class);
@@ -21,6 +28,31 @@ public final class InferenceUsageAccumulator {
       initial.put(tier, new Counters());
     }
     this.counters = initial;
+    EnumMap<Slot, Set<ServedBy>> members = new EnumMap<>(Slot.class);
+    for (Slot slot : Slot.values()) {
+      members.put(slot, new LinkedHashSet<>());
+    }
+    this.served = members;
+  }
+
+  /**
+   * Note that {@code servedBy} answered a call of this operation.
+   */
+  public void recordServed(ServedBy servedBy) {
+    Set<ServedBy> members = served.get(servedBy.slot());
+    synchronized (members) {
+      members.add(servedBy);
+    }
+  }
+
+  /**
+   * The members that answered calls of {@code slot}, in the order they first did.
+   */
+  public Set<ServedBy> servedBy(Slot slot) {
+    Set<ServedBy> members = served.get(slot);
+    synchronized (members) {
+      return Collections.unmodifiableSet(new LinkedHashSet<>(members));
+    }
   }
 
   /**

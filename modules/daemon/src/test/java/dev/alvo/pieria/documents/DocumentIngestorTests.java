@@ -146,7 +146,7 @@ class DocumentIngestorTests {
   /** Big chunks, no overlap: a short document is one chunk holding every part. */
   private static PieriaProperties props() {
     return new PieriaProperties(null, null, null,
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null),
+      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null, null),
       new PieriaProperties.Ingestion(4000, 0, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70),
       null,

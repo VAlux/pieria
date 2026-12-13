@@ -139,7 +139,7 @@ class SqliteMemoryStoreVectorTests {
         new PieriaProperties.Daemon("127.0.0.1", 8077),
         new PieriaProperties.Db("ignored"),
         new PieriaProperties.Provider("http://localhost:11434", "test-key", "test-provider", "openai", "2024-10-21"),
-        new PieriaProperties.Model("small", "large", "embed", dimension, 4, null, null),
+        new PieriaProperties.Model("small", "large", "embed", dimension, 4, null, null, null),
         new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
           1, 0, 0, false, 3, 3, 32, 5, true, 5000, true, 0.70),
         new PieriaProperties.Retrieval(vectorEnabled, 60, 3.0, 1.0, 1.0, 1.0, 0.5, 1.0, 2, 20, 8, 10, 3000, 0.0, 0.0, 2, 20, 8, "heuristic", RecallMode.SYNTHESIZED, 0.60, 0.78,
@@ -167,7 +167,7 @@ class SqliteMemoryStoreVectorTests {
     assertTrue(store.embeddingsFor(profile.id(), List.of(id)).containsKey(id));
 
     var newProperties = new PieriaProperties(oldProperties.daemon(), oldProperties.db(), oldProperties.provider(),
-      new PieriaProperties.Model("small", "large", "different-model", DIM, 4, null, null),
+      new PieriaProperties.Model("small", "large", "different-model", DIM, 4, null, null, null),
       oldProperties.ingestion(), oldProperties.retrieval(), oldProperties.stats());
     new SqliteVectorIndex(jdbc, cap, newProperties, store, transactions).initialize();
 

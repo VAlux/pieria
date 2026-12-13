@@ -28,7 +28,7 @@ class WikiModelGatewayTests {
     try {
       var provider = new PieriaProperties.Provider("http://127.0.0.1:" + server.getAddress().getPort(), "fixture", "fixture", "openai", null);
       var properties = new PieriaProperties(null, null, provider,
-        new PieriaProperties.Model("small", "large", "embed", 3, 1, null, null), null, null, null);
+        new PieriaProperties.Model("small", "large", "embed", 3, 1, null, null, null), null, null, null);
       var adapter = new OllamaModelProviderAdapter();
       var client = new ModelGatewayConfig().wikiChatClient(properties, adapter, WikiProperties.DEFAULT);
       var gateway = new OpenAiModelGateway(null, null, null, properties, adapter, client);

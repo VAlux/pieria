@@ -6,6 +6,12 @@ import com.openai.errors.OpenAIServiceException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -76,6 +82,40 @@ public final class ModelFailures {
       || find(t, ConnectException.class) != null
       || find(t, SocketTimeoutException.class) != null
       || find(t, TimeoutException.class) != null;
+  }
+
+  /**
+   * How long the provider asked us to wait, from the {@code retry-after} header of the first HTTP
+   * failure in {@code t}'s cause chain: integer seconds, or an RFC 1123 date measured against now (a
+   * date already past is zero). Empty when there is no HTTP failure, no header, or the value is
+   * neither form.
+   */
+  public static Optional<Duration> retryAfter(Throwable t) {
+    OpenAIServiceException http = find(t, OpenAIServiceException.class);
+    if (http == null) {
+      return Optional.empty();
+    }
+    return http.headers().values("retry-after").stream()
+      .findFirst()
+      .flatMap(ModelFailures::parseRetryAfter);
+  }
+
+  private static Optional<Duration> parseRetryAfter(String raw) {
+    String value = raw.strip();
+    if (value.matches("\\d+")) {
+      try {
+        return Optional.of(Duration.ofSeconds(Long.parseLong(value)));
+      } catch (NumberFormatException e) {
+        return Optional.empty();
+      }
+    }
+    try {
+      Instant at = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+      Duration wait = Duration.between(Instant.now(), at);
+      return Optional.of(wait.isNegative() ? Duration.ZERO : wait);
+    } catch (DateTimeParseException e) {
+      return Optional.empty();
+    }
   }
 
   /**

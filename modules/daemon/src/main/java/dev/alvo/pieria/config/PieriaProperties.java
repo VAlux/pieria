@@ -4,6 +4,7 @@ import dev.alvo.pieria.api.request.RecallMode;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+import java.time.Duration;
 import java.util.Map;
 
 /**
@@ -98,7 +99,8 @@ public record PieriaProperties(
                       @DefaultValue("1024") int embeddingDimension,
                       @DefaultValue("4") int maxConcurrentStructuredCalls,
                       @DefaultValue Reasoning reasoning,
-                      @DefaultValue Retry retry) {
+                      @DefaultValue Retry retry,
+                      @DefaultValue Fallback fallback) {
 
     public Model {
       maxConcurrentStructuredCalls = Math.max(1, maxConcurrentStructuredCalls);
@@ -107,6 +109,24 @@ public record PieriaProperties(
       }
       if (retry == null) {
         retry = Retry.DEFAULT;
+      }
+      if (fallback == null) {
+        fallback = Fallback.DEFAULT;
+      }
+    }
+
+    /**
+     * How long a slot stays on its fallback after a transient primary failure, when the provider's
+     * {@code Retry-After} does not say. The router caps any cooldown at 24 hours.
+     */
+    public record Fallback(@DefaultValue("5m") Duration cooldown) {
+
+      public static final Fallback DEFAULT = new Fallback(Duration.ofMinutes(5));
+
+      public Fallback {
+        if (cooldown == null || cooldown.isNegative()) {
+          cooldown = Duration.ofMinutes(5);
+        }
       }
     }
 

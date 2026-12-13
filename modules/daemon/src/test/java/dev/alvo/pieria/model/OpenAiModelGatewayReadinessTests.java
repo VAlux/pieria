@@ -69,7 +69,7 @@ class OpenAiModelGatewayReadinessTests {
   private static OpenAiModelGateway gateway(String baseUrl, String type, ModelProviderAdapter adapter) {
     PieriaProperties properties = new PieriaProperties(null, null,
       new PieriaProperties.Provider(baseUrl, "the-key", "local", type, "2024-10-21"),
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null),
+      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null, null),
       null, null, null);
     return new OpenAiModelGateway(null, null, null, properties, adapter, null);
   }

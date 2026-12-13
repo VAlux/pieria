@@ -43,7 +43,7 @@ class WikiIntegrationTests {
     proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(ds),new AnnotationTransactionAttributeSource()));
     store=(MemoryStore)proxy.getProxy();
     cfg=new WikiProperties(true,200,5000,100,180,2,40,8000,1500,.8,.75,.35,.25,.20,80,16000,.80,.90,.60,10);
-    var props=new PieriaProperties(null,null,null,new PieriaProperties.Model("small","large","embedding",3,1,null,null),null,null,null);
+    var props=new PieriaProperties(null,null,null,new PieriaProperties.Model("small","large","embedding",3,1,null,null, null),null,null,null);
     var resolver=new EffectiveConfigResolver(props,store,cfg);calls=new AtomicInteger();
     ModelGateway model=new ModelGateway() {
       @Override public String synthesizeRecall(String query,java.util.List<dev.alvo.pieria.retrieval.model.RecallCandidate> candidates) { throw new AssertionError("Recall must not run"); }
@@ -89,7 +89,7 @@ class WikiIntegrationTests {
     tasks.shutdown();
   }
   @Test void buildRefusesWhenTheWikiIsDisabledOrTheScopeIsUnknown() {
-    var props=new PieriaProperties(null,null,null,new PieriaProperties.Model("small","large","embedding",3,1,null,null),null,null,null);
+    var props=new PieriaProperties(null,null,null,new PieriaProperties.Model("small","large","embedding",3,1,null,null, null),null,null,null);
     var off=new WikiProperties(false,200,5000,100,180,2,40,8000,1500,.8,.75,.35,.25,.20,80,16000,.80,.90,.60,10);
     var disabled=new WikiService(store,new EffectiveConfigResolver(props,store,off),null,props);
     var tasks=new dev.alvo.pieria.task.TaskRegistry();

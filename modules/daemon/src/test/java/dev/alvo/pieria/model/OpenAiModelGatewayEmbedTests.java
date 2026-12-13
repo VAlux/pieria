@@ -52,7 +52,7 @@ class OpenAiModelGatewayEmbedTests {
 
   private static OpenAiModelGateway gateway(EmbeddingModel embeddingModel) {
     PieriaProperties properties = new PieriaProperties(null, null, null,
-      new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, null, null),
+      new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, null, null, null),
       null, null, null);
     return new OpenAiModelGateway(null, null, embeddingModel, properties, new OllamaModelProviderAdapter(), null);
   }

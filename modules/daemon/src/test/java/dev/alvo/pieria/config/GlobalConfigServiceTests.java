@@ -182,6 +182,21 @@ class GlobalConfigServiceTests {
   }
 
   @Test
+  void aFallbackCooldownTheDaemonCouldNotBindIsRejected() {
+    for (String bad : List.of("soon", "-5m", "")) {
+      assertThatThrownBy(() -> service.apply(Map.of("pieria.model.fallback.cooldown", bad), false))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("pieria.model.fallback.cooldown");
+    }
+    assertThat(Files.exists(propertiesFile)).isFalse();
+
+    assertThat(service.apply(Map.of("pieria.model.fallback.cooldown", "90s"), false).written())
+      .containsExactly("pieria.model.fallback.cooldown");
+    assertThat(service.apply(Map.of("pieria.model.fallback.cooldown", "PT10M"), false).written())
+      .containsExactly("pieria.model.fallback.cooldown");
+  }
+
+  @Test
   void aNullValueClearsTheKeyBackToTheShippedDefault() throws IOException {
     service.apply(Map.of("pieria.sleep.parallelism", "16"), false);
     assertThat(entry("pieria.sleep.parallelism").provenance()).isEqualTo("set");

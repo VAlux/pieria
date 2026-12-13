@@ -410,6 +410,15 @@
     "label": "Embedding model"
   },
   {
+    "key": "pieria.model.fallback.cooldown",
+    "scope": "global",
+    "section": "models",
+    "tier": "restart",
+    "kind": "string",
+    "label": "Fallback cooldown",
+    "hint": "How long a slot stays on its fallback when a rate limit gives no Retry-After, e.g. 30s, 5m or 1h. Capped at 24h."
+  },
+  {
     "key": "pieria.daemon.host",
     "scope": "global",
     "section": "daemon",

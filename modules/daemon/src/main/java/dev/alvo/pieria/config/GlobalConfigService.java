@@ -2,6 +2,7 @@ package dev.alvo.pieria.config;
 
 import dev.alvo.pieria.config.schema.ConfigField;
 import dev.alvo.pieria.config.schema.ConfigSchemaService;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -85,11 +87,25 @@ public class GlobalConfigService {
    * Rules a key has beyond its kind, for values the daemon would otherwise only discover when it
    * binds them at the next start.
    */
+  private static void requireNonNegativeDuration(String key, String value) {
+    Duration duration;
+    try {
+      duration = DurationStyle.detectAndParse(value.trim());
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("'" + key + "' must be a duration such as 30s, 5m or PT5M, got '"
+        + value + "'");
+    }
+    if (duration.isNegative()) {
+      throw new IllegalArgumentException("'" + key + "' cannot be negative, got '" + value + "'");
+    }
+  }
+
   private static void validateValue(String key, String value) {
     switch (key) {
       case "pieria.daemon.host" -> LocalDaemonBinding.requireLoopbackHost(value);
       case "pieria.importance.zone" -> ImportanceProperties.requireKnownZone(key, value);
       case "pieria.importance.priorities" -> ImportanceProperties.requirePrioritiesFit(key, value);
+      case "pieria.model.fallback.cooldown" -> requireNonNegativeDuration(key, value);
       case "pieria.importance.poll-ms", "pieria.importance.batch-size", "pieria.importance.max-attempts" -> {
         if (Long.parseLong(value.trim()) < 1) {
           throw new IllegalArgumentException("'" + key + "' must be at least 1, got '" + value + "'");
