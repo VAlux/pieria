@@ -124,4 +124,19 @@ class SqliteProviderRepositoryTests {
     assertThat(repository.hasProviders()).isFalse();
     assertThat(repository.assignments()).isEmpty();
   }
+
+  @Test
+  void deleteReferencedProviderIsRefused() {
+    ProviderConnection saved = repository.insertProvider(provider("ollama"));
+    repository.putAssignment(embedding(saved.id(), "mxbai", 1024), true);
+
+    assertThatThrownBy(() -> repository.deleteProvider(saved.id()))
+      .isInstanceOf(IllegalStateException.class)
+      .hasMessageContaining("embedding/primary/pending");
+    assertThat(repository.provider(saved.id())).isPresent();
+
+    repository.removeAssignment(Slot.EMBEDDING, SlotRole.PRIMARY, true);
+    repository.deleteProvider(saved.id());
+    assertThat(repository.provider(saved.id())).isEmpty();
+  }
 }

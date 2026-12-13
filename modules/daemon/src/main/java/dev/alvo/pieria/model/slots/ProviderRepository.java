@@ -17,6 +17,11 @@ public interface ProviderRepository {
 
   ProviderConnection updateProvider(ProviderConnection p);
 
+  /**
+   * Deletes the provider.
+   *
+   * @throws IllegalStateException when any slot assignment (running or pending) still references it
+   */
   void deleteProvider(String id);
 
   List<StoredAssignment> assignments();

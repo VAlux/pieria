@@ -72,7 +72,15 @@ public class SqliteProviderRepository implements ProviderRepository {
 
   @Override
   public void deleteProvider(String id) {
-    jdbc.sql("DELETE FROM providers WHERE id = ?").param(id).update();
+    tx.executeWithoutResult(_ -> {
+      List<String> references = jdbc.sql(
+          "SELECT slot || '/' || role || '/' || state FROM slot_assignments WHERE provider_id = ? ORDER BY 1")
+        .param(id).query(String.class).list();
+      if (!references.isEmpty()) {
+        throw new IllegalStateException("provider " + id + " is still used by " + references);
+      }
+      jdbc.sql("DELETE FROM providers WHERE id = ?").param(id).update();
+    });
   }
 
   @Override
