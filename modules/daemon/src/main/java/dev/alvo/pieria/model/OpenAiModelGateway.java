@@ -23,6 +23,7 @@ import dev.alvo.pieria.model.provider.ModelProviderAdapter;
 import dev.alvo.pieria.model.slots.ModelSlots;
 import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.slots.SlotMember;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.model.slots.SlotSnapshot;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
@@ -46,6 +47,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.net.HttpURLConnection;
 import java.net.URI;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -1597,27 +1599,57 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   /**
-   * True when the small slot's primary, or else its fallback, can serve: its provider's model list
-   * names the member's model, a failed listing (an unreachable host, a rejected key) counting as
-   * unusable. Ollama lists a model pulled without a tag as {@code name:latest}, so that spelling
-   * matches an untagged name too. A dialect with no model list (Azure deployments) falls back to plain
-   * reachability rather than blocking for good. Never invokes a model. The warning names the primary.
+   * Whether the member the small slot's router would send the next call to can serve it, so readiness
+   * never says yes while every call fails on a member the router does not leave:
+   * <ol>
+   *   <li>while the slot serves its fallback within an unexpired cooldown, only the fallback counts;</li>
+   *   <li>otherwise, when the primary's provider answers, only the primary counts — a primary that
+   *       does not serve its model fails deterministically (404) and never switches to the fallback;</li>
+   *   <li>only when the primary's provider is unreachable, a transient failure that does switch, does
+   *       the fallback count.</li>
+   * </ol>
+   * A member counts when its provider's model list names its model; a failed listing (a rejected key)
+   * counts as unusable. Ollama lists a model pulled without a tag as {@code name:latest}, so that
+   * spelling matches an untagged name too. A dialect with no model list (Azure deployments) falls back
+   * to plain reachability rather than blocking for good. Never invokes a model. Whenever the primary's
+   * model is not served, the warning names it, even when the fallback can serve.
    */
   @Override
   public boolean isExtractionModelUsable() {
     SlotSnapshot small = slots.snapshot(Slot.SMALL);
     SlotMember primary = small.primary();
-    if (!primary.adapter().listsModels()) {
-      return reachable(primary) || (small.fallback() != null && usable(small.fallback()));
+    SlotMember fallback = small.fallback();
+    if (fallback != null && coolingDownOnFallback()) {
+      return usable(fallback);
     }
     String name = modelName(primary);
-    Set<String> available = primary.adapter().availableModels(primary.provider());
-    boolean usable = (name != null && lists(available, name))
-      || (small.fallback() != null && usable(small.fallback()));
-    if (name != null) {
-      reportExtractionModel(name, usable, available);
+    boolean listing = primary.adapter().listsModels();
+    if (reachable(primary)) {
+      if (!listing) {
+        return true;
+      }
+      Set<String> available = primary.adapter().availableModels(primary.provider());
+      boolean usable = name != null && lists(available, name);
+      if (name != null) {
+        reportExtractionModel(name, usable, available);
+      }
+      return usable;
     }
-    return usable;
+    if (listing && name != null) {
+      reportExtractionModel(name, false, Set.of());
+    }
+    return fallback != null && usable(fallback);
+  }
+
+  /**
+   * Whether the small slot's router currently sends calls to its fallback: it switched, and the
+   * cooldown has not run out.
+   */
+  private boolean coolingDownOnFallback() {
+    Instant now = Instant.now();
+    return slots.states().stream()
+      .anyMatch(state -> state.slot() == Slot.SMALL && state.serving() == SlotRole.FALLBACK
+        && state.cooldownUntil() != null && now.isBefore(state.cooldownUntil()));
   }
 
   private static boolean usable(SlotMember member) {

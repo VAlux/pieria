@@ -5,6 +5,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.sun.net.httpserver.HttpExchange;
+import com.openai.core.http.Headers;
+import com.openai.errors.RateLimitException;
 import com.sun.net.httpserver.HttpServer;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.model.provider.AzureModelProviderAdapter;
@@ -21,6 +23,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -209,5 +215,95 @@ class OpenAiModelGatewayReadinessTests {
 
     server.stop(0);
     assertThat(azure.isExtractionModelUsable()).isFalse();
+  }
+
+  @Test
+  void primaryReachableButModelMissingIsNotUsableEvenWithFallback() throws IOException {
+    served = List.of("large");
+    HttpServer fallbackServer = modelServer(List.of("small-fallback"));
+    try {
+      Gateway g = withFallback(fallbackServer);
+
+      List<ILoggingEvent> events = captured(() ->
+        assertThat(g.gateway().isExtractionModelUsable()).as("the router would 404 on the primary").isFalse());
+
+      assertThat(events).filteredOn(e -> e.getLevel() == Level.WARN).singleElement().satisfies(e ->
+        assertThat(e.getFormattedMessage()).contains("'small'").contains("large"));
+    } finally {
+      fallbackServer.stop(0);
+    }
+  }
+
+  @Test
+  void primaryUnreachableFallbackListingIsUsable() throws IOException {
+    HttpServer fallbackServer = modelServer(List.of("small-fallback"));
+    try {
+      Gateway g = withFallback(fallbackServer);
+      server.stop(0);
+
+      List<ILoggingEvent> events = captured(() ->
+        assertThat(g.gateway().isExtractionModelUsable()).isTrue());
+
+      assertThat(events).filteredOn(e -> e.getLevel() == Level.WARN).singleElement().satisfies(e ->
+        assertThat(e.getFormattedMessage()).as("the primary's missing model is still reported").contains("'small'"));
+    } finally {
+      fallbackServer.stop(0);
+    }
+  }
+
+  @Test
+  void coolingDownOnFallbackJudgesFallback() throws IOException {
+    HttpServer fallbackServer = modelServer(List.of("something-else"));
+    try {
+      Gateway g = withFallback(fallbackServer);
+      assertThat(g.gateway().isExtractionModelUsable()).as("on its primary, which lists its model").isTrue();
+
+      g.slots().call(Slot.SMALL, "extract", member -> member.chat().prompt().user("q").call().content());
+      assertThat(g.slots().states().getFirst().serving()).isEqualTo(SlotRole.FALLBACK);
+
+      assertThat(g.gateway().isExtractionModelUsable()).as("the fallback no longer lists its model").isFalse();
+    } finally {
+      fallbackServer.stop(0);
+    }
+  }
+
+  private record Gateway(OpenAiModelGateway gateway, ModelSlots slots) {
+  }
+
+  /**
+   * The stub server as the small slot's primary (model {@code small}, rate-limited when called) and
+   * {@code fallbackServer} as its fallback (model {@code small-fallback}, answering when called). One
+   * attempt per member, so the first call moves the slot to its fallback.
+   */
+  private Gateway withFallback(HttpServer fallbackServer) {
+    PieriaProperties properties = new PieriaProperties(null, null, null,
+      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null,
+        new PieriaProperties.Model.Retry(1, 0, 0, 1.0, 0), null),
+      null, null, null);
+    ProviderConnection primaryProvider = new ProviderConnection("p1", "primary", ProviderDialect.OPENAI, baseUrl,
+      "the-key", "2024-10-21", 4);
+    ProviderConnection fallbackProvider = new ProviderConnection("p2", "fallback", ProviderDialect.OPENAI,
+      "http://127.0.0.1:" + fallbackServer.getAddress().getPort(), "the-key", "2024-10-21", 4);
+    ChatModel rateLimited = prompt -> {
+      throw RateLimitException.builder().headers(Headers.builder().build()).build();
+    };
+    ChatModel answering = prompt -> new ChatResponse(List.of(new Generation(new AssistantMessage("ok"))));
+    ModelSlots slots = TestSlots.slots(properties);
+    slots.install(new SlotSnapshot(Slot.SMALL,
+      TestSlots.member(Slot.SMALL, SlotRole.PRIMARY, primaryProvider, new OllamaModelProviderAdapter(), "small",
+        "none", "", TestSlots.chat(rateLimited, "small"), null),
+      TestSlots.member(Slot.SMALL, SlotRole.FALLBACK, fallbackProvider, new OllamaModelProviderAdapter(),
+        "small-fallback", "none", "", TestSlots.chat(answering, "small-fallback"), null)));
+    return new Gateway(new OpenAiModelGateway(slots, properties), slots);
+  }
+
+  /** A second local provider that lists {@code models} and answers any other path. */
+  private static HttpServer modelServer(List<String> models) throws IOException {
+    HttpServer other = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    String data = String.join(",", models.stream().map(id -> "{\"id\":\"" + id + "\",\"object\":\"model\"}").toList());
+    other.createContext("/v1/models", exchange -> respond(exchange, 200, "{\"object\":\"list\",\"data\":[" + data + "]}"));
+    other.createContext("/", exchange -> respond(exchange, 200, "Ollama is running"));
+    other.start();
+    return other;
   }
 }
