@@ -8,14 +8,13 @@ import java.time.Duration;
 import java.util.Map;
 
 /**
- * Strongly-typed Pieria configuration. The two chat tiers (extraction/synthesis) and the
- * embedding model are separate configuration knobs from the start.
+ * Strongly-typed Pieria configuration. Model providers and the models serving each slot are not
+ * part of it: they are saved in the database (see {@code ModelSlotRegistry}).
  */
 @ConfigurationProperties(prefix = "pieria")
 public record PieriaProperties(
   Daemon daemon,
   Db db,
-  Provider provider,
   Model model,
   Ingestion ingestion,
   Retrieval retrieval,
@@ -37,73 +36,25 @@ public record PieriaProperties(
    * Display tuning for the per-profile stats panels. {@code pricePerMillionTokens} converts
    * estimated <em>saved</em> tokens into an approximate cost figure for the "Pieria impact" panel;
    * {@code 0.0} (the default) omits that cost line. {@code contextWindowTokens} is the model context
-   * size used to express savings as a number of windows. {@code spend} carries the per-tier
-   * input/output prices used to cost the "Inference spend" panel (the real tokens Pieria spent),
-   * keyed by lower-case tier name ({@code extraction}/{@code synthesis}/{@code embedding}); a tier
-   * with no entry, or all-zero prices, simply contributes no cost. None of these affect
-   * retrieval/ingestion behavior.
+   * size used to express savings as a number of windows. Neither affects retrieval/ingestion
+   * behavior. The prices of the tokens Pieria itself spends belong to each slot assignment.
    */
   public record Stats(@DefaultValue("0.0") double pricePerMillionTokens,
-                      @DefaultValue("200000") int contextWindowTokens,
-                      Map<String, TierPrice> spend) {
-
-    public Stats {
-      spend = spend == null ? Map.of() : Map.copyOf(spend);
-    }
-
-    /**
-     * Per-million-token input/output price for a single model tier. Both default to {@code 0.0},
-     * which hides the cost contribution for that tier.
-     */
-    public record TierPrice(@DefaultValue("0.0") double inputPrice,
-                            @DefaultValue("0.0") double outputPrice) {
-    }
+                      @DefaultValue("200000") int contextWindowTokens) {
   }
 
   public record Db(String path) {
   }
 
   /**
-   * LLM provider connection config. The provider must expose an OpenAI-compatible API
-   * ({@code /v1/chat/completions}, {@code /v1/embeddings}, {@code /v1/models}); this covers Ollama,
-   * LM Studio, llama.cpp's server, vLLM, OpenRouter, and OpenAI itself. {@code baseUrl} is the API
-   * root WITHOUT the {@code /v1} suffix (the client appends it). {@code apiKey} is forwarded as the
-   * bearer token — local providers ignore it, so any non-blank placeholder works. {@code name} is a
-   * display-only label surfaced on the status/health endpoints (it does not change behavior).
-   *
-   * <p>{@code type} selects the wire dialect: {@code openai} (default) for any vanilla
-   * OpenAI-compatible endpoint, or {@code azure} for Azure OpenAI / Microsoft Foundry. In
-   * {@code azure} mode {@link ProviderEnvironmentPostProcessor} flips the Spring AI Microsoft
-   * Foundry switches, {@code baseUrl} is the Azure resource endpoint
-   * ({@code https://<resource>.openai.azure.com}), and the {@code pieria.model.*} names are
-   * interpreted as Azure <em>deployment names</em>. {@code apiVersion} is the Azure REST API version
-   * and is used only when {@code type=azure}.
+   * How model calls are made, whatever serves them: reasoning switches, retry and fallback cooldown.
+   * Which provider and model serve each slot is saved in the database, not here.
    */
-  public record Provider(@DefaultValue("http://localhost:11434") String baseUrl,
-                         @DefaultValue("ollama") String apiKey,
-                         @DefaultValue("openai") String name,
-                         @DefaultValue("openai") String type,
-                         @DefaultValue("2024-10-21") String apiVersion) {
-
-    /**
-     * {@code true} when the provider is configured for Azure OpenAI / Microsoft Foundry.
-     */
-    public boolean isAzure() {
-      return type != null && type.strip().equalsIgnoreCase("azure");
-    }
-  }
-
-  public record Model(String extractionModel,
-                      String synthesisModel,
-                      String embedding,
-                      @DefaultValue("1024") int embeddingDimension,
-                      @DefaultValue("4") int maxConcurrentStructuredCalls,
-                      @DefaultValue Reasoning reasoning,
+  public record Model(@DefaultValue Reasoning reasoning,
                       @DefaultValue Retry retry,
                       @DefaultValue Fallback fallback) {
 
     public Model {
-      maxConcurrentStructuredCalls = Math.max(1, maxConcurrentStructuredCalls);
       if (reasoning == null) {
         reasoning = Reasoning.DEFAULT;
       }
@@ -168,23 +119,20 @@ public record PieriaProperties(
      * over the retrieved evidence justifies the extra generation cost.
      *
      * <p>Control is via the OpenAI {@code reasoning_effort} request option (NOT a prompt token: the
-     * {@code /no_think} soft switch is ignored over Ollama's OpenAI-compatible endpoint). Disabled
-     * stages send {@code disabledEffort}; {@code none} fully suppresses the reasoning chain, including
-     * on Ollama's OpenAI-compatible endpoint for Qwen3. Enabled stages send {@code enabledEffort}
-     * when set, otherwise nothing (the provider default). The option is harmless to non-reasoning
-     * models (Ollama ignores it); for OpenAI reasoning models use a supported level such as
-     * {@code minimal}/{@code low} rather than {@code none}.
+     * {@code /no_think} soft switch is ignored over Ollama's OpenAI-compatible endpoint). The effort
+     * values themselves belong to the serving model's slot assignment: disabled stages send its
+     * disabled effort ({@code none} fully suppresses the reasoning chain, including on Ollama's
+     * OpenAI-compatible endpoint for Qwen3), enabled stages its enabled effort when set, otherwise
+     * nothing (the provider default).
      *
      * <p>{@code structured} and {@code synthesis} are the tier defaults; {@code stages} overrides any
      * individual stage by name (e.g. {@code pieria.model.reasoning.stages.verify=true}).
      */
     public record Reasoning(@DefaultValue("false") boolean structured,
                             @DefaultValue("false") boolean synthesis,
-                            @DefaultValue("none") String disabledEffort,
-                            @DefaultValue("") String enabledEffort,
                             Map<String, Boolean> stages) {
 
-      public static final Reasoning DEFAULT = new Reasoning(false, false, "none", "", Map.of());
+      public static final Reasoning DEFAULT = new Reasoning(false, false, Map.of());
 
       public Reasoning {
         stages = stages == null ? Map.of() : Map.copyOf(stages);
@@ -208,18 +156,9 @@ public record PieriaProperties(
       }
 
       /**
-       * The {@code reasoning_effort} to send for {@code stage}, or {@code null} to leave it unset
-       * (provider default). Disabled stages use {@code disabledEffort}; enabled stages use
-       * {@code enabledEffort} when non-blank, else {@code null}.
-       */
-      public String effortFor(String stage) {
-        return effortFor(stage, disabledEffort, enabledEffort);
-      }
-
-      /**
-       * As {@link #effortFor(String)}, with the efforts of the model serving the call rather than
-       * the configured ones: {@code disabledEffort} when reasoning is off for {@code stage},
-       * {@code enabledEffort} when it is on; {@code null} when the chosen effort is blank.
+       * The {@code reasoning_effort} to send for {@code stage}, given the efforts of the model serving
+       * the call: {@code disabledEffort} when reasoning is off for {@code stage}, {@code enabledEffort}
+       * when it is on; {@code null} (provider default) when the chosen effort is blank.
        */
       public String effortFor(String stage, String disabledEffort, String enabledEffort) {
         String effort = enabledFor(stage) ? enabledEffort : disabledEffort;

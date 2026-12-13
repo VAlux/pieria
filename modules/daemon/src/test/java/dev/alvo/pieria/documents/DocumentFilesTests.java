@@ -29,7 +29,7 @@ class DocumentFilesTests {
   void setUp() {
     String dir = root.toString();
     files = new DocumentFiles(new AppDataPathResolver(new AppDataProperties(dir, dir, dir, dir, dir),
-      new PieriaProperties(null, null, null, null, null, null, null)));
+      new PieriaProperties(null, null, null, null, null, null)));
   }
 
   @Test

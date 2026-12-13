@@ -4,6 +4,7 @@ import com.openai.client.OpenAIClient;
 import com.openai.client.OpenAIClientAsync;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.model.slots.ProviderConnection;
+import dev.alvo.pieria.model.slots.ProviderDialect;
 import org.springframework.ai.openai.OpenAiChatOptions;
 
 import java.util.Set;
@@ -19,6 +20,13 @@ import java.util.Set;
  * {@link dev.alvo.pieria.model.slots.SlotMemberFactory}.
  */
 public interface ModelProviderAdapter {
+
+  /**
+   * A new adapter for {@code dialect}.
+   */
+  static ModelProviderAdapter of(ProviderDialect dialect) {
+    return dialect == ProviderDialect.AZURE ? new AzureModelProviderAdapter() : new OllamaModelProviderAdapter();
+  }
 
   /**
    * Build the synchronous {@code com.openai} client for this dialect.

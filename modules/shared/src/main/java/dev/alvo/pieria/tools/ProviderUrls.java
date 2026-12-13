@@ -21,6 +21,22 @@ public final class ProviderUrls {
   }
 
   /**
+   * True when both URLs name the same API root: trailing slashes, a trailing {@code /v1} and letter
+   * case are ignored. Two blank URLs are the same root.
+   */
+  public static boolean sameRoot(String a, String b) {
+    return root(a).equals(root(b));
+  }
+
+  private static String root(String url) {
+    String base = url == null ? "" : url.strip().replaceAll("/+$", "");
+    if (base.endsWith("/v1")) {
+      base = base.substring(0, base.length() - 3).replaceAll("/+$", "");
+    }
+    return base.toLowerCase(java.util.Locale.ROOT);
+  }
+
+  /**
    * True when the URL's host is {@code localhost}, in {@code 127.0.0.0/8}, or {@code ::1}.
    */
   public static boolean isLoopback(String baseUrl) {

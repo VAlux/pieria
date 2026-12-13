@@ -26,10 +26,9 @@ import java.util.Set;
 /**
  * Per-profile config overrides, pushed by the CLI from a project's merged
  * {@code .pieria/config.toml}. The body is the whitelisted {@link DaemonOverrides} subset in
- * kebab-case JSON; anything else (process-global properties like {@code model.embedding-dimension}
- * or {@code db.path}, or unknown keys) is rejected with 400 so a stray project file can never
- * reach process-global state. GET returns the <em>effective</em> config — the global properties
- * overlaid with the stored overrides.
+ * kebab-case JSON; anything else (process-global properties like {@code db.path}, or unknown
+ * keys) is rejected with 400 so a stray project file can never reach process-global state. GET
+ * returns the <em>effective</em> config — the global properties overlaid with the stored overrides.
  */
 @RestController
 @RequestMapping("/v1/profiles/{name}/config")

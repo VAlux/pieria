@@ -98,8 +98,8 @@ class SleepControllerTests {
 
     // Clusters off: a run would otherwise follow a cluster run for the configured half hour.
     SleepProperties sleep = new SleepProperties(true, 500, 20, 25, false, 15, 300_000L, 8, 6000, 500, 8, 0);
-    PieriaProperties props = new PieriaProperties(null, null, null,
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null, null),
+    PieriaProperties props = new PieriaProperties(null, null,
+      new PieriaProperties.Model(null, null, null),
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70),
       null, null);

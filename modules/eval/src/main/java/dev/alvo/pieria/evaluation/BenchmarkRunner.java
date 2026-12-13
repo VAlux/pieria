@@ -104,7 +104,7 @@ public final class BenchmarkRunner {
       try (LiveModelGatewayFactory judge = LiveModelGatewayFactory.fromSpring(configFile)) {
         JudgeRunner judgeRunner = new JudgeRunner(judge.gateway());
         runs.replaceAll(judgeRunner::judge);
-        judgeSpend = judgeRunner.spend(judge.tierPrices());
+        judgeSpend = judgeRunner.spend();
       }
     }
 

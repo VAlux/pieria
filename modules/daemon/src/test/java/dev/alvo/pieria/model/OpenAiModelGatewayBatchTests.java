@@ -61,8 +61,7 @@ class OpenAiModelGatewayBatchTests {
 
   private static OpenAiModelGateway gateway(CountingChatModel model, PieriaProperties.Ingestion ingestion) {
     PieriaProperties properties = new PieriaProperties(null, null,
-      new PieriaProperties.Provider("http://localhost:11434", "ollama", "ollama", "openai", "2024-10-21"),
-      new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, null, null, null),
+      new PieriaProperties.Model(null, null, null),
       ingestion, null, null);
     ChatClient client = ChatClient.builder(model)
       .defaultOptions(OpenAiChatOptions.builder().model("extract-model")).build();

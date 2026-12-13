@@ -1,6 +1,5 @@
 package dev.alvo.pieria.model.slots;
 
-import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.WikiProperties;
 import dev.alvo.pieria.model.provider.AzureModelProviderAdapter;
 import dev.alvo.pieria.model.provider.ModelProviderAdapter;
@@ -31,12 +30,8 @@ public class SlotMemberFactory {
 
   private final Duration wikiTimeout;
 
-  public SlotMemberFactory(PieriaProperties properties, WikiProperties wiki) {
+  public SlotMemberFactory(WikiProperties wiki) {
     this.wikiTimeout = Duration.ofSeconds(wiki.timeoutSeconds());
-  }
-
-  private static ModelProviderAdapter adapterFor(ProviderDialect dialect) {
-    return dialect == ProviderDialect.AZURE ? new AzureModelProviderAdapter() : new OllamaModelProviderAdapter();
   }
 
   private static ChatClient chatClient(OpenAiChatModel model, String modelName) {
@@ -49,7 +44,7 @@ public class SlotMemberFactory {
    * The member serving {@code assignment} on {@code provider}. Building it opens no connection.
    */
   public SlotMember build(ModelAssignment assignment, ProviderConnection provider) {
-    ModelProviderAdapter adapter = adapterFor(provider.dialect());
+    ModelProviderAdapter adapter = ModelProviderAdapter.of(provider.dialect());
     ServedBy servedBy = new ServedBy(assignment.slot(), assignment.role(), provider.name(), assignment.model());
     String model = assignment.model();
 

@@ -6,6 +6,7 @@ import dev.alvo.pieria.config.PieriaProperties.Ingestion;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.ingestion.model.OutboxEntry;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.slots.ModelSlotRegistry;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.tools.Timed;
 import org.slf4j.Logger;
@@ -36,14 +37,15 @@ public class VectorizationWorker {
   private final int maxAttempts;
   private final int dimension;
 
-  public VectorizationWorker(MemoryStore store, ModelGateway modelGateway, PieriaProperties properties) {
+  public VectorizationWorker(MemoryStore store, ModelGateway modelGateway, PieriaProperties properties,
+                             ModelSlotRegistry models) {
     this.store = store;
     this.modelGateway = modelGateway;
 
     Ingestion ingestion = properties.ingestion();
     this.batchSize = Math.max(1, ingestion.outboxBatchSize());
     this.maxAttempts = Math.max(1, ingestion.outboxMaxAttempts());
-    this.dimension = properties.model().embeddingDimension();
+    this.dimension = models.runningEmbedding().dimension();
   }
 
   /**

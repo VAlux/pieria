@@ -173,9 +173,8 @@
 
 	<h2>What the run cost</h2>
 	<p class="note" th:unless="${summary.spend().priced()}">
-		No per-tier prices are configured, so only token counts are shown — this is not a free run. Set
-		<code>pieria.stats.spend.&lt;tier&gt;.input-price</code> / <code>.output-price</code> in the
-		config you benchmark against to get dollars here.
+		The models that served this run carry no prices, so only token counts are shown — this is not a
+		free run. Set the input and output prices on the slot assignments to get dollars here.
 	</p>
 	<div class="panel">
 		<table>

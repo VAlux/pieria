@@ -12,6 +12,7 @@ import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.Message;
 import dev.alvo.pieria.retrieval.model.RecallCandidate;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.slots.TestSlots;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,7 +38,7 @@ class BootstrapServiceTests {
       pieria);
     BootstrapService service = new BootstrapService(resolver,
       new FirstRunProperties(true, false, FirstRunProperties.ModelPullPolicy.NEVER),
-      new StorageProperties("sqlite"), pieria, new NoopModelGateway());
+      new StorageProperties("sqlite"), pieria, new NoopModelGateway(), TestSlots.of(null, null, null));
 
     BootstrapService.SetupState first = service.initialize();
     BootstrapService.SetupState second = service.initialize();
@@ -65,18 +66,18 @@ class BootstrapServiceTests {
       pieria);
     BootstrapService service = new BootstrapService(resolver,
       new FirstRunProperties(true, false, FirstRunProperties.ModelPullPolicy.NEVER),
-      new StorageProperties("sqlite"), pieria, new NoopModelGateway());
+      new StorageProperties("sqlite"), pieria, new NoopModelGateway(), TestSlots.of(null, null, null));
 
     service.initialize();
 
     Path configFile = configDir.resolve("pieria.properties");
     assertThat(configFile).exists();
-    assertThat(Files.readString(configFile)).contains("pieria.provider.base-url");
+    assertThat(Files.readString(configFile)).contains("pieria.model.retry.max-attempts");
 
     // A second run must not clobber user edits.
-    Files.writeString(configFile, "pieria.provider.name=edited\n");
+    Files.writeString(configFile, "pieria.daemon.port=9999\n");
     service.initialize();
-    assertThat(Files.readString(configFile)).isEqualTo("pieria.provider.name=edited\n");
+    assertThat(Files.readString(configFile)).isEqualTo("pieria.daemon.port=9999\n");
   }
 
   @Test
@@ -91,7 +92,7 @@ class BootstrapServiceTests {
       pieria);
     BootstrapService service = new BootstrapService(resolver,
       new FirstRunProperties(false, false, FirstRunProperties.ModelPullPolicy.NEVER),
-      new StorageProperties("sqlite"), pieria, new NoopModelGateway());
+      new StorageProperties("sqlite"), pieria, new NoopModelGateway(), TestSlots.of(null, null, null));
 
     service.initialize();
 
@@ -109,7 +110,7 @@ class BootstrapServiceTests {
       pieria);
     BootstrapService service = new BootstrapService(resolver,
       new FirstRunProperties(true, false, FirstRunProperties.ModelPullPolicy.NEVER),
-      new StorageProperties("sqlite"), pieria, new NoopModelGateway());
+      new StorageProperties("sqlite"), pieria, new NoopModelGateway(), TestSlots.of(null, null, null));
 
     service.initialize();
 
@@ -120,8 +121,7 @@ class BootstrapServiceTests {
     return new PieriaProperties(
       new PieriaProperties.Daemon("127.0.0.1", 8077),
       new PieriaProperties.Db(dbPath.toString()),
-      new PieriaProperties.Provider("http://localhost:11434", "test-key", "test-provider", "openai", "2024-10-21"),
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null, null),
+      new PieriaProperties.Model(null, null, null),
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS, 1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70),
       new PieriaProperties.Retrieval(false, 60, 3.0, 1.0, 1.0, 1.0, 0.5, 1.0, 2, 20, 8, 10, 3000, 0.0, 0.0, 2, 20, 8, "heuristic", RecallMode.SYNTHESIZED, 0.60, 0.78,
         false, 0.4, true, 30, 400, 4000L, 1.0),

@@ -63,8 +63,8 @@ class OnboardingConcurrentSqliteTests {
       SqliteCodeIndexStore codeStore = new SqliteCodeIndexStore(jdbc);
 
       TranscriptNormalizer normalizer = new TranscriptNormalizer();
-      PieriaProperties properties = new PieriaProperties(null, null, null,
-        new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null, null),
+      PieriaProperties properties = new PieriaProperties(null, null,
+        new PieriaProperties.Model(null, null, null),
         new PieriaProperties.Ingestion(10_000, 2, 4, VerifyMode.ALWAYS,
           1, 0, 0, false, 3, 3, 32, 5, false, 5_000, true, 0.70), null, null);
       IngestionService ingestion = new IngestionService(memories, new FakeModelGateway(), normalizer,

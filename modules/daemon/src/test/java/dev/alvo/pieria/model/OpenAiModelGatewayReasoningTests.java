@@ -59,24 +59,26 @@ class OpenAiModelGatewayReasoningTests {
   }
 
   private static Harness harness(Reasoning reasoning) {
-    return harness(reasoning, new OllamaModelProviderAdapter());
+    return harness(reasoning, "");
   }
 
-  private static Harness harness(Reasoning reasoning, ModelProviderAdapter providerAdapter) {
+  private static Harness harness(Reasoning reasoning, String enabledEffort) {
+    return harness(reasoning, enabledEffort, new OllamaModelProviderAdapter());
+  }
+
+  private static Harness harness(Reasoning reasoning, String enabledEffort, ModelProviderAdapter providerAdapter) {
     CapturingChatModel extraction = new CapturingChatModel("{\"verdict\":\"drop\",\"content\":\"\",\"reason\":\"x\"}");
     CapturingChatModel synthesis = new CapturingChatModel("an answer");
     PieriaProperties properties = new PieriaProperties(null, null,
-      new PieriaProperties.Provider("http://localhost:11434", "ollama", "ollama", "openai", "2024-10-21"),
-      new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, reasoning, null, null),
+      new PieriaProperties.Model(reasoning, null, null),
       null, null, null);
     // Mirror SlotMemberFactory: OpenAI-typed default options, so the ChatClient merges the runtime
     // reasoning_effort into an OpenAiChatOptions (a generic default would drop the OpenAI-only field).
     // The efforts ride on each member's assignment; the on/off switches stay in the properties.
-    Reasoning efforts = properties.model().reasoning();
     OpenAiModelGateway gateway = new OpenAiModelGateway(TestSlots.of(
       ChatClient.builder(extraction).defaultOptions(OpenAiChatOptions.builder().model("extract-model")).build(),
       ChatClient.builder(synthesis).defaultOptions(OpenAiChatOptions.builder().model("synth-model")).build(),
-      null, providerAdapter, efforts.disabledEffort(), efforts.enabledEffort()), properties);
+      null, providerAdapter, "none", enabledEffort), properties);
     return new Harness(gateway, extraction, synthesis);
   }
 
@@ -99,7 +101,7 @@ class OpenAiModelGatewayReasoningTests {
 
   @Test
   void azureAdapterNeverSendsReasoningEffortEvenWhenConfigured() {
-    Harness h = harness(new Reasoning(false, true, "none", "low", Map.of()), new AzureModelProviderAdapter());
+    Harness h = harness(new Reasoning(false, true, Map.of()), "low", new AzureModelProviderAdapter());
 
     h.gateway().verify(candidate(), "transcript");
     h.gateway().synthesizeRecall("q", List.<RecallCandidate>of());
@@ -119,7 +121,7 @@ class OpenAiModelGatewayReasoningTests {
 
   @Test
   void perStageOverrideReenablesReasoningForVerify() {
-    Harness h = harness(new Reasoning(false, true, "none", "", Map.of("verify", true)));
+    Harness h = harness(new Reasoning(false, true, Map.of("verify", true)));
 
     h.gateway().verify(candidate(), "transcript");
 
@@ -128,7 +130,7 @@ class OpenAiModelGatewayReasoningTests {
 
   @Test
   void enabledEffortIsSentForEnabledStages() {
-    Harness h = harness(new Reasoning(false, true, "none", "low", Map.of()));
+    Harness h = harness(new Reasoning(false, true, Map.of()), "low");
 
     h.gateway().synthesizeRecall("q", List.<RecallCandidate>of());
 
@@ -140,15 +142,15 @@ class OpenAiModelGatewayReasoningTests {
     Reasoning defaults = Reasoning.DEFAULT;
     assertThat(defaults.enabledFor("verify")).isFalse();
     assertThat(defaults.enabledFor("synthesizeRecall")).isFalse();
-    assertThat(defaults.effortFor("verify")).isEqualTo("none");
-    assertThat(defaults.effortFor("extract")).isEqualTo("none");
-    assertThat(defaults.effortFor("synthesizeRecall")).isEqualTo("none");
-    assertThat(defaults.effortFor("judgeAnswer")).isEqualTo("none");
+    assertThat(defaults.effortFor("verify", "none", "")).isEqualTo("none");
+    assertThat(defaults.effortFor("extract", "none", "")).isEqualTo("none");
+    assertThat(defaults.effortFor("synthesizeRecall", "none", "")).isEqualTo("none");
+    assertThat(defaults.effortFor("judgeAnswer", "none", "")).isEqualTo("none");
 
-    Reasoning overridden = new Reasoning(false, true, "none", "medium",
+    Reasoning overridden = new Reasoning(false, true,
       Map.of("verify", true, "synthesizeRecall", false));
-    assertThat(overridden.effortFor("verify")).isEqualTo("medium");
-    assertThat(overridden.effortFor("synthesizeRecall")).isEqualTo("none");
-    assertThat(overridden.effortFor("classify")).isEqualTo("none");
+    assertThat(overridden.effortFor("verify", "none", "medium")).isEqualTo("medium");
+    assertThat(overridden.effortFor("synthesizeRecall", "none", "medium")).isEqualTo("none");
+    assertThat(overridden.effortFor("classify", "none", "medium")).isEqualTo("none");
   }
 }

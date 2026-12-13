@@ -182,8 +182,8 @@ public record EvaluationReport(
 	 * bill several-fold. A cost that only exists as arithmetic in someone's head gets guessed at
 	 * wrong, so it belongs in the report next to the numbers it bought.
 	 *
-	 * <p>{@code costUsd} is zero unless per-tier prices are configured
-	 * ({@code pieria.stats.spend.<tier>.input-price}); {@code priced} says which it is, so a zero is
+	 * <p>{@code costUsd} is zero unless the serving slot assignments carry prices; {@code priced}
+	 * says which it is, so a zero is
 	 * never mistaken for a free run. Token counts are provider-reported and always present.
 	 */
 	public record Spend(

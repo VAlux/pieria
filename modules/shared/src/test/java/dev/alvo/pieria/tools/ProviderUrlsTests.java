@@ -33,4 +33,11 @@ class ProviderUrlsTests {
     assertThat(ProviderUrls.isLoopback("not a url")).isFalse();
     assertThat(ProviderUrls.isLoopback(null)).isFalse();
   }
+
+  @Test
+  void sameRootIgnoresSlashesV1AndCase() {
+    assertThat(ProviderUrls.sameRoot("http://Host:11434/", "http://host:11434/v1")).isTrue();
+    assertThat(ProviderUrls.sameRoot("https://a.example", "https://b.example")).isFalse();
+    assertThat(ProviderUrls.sameRoot(null, " ")).isTrue();
+  }
 }

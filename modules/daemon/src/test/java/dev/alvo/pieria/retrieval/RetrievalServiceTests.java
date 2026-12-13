@@ -88,7 +88,7 @@ class RetrievalServiceTests {
 
   private RetrievalService serviceWithRerank(MemoryStore store, FakeModelGateway model,
                                              PieriaProperties.Retrieval cfg) {
-    PieriaProperties props = new PieriaProperties(null, null, null, null,
+    PieriaProperties props = new PieriaProperties(null, null, null,
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70), cfg, null);
     return new RetrievalService(store, model, new DeterministicQueryAnalyzer(), new NoOpCodeIndexStore(),
@@ -96,7 +96,7 @@ class RetrievalServiceTests {
   }
 
   private static PieriaProperties props() {
-    return new PieriaProperties(null, null, null, null,
+    return new PieriaProperties(null, null, null,
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70), retrievalCfg(), null);
   }
@@ -111,7 +111,7 @@ class RetrievalServiceTests {
     PieriaProperties.Retrieval cfg = new PieriaProperties.Retrieval(
       true, 60, 3.0, 1.0, 1.0, 1.0, 0.5, 1.0, 2, 20, 8, 10, 3000, 0.0, 1.0, 2, 20, 8, "heuristic", RecallMode.SYNTHESIZED, 0.60, 0.78,
       false, 0.4, true, 30, 400, 4000L, 1.0);
-    PieriaProperties props = new PieriaProperties(null, null, null, null,
+    PieriaProperties props = new PieriaProperties(null, null, null,
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70), cfg, null);
     return new RetrievalService(store, model, new DeterministicQueryAnalyzer(), codeStore,

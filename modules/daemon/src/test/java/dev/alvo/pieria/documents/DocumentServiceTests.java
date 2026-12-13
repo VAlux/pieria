@@ -99,8 +99,8 @@ class DocumentServiceTests {
   private String profileId;
 
   private static PieriaProperties props() {
-    return new PieriaProperties(null, null, null,
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null, null),
+    return new PieriaProperties(null, null,
+      new PieriaProperties.Model(null, null, null),
       new PieriaProperties.Ingestion(4000, 0, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70),
       null,
@@ -122,7 +122,7 @@ class DocumentServiceTests {
     documents = new SqliteDocumentStore(jdbc, new DataSourceTransactionManager(dataSource));
     String dir = dataRoot.toString();
     files = new DocumentFiles(new AppDataPathResolver(new AppDataProperties(dir, dir, dir, dir, dir),
-      new PieriaProperties(null, null, null, null, null, null, null)));
+      new PieriaProperties(null, null, null, null, null, null)));
     TranscriptNormalizer normalizer = new TranscriptNormalizer();
     IngestionService ingestion = new IngestionService(memories, new FakeModelGateway(), normalizer,
       new Chunker(normalizer), EffectiveConfigResolver.withoutOverrides(props()));

@@ -312,15 +312,6 @@
     "hint": "DEBUG logs each model call with stage, model, prompt size and latency."
   },
   {
-    "key": "pieria.model.max-concurrent-structured-calls",
-    "scope": "global",
-    "section": "throughput",
-    "tier": "restart",
-    "kind": "int",
-    "label": "Max concurrent structured calls",
-    "hint": "Hosted providers take 16-32; a single-GPU local Ollama gains nothing past 4."
-  },
-  {
     "key": "pieria.ingestion.vectorization-interval-ms",
     "scope": "global",
     "section": "throughput",
@@ -335,79 +326,6 @@
     "tier": "restart",
     "kind": "int",
     "label": "Audit body retention (bytes)"
-  },
-  {
-    "key": "pieria.provider.type",
-    "scope": "global",
-    "section": "provider",
-    "tier": "restart",
-    "kind": "enum",
-    "options": [
-      "openai",
-      "azure"
-    ],
-    "label": "Provider dialect",
-    "hint": "openai covers Ollama, LM Studio, llama.cpp, vLLM, OpenRouter and OpenAI."
-  },
-  {
-    "key": "pieria.provider.base-url",
-    "scope": "global",
-    "section": "provider",
-    "tier": "restart",
-    "kind": "string",
-    "label": "Provider base URL",
-    "hint": "API root WITHOUT /v1 \u2014 the client appends it. In azure mode, the resource endpoint."
-  },
-  {
-    "key": "pieria.provider.api-key",
-    "scope": "global",
-    "section": "provider",
-    "tier": "restart",
-    "kind": "secret",
-    "label": "API key",
-    "hint": "Forwarded as the bearer token. Local providers ignore it."
-  },
-  {
-    "key": "pieria.provider.name",
-    "scope": "global",
-    "section": "provider",
-    "tier": "restart",
-    "kind": "string",
-    "label": "Provider label"
-  },
-  {
-    "key": "pieria.provider.api-version",
-    "scope": "global",
-    "section": "provider",
-    "tier": "restart",
-    "kind": "string",
-    "label": "Azure API version",
-    "hint": "Used only when the dialect is azure."
-  },
-  {
-    "key": "pieria.model.extraction-model",
-    "scope": "global",
-    "section": "models",
-    "tier": "restart",
-    "kind": "string",
-    "label": "Extraction model",
-    "hint": "In azure mode this is the deployment name."
-  },
-  {
-    "key": "pieria.model.synthesis-model",
-    "scope": "global",
-    "section": "models",
-    "tier": "restart",
-    "kind": "string",
-    "label": "Synthesis model"
-  },
-  {
-    "key": "pieria.model.embedding",
-    "scope": "global",
-    "section": "models",
-    "tier": "restart",
-    "kind": "string",
-    "label": "Embedding model"
   },
   {
     "key": "pieria.model.fallback.cooldown",
@@ -434,15 +352,6 @@
     "tier": "restart",
     "kind": "int",
     "label": "Port"
-  },
-  {
-    "key": "pieria.model.embedding-dimension",
-    "scope": "global",
-    "section": "storage",
-    "tier": "locked",
-    "kind": "int",
-    "label": "Embedding dimension",
-    "hint": "Fixes the FLOAT[n] width of memories_vec. Changing it invalidates every stored vector."
   },
   {
     "key": "pieria.db.path",

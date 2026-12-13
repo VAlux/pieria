@@ -47,7 +47,7 @@ class AssessmentSchedulerTests {
     FakeModelGateway gateway = new FakeModelGateway();
     ImportanceProperties props = ImportanceProperties.DEFAULT;
     EffectiveConfigResolver resolver = new EffectiveConfigResolver(
-      new PieriaProperties(null, null, null, null, null, null, null), store);
+      new PieriaProperties(null, null, null, null, null, null), store);
     AssessmentWorker worker = new AssessmentWorker(store, new LocalImportanceClassifier(gateway), gateway,
       new PrioritiesChain(store, resolver), props);
     scheduler = new AssessmentScheduler(worker, store);

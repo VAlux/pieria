@@ -4,6 +4,9 @@ import dev.alvo.pieria.api.ApiVersion;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.StorageProperties;
 import dev.alvo.pieria.daemon.DaemonSupervisor;
+import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotMember;
 import dev.alvo.pieria.setup.BootstrapService;
 import dev.alvo.pieria.setup.BootstrapService.SetupState;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -28,6 +31,7 @@ public class StatusService {
   private final MemoryStore store;
   private final Environment environment;
   private final DaemonSupervisor supervisor;
+  private final ModelSlots slots;
   private final String daemonVersion;
 
   public StatusService(BootstrapService setupService,
@@ -35,20 +39,22 @@ public class StatusService {
                        PieriaProperties pieria,
                        MemoryStore store,
                        Environment environment,
-                       DaemonSupervisor supervisor) {
+                       DaemonSupervisor supervisor,
+                       ModelSlots slots) {
     this.setupService = setupService;
     this.storage = storage;
     this.pieria = pieria;
     this.store = store;
     this.environment = environment;
     this.supervisor = supervisor;
+    this.slots = slots;
     String version = StatusService.class.getPackage().getImplementationVersion();
     this.daemonVersion = version == null || version.isBlank() ? "dev" : version;
   }
 
   public StatusView status() {
     SetupState state = setupService.setupState();
-    PieriaProperties.Model model = pieria.model();
+    SlotMember small = slots.snapshot(Slot.SMALL).primary();
     OptionalLong outboxDepth = outboxDepth();
 
     return new StatusView(
@@ -56,15 +62,15 @@ public class StatusService {
       state.paths().databaseFile().toString(),
       storage.backend(),
       store.isVectorSearchAvailable(),
-      pieria.provider().name(),
-      model.extractionModel(),
-      model.synthesisModel(),
-      model.embedding(),
+      small.provider().name(),
+      small.assignment().model(),
+      slots.snapshot(Slot.BIG).primary().assignment().model(),
+      slots.snapshot(Slot.EMBEDDING).primary().assignment().model(),
       outboxDepth.isPresent() ? outboxDepth.getAsLong() : null,
       state,
       pieria.daemon().host(),
       boundPort(),
-      pieria.provider().type(),
+      small.provider().dialect().wire(),
       ApiVersion.CURRENT,
       daemonVersion,
       supervisor.mechanism());

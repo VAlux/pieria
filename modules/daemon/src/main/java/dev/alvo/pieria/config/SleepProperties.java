@@ -15,7 +15,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * <p>Graph extraction is batched, one model call per sub-batch of {@code graphBatchSize} memories
  * or {@code graphBatchCharBudget} characters, whichever closes first. {@code scanPageSize} bounds how
  * many orphans are fetched per page. Batches run concurrently, bounded by {@code parallelism}; the
- * effective concurrency is {@code min(parallelism, pieria.model.max-concurrent-structured-calls)}.
+ * effective concurrency is {@code min(parallelism, the small-slot provider's max concurrent calls)}.
  *
  * @param auto                 whether the scheduler sleeps this profile without being asked
  * @param budget               memories processed per automatic run

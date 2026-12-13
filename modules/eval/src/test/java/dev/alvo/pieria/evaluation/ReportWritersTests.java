@@ -119,7 +119,7 @@ class ReportWritersTests {
 	void anUnpricedRunReportsTokensWithoutClaimingItWasFree() {
 		String page = new HtmlReportWriter().render(unpricedReport());
 
-		assertThat(page).contains("No per-tier prices are configured").doesNotContain("$0.0000");
+		assertThat(page).contains("carry no prices").doesNotContain("$0.0000");
 	}
 
 	/** A pipeline spend of {@code costUsd}, split over one tier, as the daemon would report it. */

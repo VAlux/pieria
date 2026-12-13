@@ -310,8 +310,8 @@ class ModelSlotsTests {
 
   @Test
   void callOnceGivesEachMemberOneAttemptAndStillFallsBack() {
-    ModelSlots retrying = new ModelSlots(new PieriaProperties(null, null, null,
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null,
+    ModelSlots retrying = new ModelSlots(new PieriaProperties(null, null,
+      new PieriaProperties.Model(null,
         new PieriaProperties.Model.Retry(3, 0, 0, 1.0, 0), null),
       null, null, null), clock);
     ScriptedChatModel primary = new ScriptedChatModel(() -> {
@@ -373,8 +373,8 @@ class ModelSlotsTests {
   }
 
   private static PieriaProperties properties() {
-    return new PieriaProperties(null, null, null,
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null,
+    return new PieriaProperties(null, null,
+      new PieriaProperties.Model(null,
         new PieriaProperties.Model.Retry(1, 0, 0, 1.0, 0),
         new PieriaProperties.Model.Fallback(Duration.ofMinutes(5))),
       null, null, null);

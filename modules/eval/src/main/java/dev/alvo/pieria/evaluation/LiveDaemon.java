@@ -1,7 +1,9 @@
 package dev.alvo.pieria.evaluation;
 
 import dev.alvo.pieria.PieriaApplication;
-import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotMember;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
@@ -98,13 +100,14 @@ public final class LiveDaemon implements AutoCloseable {
 
   /** Non-secret provider/model identity persisted with the benchmark report. */
   public Map<String, String> modelMetadata() {
-    PieriaProperties properties = context.getBean(PieriaProperties.class);
+    ModelSlots slots = context.getBean(ModelSlots.class);
+    SlotMember small = slots.snapshot(Slot.SMALL).primary();
     Map<String, String> metadata = new LinkedHashMap<>();
-    metadata.put("provider", properties.provider().name());
-    metadata.put("providerType", properties.provider().type());
-    metadata.put("extractionModel", properties.model().extractionModel());
-    metadata.put("synthesisModel", properties.model().synthesisModel());
-    metadata.put("embeddingModel", properties.model().embedding());
+    metadata.put("provider", small.provider().name());
+    metadata.put("providerType", small.provider().dialect().wire());
+    metadata.put("extractionModel", small.assignment().model());
+    metadata.put("synthesisModel", slots.snapshot(Slot.BIG).primary().assignment().model());
+    metadata.put("embeddingModel", slots.snapshot(Slot.EMBEDDING).primary().assignment().model());
     return Map.copyOf(metadata);
   }
 

@@ -81,14 +81,13 @@ class OpenAiModelGatewayReadinessTests {
 
   private static OpenAiModelGateway gateway(String baseUrl, String type, ModelProviderAdapter adapter) {
     PieriaProperties properties = new PieriaProperties(null, null,
-      new PieriaProperties.Provider(baseUrl, "the-key", "local", type, "2024-10-21"),
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null, null),
+      new PieriaProperties.Model(null, null, null),
       null, null, null);
     ProviderConnection provider = new ProviderConnection("local", "local",
       ProviderDialect.fromWire(type), baseUrl, "the-key", "2024-10-21", 4);
     ModelSlots slots = TestSlots.slots(properties);
     slots.install(new SlotSnapshot(Slot.SMALL, TestSlots.member(Slot.SMALL, SlotRole.PRIMARY, provider, adapter,
-      properties.model().extractionModel(), "none", "", null, null), null));
+      "small", "none", "", null, null), null));
     return new OpenAiModelGateway(slots, properties);
   }
 
@@ -151,7 +150,7 @@ class OpenAiModelGatewayReadinessTests {
 
     assertThat(events).filteredOn(e -> e.getLevel() == Level.WARN).singleElement().satisfies(e ->
       assertThat(e.getFormattedMessage())
-        .contains("'small'").contains("pieria.model.extraction-model").contains("large, small:8b")
+        .contains("'small'").contains("the small slot").contains("large, small:8b")
         .doesNotContain(baseUrl));
   }
 
@@ -276,8 +275,8 @@ class OpenAiModelGatewayReadinessTests {
    * attempt per member, so the first call moves the slot to its fallback.
    */
   private Gateway withFallback(HttpServer fallbackServer) {
-    PieriaProperties properties = new PieriaProperties(null, null, null,
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null,
+    PieriaProperties properties = new PieriaProperties(null, null,
+      new PieriaProperties.Model(null,
         new PieriaProperties.Model.Retry(1, 0, 0, 1.0, 0), null),
       null, null, null);
     ProviderConnection primaryProvider = new ProviderConnection("p1", "primary", ProviderDialect.OPENAI, baseUrl,

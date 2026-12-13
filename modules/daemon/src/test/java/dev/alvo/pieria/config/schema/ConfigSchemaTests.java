@@ -196,8 +196,8 @@ class ConfigSchemaTests {
   }
 
   @Test
-  void embeddingDimensionAndDatabasePathAreLocked() {
-    assertThat(schema.find("pieria.model.embedding-dimension"))
+  void storageBackendAndDatabasePathAreLocked() {
+    assertThat(schema.find("pieria.storage.backend"))
       .get().extracting(ConfigField::tier).isEqualTo("locked");
     assertThat(schema.find("pieria.db.path"))
       .get().extracting(ConfigField::tier).isEqualTo("locked");

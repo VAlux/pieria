@@ -8,6 +8,7 @@ import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.model.FakeModelGateway;
 import dev.alvo.pieria.model.ModelUnavailableException;
+import dev.alvo.pieria.model.slots.TestRegistry;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
@@ -43,8 +44,8 @@ class VectorizationWorkerTests {
   private String profileId;
 
   private static PieriaProperties props(int batchSize, int maxAttempts) {
-    return new PieriaProperties(null, null, null,
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null, null),
+    return new PieriaProperties(null, null,
+      new PieriaProperties.Model(null, null, null),
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, batchSize, maxAttempts, false, 5000, true, 0.70),
       null,
@@ -135,7 +136,7 @@ class VectorizationWorkerTests {
     enqueueFact("gamma");
     assertEquals(3, outboxSize());
 
-    VectorizationWorker worker = new VectorizationWorker(store, gateway, props(32, 5));
+    VectorizationWorker worker = new VectorizationWorker(store, gateway, props(32, 5), TestRegistry.seeded());
     int processed = worker.drainOnce();
 
     assertEquals(3, processed);
@@ -148,7 +149,7 @@ class VectorizationWorkerTests {
     enqueueFact("alpha");
     enqueueFact("beta");
 
-    VectorizationWorker worker = new VectorizationWorker(store, gateway, props(1, 5));
+    VectorizationWorker worker = new VectorizationWorker(store, gateway, props(1, 5), TestRegistry.seeded());
     assertEquals(1, worker.drainOnce());
     assertEquals(1, outboxSize());
     assertEquals(1, worker.drainOnce());
@@ -162,7 +163,7 @@ class VectorizationWorkerTests {
     enqueueFact("gamma");
     RecordingGateway recording = new RecordingGateway();
 
-    assertEquals(3, new VectorizationWorker(store, recording, props(32, 5)).drainOnce());
+    assertEquals(3, new VectorizationWorker(store, recording, props(32, 5), TestRegistry.seeded()).drainOnce());
 
     assertEquals(1, recording.batches.size(), "one batch call for the whole drain");
     assertEquals(3, recording.batches.getFirst().size());
@@ -175,7 +176,7 @@ class VectorizationWorkerTests {
     enqueueFact("beta");
     enqueueFact("gamma");
 
-    new VectorizationWorker(store, gateway, props(32, 5)).drainOnce();
+    new VectorizationWorker(store, gateway, props(32, 5), TestRegistry.seeded()).drainOnce();
 
     // FakeModelGateway derives the vector from the text, so a shifted batch result lands the wrong
     // vector on a memory while every count above still looks correct.
@@ -197,7 +198,7 @@ class VectorizationWorkerTests {
 
     // Without the fallback the whole batch fails together, and repeated drains would march the two
     // healthy entries to maxAttempts and abandon them alongside the poison one.
-    assertEquals(2, new VectorizationWorker(store, recording, props(32, 5)).drainOnce());
+    assertEquals(2, new VectorizationWorker(store, recording, props(32, 5), TestRegistry.seeded()).drainOnce());
 
     assertEquals(1, recording.batches.size(), "the batch is attempted first");
     assertEquals(3, recording.singles.size(), "every entry retried individually");
@@ -212,7 +213,7 @@ class VectorizationWorkerTests {
   void failureIncrementsAttemptsThenAbandonsPoisonRow() {
     enqueueFact("alpha");
     gateway.setUnavailable(true);
-    VectorizationWorker worker = new VectorizationWorker(store, gateway, props(32, 2));
+    VectorizationWorker worker = new VectorizationWorker(store, gateway, props(32, 2), TestRegistry.seeded());
 
     // attempt 0 -> fail, attempts=1, row remains
     assertEquals(0, worker.drainOnce());
@@ -232,7 +233,7 @@ class VectorizationWorkerTests {
   void databaseContentionDoesNotConsumeEmbeddingAttempts() throws Exception {
     enqueueFact("alpha");
     String id = memoryIdOf("alpha");
-    VectorizationWorker worker = new VectorizationWorker(store, gateway, props(1, 1));
+    VectorizationWorker worker = new VectorizationWorker(store, gateway, props(1, 1), TestRegistry.seeded());
 
     try (var blocker = DriverManager.getConnection("jdbc:sqlite:" + dbFile.toAbsolutePath());
          var statement = blocker.createStatement()) {

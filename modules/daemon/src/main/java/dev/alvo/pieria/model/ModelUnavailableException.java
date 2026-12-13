@@ -24,7 +24,7 @@ public class ModelUnavailableException extends RuntimeException {
   public static ModelUnavailableException extractionModelUnusable(String model, String consequence) {
     String named = model == null || model.isBlank() ? "" : " '" + model.strip() + "'";
     return new ModelUnavailableException("The model provider is unreachable or does not serve the extraction model"
-      + named + " (pieria.model.extraction-model), so " + consequence
+      + named + " (the small slot's primary), so " + consequence
       + ". The daemon log lists the models the provider serves.");
   }
 }

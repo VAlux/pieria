@@ -23,8 +23,8 @@ public final class TestSlots {
   /**
    * Properties with every model setting at its default: three attempts per member, five-minute cooldown.
    */
-  public static final PieriaProperties DEFAULT_PROPERTIES = new PieriaProperties(null, null, null,
-    new PieriaProperties.Model(SMALL_MODEL, BIG_MODEL, EMBEDDING_MODEL, 1024, 4, null, null, null),
+  public static final PieriaProperties DEFAULT_PROPERTIES = new PieriaProperties(null, null,
+    new PieriaProperties.Model(null, null, null),
     null, null, null);
 
   private TestSlots() {

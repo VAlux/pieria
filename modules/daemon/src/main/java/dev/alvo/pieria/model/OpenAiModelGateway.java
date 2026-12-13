@@ -1688,9 +1688,9 @@ public class OpenAiModelGateway implements ModelGateway {
     String listed = available.isEmpty()
       ? "no models, or its model list could not be read (is it running, and is the API key valid?)"
       : listedModels(available);
-    String warning = "The extraction model '" + name + "' (pieria.model.extraction-model) is not available from the"
-      + " model provider, which lists " + listed + ". Sleep will not run until the model is pulled or the setting"
-      + " names one of the listed models.";
+    String warning = "The extraction model '" + name + "' (the small slot's primary) is not available from the"
+      + " model provider, which lists " + listed + ". Sleep will not run until the model is pulled or the small"
+      + " slot names one of the listed models.";
     if (!warning.equals(extractionModelWarning.getAndSet(warning))) {
       LOGGER.warn("{}", warning);
     }

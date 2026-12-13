@@ -27,10 +27,9 @@ import java.util.Properties;
  * anything reaches disk, so a single bad value cannot leave the file half-updated — the daemon
  * imports this file at startup and a partial write is a broken boot.
  *
- * <p>Locked-tier keys ({@code embedding-dimension}, {@code db.path}, {@code storage.backend})
- * require an explicit acknowledgement. That check lives here, not only in the console: changing
- * the embedding dimension invalidates every vector in the fixed-width {@code memories_vec} table,
- * and nothing else in the daemon would stop it.
+ * <p>Locked-tier keys ({@code db.path}, {@code storage.backend}) require an explicit
+ * acknowledgement. That check lives here, not only in the console: moving the database or the
+ * backend leaves every stored memory behind, and nothing else in the daemon would stop it.
  */
 @Component
 public class GlobalConfigService {

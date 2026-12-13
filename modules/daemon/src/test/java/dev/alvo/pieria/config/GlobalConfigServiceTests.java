@@ -30,8 +30,7 @@ class GlobalConfigServiceTests {
     propertiesFile = configDir.resolve("pieria.properties");
     environment = new MockEnvironment();
     environment.setProperty("pieria.daemon.port", "8077");
-    environment.setProperty("pieria.provider.name", "ollama");
-    environment.setProperty("pieria.model.embedding-dimension", "1024");
+    environment.setProperty("pieria.db.path", "");
     environment.setProperty("pieria.sleep.parallelism", "8");
     service = new GlobalConfigService(new ConfigSchemaService(), environment, pathResolver(configDir));
   }
@@ -44,7 +43,7 @@ class GlobalConfigServiceTests {
     return new AppDataPathResolver(
       new AppDataProperties(dir.toString(), dir.toString(), dir.toString(),
         dir.toString(), dir.toString()),
-      new PieriaProperties(null, null, null, null, null, null, null));
+      new PieriaProperties(null, null, null, null, null, null));
   }
 
   @Test
@@ -107,9 +106,9 @@ class GlobalConfigServiceTests {
 
   @Test
   void lockedKeysAreRefusedWithoutAnExplicitAcknowledgement() {
-    assertThatThrownBy(() -> service.apply(Map.of("pieria.model.embedding-dimension", "768"), false))
+    assertThatThrownBy(() -> service.apply(Map.of("pieria.db.path", "/tmp/elsewhere.db"), false))
       .isInstanceOf(IllegalArgumentException.class)
-      .hasMessageContaining("pieria.model.embedding-dimension")
+      .hasMessageContaining("pieria.db.path")
       .hasMessageContaining("acknowledge");
 
     assertThat(Files.exists(propertiesFile)).isFalse();
@@ -118,10 +117,10 @@ class GlobalConfigServiceTests {
   @Test
   void lockedKeysAreWrittenWhenAcknowledged() {
     GlobalConfigService.ApplyResult result =
-      service.apply(Map.of("pieria.model.embedding-dimension", "768"), true);
+      service.apply(Map.of("pieria.db.path", "/tmp/elsewhere.db"), true);
 
-    assertThat(result.written()).containsExactly("pieria.model.embedding-dimension");
-    assertThat(result.restartRequired()).containsExactly("pieria.model.embedding-dimension");
+    assertThat(result.written()).containsExactly("pieria.db.path");
+    assertThat(result.restartRequired()).containsExactly("pieria.db.path");
   }
 
   @Test
@@ -144,9 +143,9 @@ class GlobalConfigServiceTests {
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessageContaining("pieria.daemon.port");
 
-    assertThatThrownBy(() -> service.apply(Map.of("pieria.provider.type", "bedrock"), false))
+    assertThatThrownBy(() -> service.apply(Map.of("logging.level.dev.alvo.pieria.model", "VERBOSE"), false))
       .isInstanceOf(IllegalArgumentException.class)
-      .hasMessageContaining("bedrock");
+      .hasMessageContaining("VERBOSE");
   }
 
   @Test

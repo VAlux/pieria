@@ -129,8 +129,8 @@ class SemanticRescorerTests {
     // deliberately and returns "a"'s normalizedRrf untouched, so it keeps its RRF-top position
     // here while the sibling's real orthogonal vector still lets "b" win. That flip, from the same
     // RRF scores and the same weight, is what tells the test the guard is firing on width and not
-    // merely recomputing "no similarity". The window this protects is real: changing
-    // pieria.model.embedding-dimension forces a re-embed, and during the drain the store holds
+    // merely recomputing "no similarity". The window this protects is real: a new
+    // embedding model forces a re-embed, and during the drain the store holds
     // old-width and new-width vectors together.
     float[] wrongWidth = new float[] {1.0f, 0.0f, 0.0f};   // 3-wide against a 4-wide query
     List<RecallCandidate> input = List.of(candidate("a", 0.9), candidate("b", 0.1));

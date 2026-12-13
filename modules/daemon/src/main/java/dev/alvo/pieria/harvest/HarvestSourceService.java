@@ -1,19 +1,16 @@
 package dev.alvo.pieria.harvest;
 
 import dev.alvo.pieria.api.response.MemoryOrigin;
-import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.profile.Profile;
+import dev.alvo.pieria.model.slots.ModelSlotRegistry;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.net.InetAddress;
-import java.net.URI;
-import java.net.UnknownHostException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -38,11 +35,11 @@ public class HarvestSourceService {
   private final HarvestScheduler scheduler;
   private final HarvestRunService runs;
   private final HarvestAuthorizationService authorizations;
-  private final PieriaProperties properties;
+  private final ModelSlotRegistry models;
 
   public HarvestSourceService(HarvestStore store, MemoryStore memories, HarvesterRegistry registry, HarvestSecretStore secrets,
                               HarvestItemIngestor ingestor, HarvestScheduler scheduler, HarvestRunService runs,
-                              HarvestAuthorizationService authorizations, PieriaProperties properties) {
+                              HarvestAuthorizationService authorizations, ModelSlotRegistry models) {
     this.store = store;
     this.memories = memories;
     this.registry = registry;
@@ -51,7 +48,7 @@ public class HarvestSourceService {
     this.scheduler = scheduler;
     this.runs = runs;
     this.authorizations = authorizations;
-    this.properties = properties;
+    this.models = models;
   }
 
   /** Unless {@code start} is set, a new source waits to be resumed, so it can't begin an expensive backfill unasked. */
@@ -239,28 +236,9 @@ public class HarvestSourceService {
     return store.acceptedSweepCount(id) != null;
   }
 
-  /** Whether source text will leave this machine for extraction. */
+  /** Whether source text may leave this machine: any primary or fallback runs on a remote provider. */
   public boolean usesRemoteModelProvider() {
-    String baseUrl = properties.provider() == null ? null : properties.provider().baseUrl();
-    if (baseUrl == null || baseUrl.isBlank()) {
-      return false;
-    }
-    String host = URI.create(baseUrl).getHost();
-    if (host == null) {
-      return true;
-    }
-    if (host.equalsIgnoreCase("localhost")) {
-      return false;
-    }
-    // Only a literal address is checked; resolving a name here would mean a network call for a warning.
-    if (!host.matches("^[0-9.]+$") && !host.contains(":")) {
-      return true;
-    }
-    try {
-      return !InetAddress.getByName(host).isLoopbackAddress();
-    } catch (UnknownHostException e) {
-      return true;
-    }
+    return models.anyRemote();
   }
 
   /**

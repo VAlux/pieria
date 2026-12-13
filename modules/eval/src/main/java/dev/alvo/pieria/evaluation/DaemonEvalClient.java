@@ -140,10 +140,9 @@ public final class DaemonEvalClient {
   }
 
   /**
-   * The profile's real inference spend so far, from {@code GET /stats}. The daemon costs each tier
-   * server-side from the configured {@code pieria.stats.spend.<tier>} prices, so a run benchmarked
-   * with {@code --config} reports actual money; without prices the token counts still come back and
-   * the cost reads zero. Returns {@link Spend#NONE} when stats are unavailable.
+   * The profile's real inference spend so far, from {@code GET /stats}. The daemon costs each call
+   * server-side with the prices of the slot assignment that served it, so a priced run reports actual
+   * money; without prices the token counts still come back and the cost reads zero. Returns {@link Spend#NONE} when stats are unavailable.
    */
   public Spend spend(String profile) {
     JsonNode stats = getJson("/v1/profiles/" + encode(profile) + "/stats", POLL_REQUEST_TIMEOUT);

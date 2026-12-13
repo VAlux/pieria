@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class SlotMemberFactoryTests {
 
-  private final SlotMemberFactory factory = new SlotMemberFactory(TestSlots.DEFAULT_PROPERTIES, WikiProperties.DEFAULT);
+  private final SlotMemberFactory factory = new SlotMemberFactory(WikiProperties.DEFAULT);
 
   @Test
   void aBigMemberGetsChatAndWikiClients() {

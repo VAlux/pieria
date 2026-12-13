@@ -8,6 +8,9 @@ import dev.alvo.pieria.config.VerifyMode;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.profile.Profile;
+import dev.alvo.pieria.model.slots.ModelSlotRegistry;
+import dev.alvo.pieria.model.slots.ProviderDialect;
+import dev.alvo.pieria.model.slots.TestRegistry;
 import dev.alvo.pieria.storage.MemoryStore.StoreOutcome;
 import dev.alvo.pieria.testsupport.VecExtension;
 import org.flywaydb.core.Flyway;
@@ -138,8 +141,7 @@ class SqliteMemoryStoreVectorTests {
       return new PieriaProperties(
         new PieriaProperties.Daemon("127.0.0.1", 8077),
         new PieriaProperties.Db("ignored"),
-        new PieriaProperties.Provider("http://localhost:11434", "test-key", "test-provider", "openai", "2024-10-21"),
-        new PieriaProperties.Model("small", "large", "embed", dimension, 4, null, null, null),
+        new PieriaProperties.Model(null, null, null),
         new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
           1, 0, 0, false, 3, 3, 32, 5, true, 5000, true, 0.70),
         new PieriaProperties.Retrieval(vectorEnabled, 60, 3.0, 1.0, 1.0, 1.0, 0.5, 1.0, 2, 20, 8, 10, 3000, 0.0, 0.0, 2, 20, 8, "heuristic", RecallMode.SYNTHESIZED, 0.60, 0.78,
@@ -150,6 +152,10 @@ class SqliteMemoryStoreVectorTests {
     }
   }
 
+  private static ModelSlotRegistry models(String embeddingModel) {
+    return TestRegistry.with("http://localhost:11434", ProviderDialect.OPENAI, embeddingModel, DIM);
+  }
+
   private float[] vec(float a, float b, float c, float d) {
     return new float[] {a, b, c, d};
   }
@@ -158,18 +164,15 @@ class SqliteMemoryStoreVectorTests {
   void changingModelsAtTheSameWidthInvalidatesAndRequeuesVectors() {
     VecExtension.requireLoaded(store.isVectorSearchAvailable());
     var transactions = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
-    PieriaProperties oldProperties = properties(DIM, true);
-    new SqliteVectorIndex(jdbc, cap, oldProperties, store, transactions).initialize();
+    ModelSlotRegistry oldModels = models("embed");
+    new SqliteVectorIndex(jdbc, cap, oldModels, store, transactions).initialize();
     Profile profile = store.getOrCreateProfile("new-model");
     String id = store.store(profile.id(), Memory.of(MemoryType.FACT, "Needs new vector", "s", null, null)).stored().id();
     store.completeVectorization(id, vec(1f, 0f, 0f, 0f));
-    new SqliteVectorIndex(jdbc, cap, oldProperties, store, transactions).initialize();
+    new SqliteVectorIndex(jdbc, cap, oldModels, store, transactions).initialize();
     assertTrue(store.embeddingsFor(profile.id(), List.of(id)).containsKey(id));
 
-    var newProperties = new PieriaProperties(oldProperties.daemon(), oldProperties.db(), oldProperties.provider(),
-      new PieriaProperties.Model("small", "large", "different-model", DIM, 4, null, null, null),
-      oldProperties.ingestion(), oldProperties.retrieval(), oldProperties.stats());
-    new SqliteVectorIndex(jdbc, cap, newProperties, store, transactions).initialize();
+    new SqliteVectorIndex(jdbc, cap, models("different-model"), store, transactions).initialize();
 
     assertTrue(store.embeddingsFor(profile.id(), List.of(id)).isEmpty());
     assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM memories_vec").query(Integer.class).single());
@@ -184,7 +187,7 @@ class SqliteMemoryStoreVectorTests {
   void startupLeavesTheBackfillUntilTheDaemonIsServing() {
     VecExtension.requireLoaded(store.isVectorSearchAvailable());
     var transactions = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
-    var index = new SqliteVectorIndex(jdbc, cap, properties(DIM, true), store, transactions);
+    var index = new SqliteVectorIndex(jdbc, cap, models("embed"), store, transactions);
     index.initialize();
     Profile profile = store.getOrCreateProfile("late-backfill");
     String id = store.store(profile.id(), Memory.of(MemoryType.FACT, "Backfill after start", "s", null, null)).stored().id();

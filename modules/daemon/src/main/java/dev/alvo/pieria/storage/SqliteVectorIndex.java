@@ -2,8 +2,8 @@ package dev.alvo.pieria.storage;
 
 
 import dev.alvo.pieria.config.DataSourceConfig.VecCapability;
-import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.model.slots.ModelSlotRegistry;
 import dev.alvo.pieria.tools.Hash;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
@@ -54,15 +54,16 @@ public class SqliteVectorIndex {
 
   public SqliteVectorIndex(JdbcClient jdbc,
                            VecCapability vecCapability,
-                           PieriaProperties properties,
+                           ModelSlotRegistry models,
                            MemoryStore store,
                            PlatformTransactionManager transactions) {
     this.jdbc = jdbc;
     this.vecCapability = vecCapability;
-    this.dimension = properties.model().embeddingDimension();
-    var provider = properties.provider();
-    this.modelIdentity = Hash.hash128(provider.baseUrl(), "\n", provider.isAzure() ? "azure" : "openai",
-      "\n", properties.model().embedding(), "\n", Integer.toString(dimension));
+    ModelSlotRegistry.EmbeddingSpec embedding = models.runningEmbedding();
+    this.dimension = embedding.dimension();
+    var provider = embedding.provider();
+    this.modelIdentity = Hash.hash128(provider.baseUrl(), "\n", provider.dialect().wire(),
+      "\n", embedding.model(), "\n", Integer.toString(dimension));
     this.writes = new TransactionTemplate(transactions);
     this.store = store;
   }
@@ -145,7 +146,7 @@ public class SqliteVectorIndex {
       if (existing != dimension) {
         throw new IllegalStateException(
           "Embedding dimension mismatch: memories_vec was created with FLOAT[" + existing
-            + "] but pieria.model.embedding-dimension is " + dimension
+            + "] but the embedding slot's width is " + dimension
             + ". Re-embedding at a new width is a deliberate operation; drop memories_vec and "
             + "re-vectorize, or restore the original dimension.");
       }

@@ -114,8 +114,8 @@ class SleepServiceTests {
   }
 
   private static PieriaProperties props() {
-    return new PieriaProperties(null, null, null,
-      new PieriaProperties.Model("small", "large", "embed", 1024, 4, null, null, null),
+    return new PieriaProperties(null, null,
+      new PieriaProperties.Model(null, null, null),
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70),
       null,
@@ -284,7 +284,7 @@ class SleepServiceTests {
 
     assertThat(task.status()).isEqualTo(TaskStatus.FAILED);
     assertThat(task.errorKind()).isEqualTo("model-unavailable");
-    assertThat(task.errorMessage()).contains("extraction model 'fake-small'").contains("pieria.model.extraction-model");
+    assertThat(task.errorMessage()).contains("extraction model 'fake-small'").contains("the small slot");
     assertThat(store.sleepRuns(pid, 5)).isEmpty();
     assertThat(store.countUnslept(pid, false)).isEqualTo(3);
     assertThat(store.graphOrphanIds(pid, ids)).hasSize(3);

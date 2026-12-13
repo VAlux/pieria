@@ -5,6 +5,7 @@ import dev.alvo.pieria.api.controller.WikiController;
 import dev.alvo.pieria.cluster.ClusterRepository;
 import dev.alvo.pieria.api.request.WikiEvaluateRequest;
 import dev.alvo.pieria.config.*;
+import dev.alvo.pieria.model.slots.TestSlots;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.model.ModelGateway;
@@ -43,14 +44,14 @@ class WikiIntegrationTests {
     proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(ds),new AnnotationTransactionAttributeSource()));
     store=(MemoryStore)proxy.getProxy();
     cfg=new WikiProperties(true,200,5000,100,180,2,40,8000,1500,.8,.75,.35,.25,.20,80,16000,.80,.90,.60,10);
-    var props=new PieriaProperties(null,null,null,new PieriaProperties.Model("small","large","embedding",3,1,null,null, null),null,null,null);
+    var props=new PieriaProperties(null,null,new PieriaProperties.Model(null,null, null),null,null,null);
     var resolver=new EffectiveConfigResolver(props,store,cfg);calls=new AtomicInteger();
     ModelGateway model=new ModelGateway() {
       @Override public String synthesizeRecall(String query,java.util.List<dev.alvo.pieria.retrieval.model.RecallCandidate> candidates) { throw new AssertionError("Recall must not run"); }
       @Override public float[] embed(String text) {calls.incrementAndGet();throw new IllegalStateException("offline");}
       @Override public String synthesizeWiki(Bundle b) {calls.incrementAndGet();return ARTICLE;}
     };
-    service=new WikiService(store,resolver,model,props);projection=new WikiProjectionService(store);
+    service=new WikiService(store,resolver,model,props,TestSlots.of(null,null,null));projection=new WikiProjectionService(store);
     profile=store.getOrCreateProfile("wiki-test").id();mvc=MockMvcBuilders.standaloneSetup(new WikiController(service)).build();
   }
   @AfterEach void close() {ds.close();}
@@ -89,9 +90,9 @@ class WikiIntegrationTests {
     tasks.shutdown();
   }
   @Test void buildRefusesWhenTheWikiIsDisabledOrTheScopeIsUnknown() {
-    var props=new PieriaProperties(null,null,null,new PieriaProperties.Model("small","large","embedding",3,1,null,null, null),null,null,null);
+    var props=new PieriaProperties(null,null,new PieriaProperties.Model(null,null, null),null,null,null);
     var off=new WikiProperties(false,200,5000,100,180,2,40,8000,1500,.8,.75,.35,.25,.20,80,16000,.80,.90,.60,10);
-    var disabled=new WikiService(store,new EffectiveConfigResolver(props,store,off),null,props);
+    var disabled=new WikiService(store,new EffectiveConfigResolver(props,store,off),null,props,TestSlots.of(null,null,null));
     var tasks=new dev.alvo.pieria.task.TaskRegistry();
     assertEquals(409,assertThrows(WikiException.class,()->new WikiBuildService(disabled,tasks).start("wiki-test","missing")).status());
     assertEquals(400,assertThrows(WikiException.class,()->new WikiBuildService(service,tasks).start("wiki-test","everything")).status());

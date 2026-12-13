@@ -7,6 +7,8 @@ import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.WikiProperties;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -21,14 +23,15 @@ public class WikiService {
   private final EffectiveConfigResolver config;
   private final ModelGateway models;
   private final PieriaProperties properties;
-  public WikiService(MemoryStore store,EffectiveConfigResolver config,ModelGateway models,PieriaProperties properties) {
-    this.store=store;this.config=config;this.models=models;this.properties=properties;
+  private final ModelSlots slots;
+  public WikiService(MemoryStore store,EffectiveConfigResolver config,ModelGateway models,PieriaProperties properties,ModelSlots slots) {
+    this.store=store;this.config=config;this.models=models;this.properties=properties;this.slots=slots;
   }
   public String profile(String name) { return store.findProfile(name).orElseThrow(()->NotFoundException.profile(name)).id(); }
   public WikiProperties settings(String p) { return config.resolve(p).wiki(); }
   public String rendering(String p) {
     WikiProperties c=settings(p);
-    return Hash.hash128("wiki-prompt-1",properties.model().synthesisModel(),String.valueOf(properties.model().reasoning()),
+    return Hash.hash128("wiki-prompt-1",slots.snapshot(Slot.BIG).primary().assignment().model(),String.valueOf(properties.model().reasoning()),
       Integer.toString(c.inputTokens()),Integer.toString(c.outputTokens()),Integer.toString(c.maxSources()));
   }
   private WikiResponse.State state(WikiRepository w,String p) {

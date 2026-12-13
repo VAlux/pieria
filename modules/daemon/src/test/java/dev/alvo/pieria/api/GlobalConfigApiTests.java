@@ -35,16 +35,14 @@ class GlobalConfigApiTests {
     MockEnvironment environment = new MockEnvironment();
     environment.setProperty("pieria.daemon.port", "8077");
     environment.setProperty("pieria.sleep.parallelism", "8");
-    environment.setProperty("pieria.model.embedding-dimension", "1024");
     environment.setProperty("pieria.retrieval.rerank-enabled", "true");
     environment.setProperty("pieria.retrieval.rerank-window", "30");
-    environment.setProperty("pieria.provider.api-key", "sk-test-secret");
 
     ConfigSchemaService schema = new ConfigSchemaService();
     AppDataPathResolver paths = new AppDataPathResolver(
       new AppDataProperties(configDir.toString(), configDir.toString(), configDir.toString(),
         configDir.toString(), configDir.toString()),
-      new PieriaProperties(null, null, null, null, null, null, null));
+      new PieriaProperties(null, null, null, null, null, null));
     GlobalConfigService service = new GlobalConfigService(schema, environment, paths);
     controller = new GlobalConfigController(service, schema, paths);
   }
@@ -62,20 +60,6 @@ class GlobalConfigApiTests {
     }
     assertThat(hasProfile).isTrue();
     assertThat(hasGlobal).isTrue();
-  }
-
-  @Test
-  void secretsNeverLeaveTheDaemonButTheirPresenceDoes() throws Exception {
-    Files.writeString(configDir.resolve("pieria.properties"), "pieria.provider.api-key=sk-file-secret\n");
-
-    JsonNode key = entry(controller.get(), "pieria.provider.api-key");
-
-    assertThat(key.has("value")).isFalse();
-    assertThat(key.has("file-value")).isFalse();
-    assertThat(key.has("default-value")).isFalse();
-    assertThat(key.get("secret-set").asBoolean()).isTrue();
-    assertThat(key.get("provenance").asString()).isEqualTo("set");
-    assertThat(controller.get().toString()).doesNotContain("sk-test-secret").doesNotContain("sk-file-secret");
   }
 
   @Test
@@ -153,14 +137,14 @@ class GlobalConfigApiTests {
   @Test
   void putRefusesALockedKeyUntilItIsAcknowledged() {
     Map<String, String> values = new HashMap<>();
-    values.put("pieria.model.embedding-dimension", "768");
+    values.put("pieria.db.path", "/tmp/elsewhere.db");
 
     assertThatThrownBy(() ->
       controller.put(new GlobalConfigController.GlobalConfigUpdate(values, false)))
       .isInstanceOf(IllegalArgumentException.class);
 
     JsonNode ok = controller.put(new GlobalConfigController.GlobalConfigUpdate(values, true));
-    assertThat(ok.get("written").get(0).asString()).isEqualTo("pieria.model.embedding-dimension");
+    assertThat(ok.get("written").get(0).asString()).isEqualTo("pieria.db.path");
   }
 
   @Test

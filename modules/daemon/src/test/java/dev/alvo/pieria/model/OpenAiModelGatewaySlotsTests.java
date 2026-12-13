@@ -47,8 +47,8 @@ class OpenAiModelGatewaySlotsTests {
   private static final String VERDICT = "{\"verdict\":\"drop\",\"content\":\"\",\"reason\":\"x\"}";
 
   /** One attempt per member, so each scripted failure is exactly one model call. */
-  private static final PieriaProperties SINGLE_ATTEMPT = new PieriaProperties(null, null, null,
-    new PieriaProperties.Model("extract-model", "synth-model", "embed", 1024, 4, null,
+  private static final PieriaProperties SINGLE_ATTEMPT = new PieriaProperties(null, null,
+    new PieriaProperties.Model(null,
       new PieriaProperties.Model.Retry(1, 0, 0, 1.0, 0),
       new PieriaProperties.Model.Fallback(Duration.ofMinutes(5))),
     null, null, null);

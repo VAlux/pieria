@@ -2,7 +2,8 @@ package dev.alvo.pieria.harvest;
 
 import com.zaxxer.hikari.HikariDataSource;
 import dev.alvo.pieria.config.HarvestProperties;
-import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.model.slots.ProviderDialect;
+import dev.alvo.pieria.model.slots.TestRegistry;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.graph.GraphAdoptionService;
@@ -114,10 +115,9 @@ class HarvestSourceServiceTests {
   }
 
   private HarvestSourceService service(String baseUrl, HarvestScheduler usedScheduler) {
-    PieriaProperties properties = new PieriaProperties(null, null,
-      new PieriaProperties.Provider(baseUrl, "key", "name", "openai", "v"), null, null, null, null);
     return new HarvestSourceService(store, memories, new HarvesterRegistry(new HarvestPaths(temp.resolve("harvesters"), temp.resolve("no-bin"))), secrets,
-      ingestor, usedScheduler, runs, authorizations, properties);
+      ingestor, usedScheduler, runs, authorizations,
+      TestRegistry.with(baseUrl, ProviderDialect.OPENAI, "embed", 1024));
   }
 
   @AfterEach

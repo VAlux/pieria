@@ -1,12 +1,12 @@
 package dev.alvo.pieria.evaluation;
 
-import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.evaluation.EvaluationReport.ConversationReport;
 import dev.alvo.pieria.evaluation.EvaluationReport.QueryReport;
 import dev.alvo.pieria.evaluation.EvaluationReport.Score;
 import dev.alvo.pieria.evaluation.EvaluationReport.Spend;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.ModelGateway.AnswerVerdict;
+import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.model.usage.TierUsage;
@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -76,11 +77,13 @@ public final class JudgeRunner {
   }
 
   /**
-   * What judging has cost so far, costed with {@code prices} (keyed by lower-case tier name) exactly
-   * as the daemon costs the pipeline's spend. An unpriced tier contributes tokens but no dollars.
+   * What judging has cost so far, each call priced with the serving model's assignment prices
+   * exactly as the daemon costs the pipeline's spend. An unpriced model contributes tokens but no
+   * dollars.
    */
-  public Spend spend(Map<String, PieriaProperties.Stats.TierPrice> prices) {
-    Map<String, PieriaProperties.Stats.TierPrice> table = prices == null ? Map.of() : prices;
+  public Spend spend() {
+    Map<InferenceTier, Double> costs = new EnumMap<>(InferenceTier.class);
+    usage.lines().forEach(line -> costs.merge(line.tier(), line.cost(), Double::sum));
     List<Spend.TierSpend> tiers = new ArrayList<>();
     long prompt = 0;
     long completion = 0;
@@ -89,11 +92,8 @@ public final class JudgeRunner {
     for (var entry : usage.snapshot().entrySet()) {
       String tier = entry.getKey().name().toLowerCase(Locale.ROOT);
       TierUsage used = entry.getValue();
-      PieriaProperties.Stats.TierPrice price = table.get(tier);
-      double tierCost = price == null ? 0.0
-        : used.promptTokens() / 1_000_000.0 * price.inputPrice()
-          + used.completionTokens() / 1_000_000.0 * price.outputPrice();
-      priced |= price != null && (price.inputPrice() > 0 || price.outputPrice() > 0);
+      double tierCost = costs.getOrDefault(entry.getKey(), 0.0);
+      priced |= tierCost > 0;
       tiers.add(new Spend.TierSpend(tier, used.calls(), used.promptTokens(),
         used.completionTokens(), tierCost));
       prompt += used.promptTokens();

@@ -6,6 +6,9 @@ import dev.alvo.pieria.config.FirstRunProperties;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.StorageProperties;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotMember;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -50,6 +53,7 @@ public class BootstrapService implements ApplicationRunner {
   private final StorageProperties storage;
   private final PieriaProperties pieria;
   private final ModelGateway modelGateway;
+  private final ModelSlots slots;
 
   private volatile String lastModelStatus = "not_checked";
 
@@ -57,12 +61,14 @@ public class BootstrapService implements ApplicationRunner {
                           FirstRunProperties firstRun,
                           StorageProperties storage,
                           PieriaProperties pieria,
-                          ModelGateway modelGateway) {
+                          ModelGateway modelGateway,
+                          ModelSlots slots) {
     this.pathResolver = pathResolver;
     this.firstRun = firstRun;
     this.storage = storage;
     this.pieria = pieria;
     this.modelGateway = modelGateway;
+    this.slots = slots;
   }
 
   private static void materializeTemplate(Path target, String resource) {
@@ -157,9 +163,8 @@ public class BootstrapService implements ApplicationRunner {
         configDir={} \
         logsDir={} \
         runtimeDir={} \
-        modelProvider={} \
-        extractionModel={} \
-        synthesisModel={} \
+        small={} \
+        big={} \
         embedding={} \
         reasoning={} \
         firstRunEnabled={} \
@@ -173,15 +178,20 @@ public class BootstrapService implements ApplicationRunner {
       paths.configDir(),
       paths.logsDir(),
       paths.runtimeDir(),
-      pieria.provider().name(),
-      model.extractionModel(),
-      model.synthesisModel(),
-      model.embedding(),
+      primary(Slot.SMALL),
+      primary(Slot.BIG),
+      primary(Slot.EMBEDDING),
       "structured=" + model.reasoning().structured() + ",synthesis=" + model.reasoning().synthesis(),
       state.enabled(),
       firstRun.checkModels(),
       state.modelStatus(),
       state.modelPullPolicy());
+  }
+
+  /** The slot's primary as {@code provider/model}. */
+  private String primary(Slot slot) {
+    SlotMember member = slots.snapshot(slot).primary();
+    return member.servedBy().providerName() + "/" + member.servedBy().model();
   }
 
   public record SetupState(

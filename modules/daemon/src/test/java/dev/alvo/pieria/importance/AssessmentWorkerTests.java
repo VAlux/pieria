@@ -85,7 +85,7 @@ class AssessmentWorkerTests {
   private AssessmentWorker worker(int batchSize, int maxAttempts, String globalNote, ImportanceClassifier classifier) {
     ImportanceProperties props = new ImportanceProperties(globalNote, 3, 2, 7, "", batchSize, maxAttempts, 5000L, true);
     EffectiveConfigResolver resolver = new EffectiveConfigResolver(
-      new PieriaProperties(null, null, null, null, null, null, null), store, WikiProperties.DEFAULT,
+      new PieriaProperties(null, null, null, null, null, null), store, WikiProperties.DEFAULT,
       SleepProperties.DEFAULT, props);
     return new AssessmentWorker(store, classifier, gateway, new PrioritiesChain(store, resolver), props);
   }

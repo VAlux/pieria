@@ -16,7 +16,7 @@ import java.time.ZoneId;
  *
  * <p>{@code priorities}, the three day counts and {@code zone} are per-profile tunable (see
  * {@link DaemonOverrides.Importance}); the worker settings are process-global and deliberately
- * absent from the overrides. The worker shares {@code pieria.model.max-concurrent-structured-calls}
+ * absent from the overrides. The worker shares the small-slot provider's max concurrent calls
  * with every other structured model call.
  *
  * @param priorities       what matters to the user in this space, in their own words (at most

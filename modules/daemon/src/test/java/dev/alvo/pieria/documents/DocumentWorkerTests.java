@@ -144,7 +144,7 @@ class DocumentWorkerTests {
     profileId = memories.getOrCreateProfile("p").id();
     String dir = dataRoot.toString();
     files = new DocumentFiles(new AppDataPathResolver(new AppDataProperties(dir, dir, dir, dir, dir),
-      new PieriaProperties(null, null, null, null, null, null, null)));
+      new PieriaProperties(null, null, null, null, null, null)));
     ingestor = new GatedIngestor();
     tasks = new DelayingTaskRegistry();
     worker = new DocumentWorker(documents, ingestor, tasks);

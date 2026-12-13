@@ -35,8 +35,7 @@ public class DaemonNativeHints implements RuntimeHintsRegistrar {
       "com.openai.azure.AzureOpenAIServiceVersion",
       "com.openai.azure.AzureOpenAIServiceVersion$Companion",
       "com.openai.azure.credential.AzureApiKeyCredential",
-      "com.openai.credential.Credential",
-      "dev.alvo.pieria.config.ProviderEnvironmentPostProcessor"
+      "com.openai.credential.Credential"
     };
   }
 
@@ -136,9 +135,9 @@ public class DaemonNativeHints implements RuntimeHintsRegistrar {
         MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
         MemberCategory.INVOKE_PUBLIC_METHODS);
     }
-    // Azure OpenAI / Microsoft Foundry types reached reflectively when pieria.provider.type=azure:
-    // the EnvironmentPostProcessor + ConfigurationPropertiesBinding converter bind the api service
-    // version, and the OpenAI SDK builds the Azure client from an API-key credential. Registered by
+    // Azure OpenAI / Microsoft Foundry types reached reflectively when a saved provider uses the
+    // azure dialect: the adapter parses the api service version, and the OpenAI SDK builds the Azure
+    // client from an API-key credential. Registered by
     // binary name so the OpenAI SDK need not be on the AOT compile path of this registrar. The SDK
     // ships some of its own hints; extend this list as nativeCompile surfaces gaps.
     for (String type : azureProviderTypes()) {

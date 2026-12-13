@@ -58,7 +58,7 @@ class PrioritiesChainTests {
   private PrioritiesChain chain(String globalNote) {
     ImportanceProperties global = new ImportanceProperties(globalNote, 3, 2, 7, "", 20, 3, 5000L, true);
     EffectiveConfigResolver resolver = new EffectiveConfigResolver(
-      new PieriaProperties(null, null, null, null, null, null, null), store, WikiProperties.DEFAULT,
+      new PieriaProperties(null, null, null, null, null, null), store, WikiProperties.DEFAULT,
       SleepProperties.DEFAULT, global);
     return new PrioritiesChain(store, resolver);
   }

@@ -56,7 +56,7 @@ public final class NowFixture implements AutoCloseable {
     Flyway.configure().dataSource(dataSource).load().migrate();
     store = new SqliteMemoryStore(JdbcClient.create(dataSource));
     var props = new ImportanceProperties("", 3, 2, 7, "UTC", 20, 3, 5000L, true);
-    var config = new EffectiveConfigResolver(new PieriaProperties(null, null, null, null, null, null, null), store,
+    var config = new EffectiveConfigResolver(new PieriaProperties(null, null, null, null, null, null), store,
       WikiProperties.DEFAULT, SleepProperties.DEFAULT, props);
     now = new NowService(store, config);
     attention = new AttentionService(store, config, now);
