@@ -1579,7 +1579,7 @@ public class OpenAiModelGateway implements ModelGateway {
    */
   @Override
   public Set<String> availableModels() {
-    return providerAdapter.availableModels(properties.provider());
+    return providerAdapter.availableModels(LegacyProviderConnection.of(properties.provider()));
   }
 
   /**

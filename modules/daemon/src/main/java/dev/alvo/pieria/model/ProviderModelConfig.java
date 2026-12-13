@@ -38,8 +38,8 @@ public class ProviderModelConfig {
     OpenAiChatOptions.Builder options = OpenAiChatOptions.builder();
     options.model(properties.model().extractionModel());
     return OpenAiChatModel.builder()
-      .openAiClient(adapter.buildSyncClient(properties.provider()))
-      .openAiClientAsync(adapter.buildAsyncClient(properties.provider()))
+      .openAiClient(adapter.buildSyncClient(LegacyProviderConnection.of(properties.provider())))
+      .openAiClientAsync(adapter.buildAsyncClient(LegacyProviderConnection.of(properties.provider())))
       .options(options.build())
       .build();
   }
@@ -49,6 +49,6 @@ public class ProviderModelConfig {
   public OpenAiEmbeddingModel pieriaEmbeddingModel(PieriaProperties properties, ModelProviderAdapter adapter) {
     OpenAiEmbeddingOptions.Builder options = OpenAiEmbeddingOptions.builder();
     options.model(properties.model().embedding());
-    return new OpenAiEmbeddingModel(adapter.buildSyncClient(properties.provider()), MetadataMode.EMBED, options.build());
+    return new OpenAiEmbeddingModel(adapter.buildSyncClient(LegacyProviderConnection.of(properties.provider())), MetadataMode.EMBED, options.build());
   }
 }

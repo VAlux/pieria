@@ -6,6 +6,8 @@ import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.client.okhttp.OpenAIOkHttpClientAsync;
 import com.openai.credential.BearerTokenCredential;
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.model.slots.ProviderConnection;
+import dev.alvo.pieria.tools.ProviderUrls;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -28,13 +30,12 @@ public class OllamaModelProviderAdapter implements ModelProviderAdapter {
 
   private final ObjectMapper objectMapper = new ObjectMapper();
 
-  private static String baseUrl(PieriaProperties.Provider provider) {
-    String base = provider.baseUrl() == null ? "" : provider.baseUrl().strip().replaceAll("/+$", "");
-    return base.isEmpty() || base.endsWith("/v1") ? base : base + "/v1";
+  private static String baseUrl(ProviderConnection provider) {
+    return ProviderUrls.openAiBase(provider.baseUrl());
   }
 
   @Override
-  public OpenAIClient buildSyncClient(PieriaProperties.Provider provider) {
+  public OpenAIClient buildSyncClient(ProviderConnection provider) {
     return OpenAIOkHttpClient.builder()
       .baseUrl(baseUrl(provider))
       .credential(BearerTokenCredential.create(provider.apiKey()))
@@ -42,7 +43,7 @@ public class OllamaModelProviderAdapter implements ModelProviderAdapter {
   }
 
   @Override
-  public OpenAIClientAsync buildAsyncClient(PieriaProperties.Provider provider) {
+  public OpenAIClientAsync buildAsyncClient(ProviderConnection provider) {
     return OpenAIOkHttpClientAsync.builder()
       .baseUrl(baseUrl(provider))
       .credential(BearerTokenCredential.create(provider.apiKey()))
@@ -67,7 +68,7 @@ public class OllamaModelProviderAdapter implements ModelProviderAdapter {
    * any non-2xx answer or IO/parse failure and never throws.
    */
   @Override
-  public Set<String> availableModels(PieriaProperties.Provider provider) {
+  public Set<String> availableModels(ProviderConnection provider) {
     String apiRoot = baseUrl(provider);
     if (apiRoot.isEmpty()) {
       return Set.of();

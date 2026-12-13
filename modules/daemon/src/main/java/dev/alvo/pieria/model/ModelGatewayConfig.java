@@ -42,8 +42,8 @@ public class ModelGatewayConfig {
     // multiplying the queue's two attempts by the SDK's retry policy.
     var timeout = java.time.Duration.ofSeconds(wiki.timeoutSeconds());
     var model = OpenAiChatModel.builder()
-      .openAiClient(adapter.buildSyncClient(properties.provider()).withOptions(o -> o.maxRetries(0).timeout(timeout)))
-      .openAiClientAsync(adapter.buildAsyncClient(properties.provider()).withOptions(o -> o.maxRetries(0).timeout(timeout)))
+      .openAiClient(adapter.buildSyncClient(LegacyProviderConnection.of(properties.provider())).withOptions(o -> o.maxRetries(0).timeout(timeout)))
+      .openAiClientAsync(adapter.buildAsyncClient(LegacyProviderConnection.of(properties.provider())).withOptions(o -> o.maxRetries(0).timeout(timeout)))
       .options(OpenAiChatOptions.builder().model(properties.model().synthesisModel()).build()).build();
     return chatClientForModel(model, properties.model().synthesisModel());
   }

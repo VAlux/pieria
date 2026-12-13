@@ -3,6 +3,7 @@ package dev.alvo.pieria.model.provider;
 import com.openai.client.OpenAIClient;
 import com.openai.client.OpenAIClientAsync;
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.model.slots.ProviderConnection;
 import org.springframework.ai.openai.OpenAiChatOptions;
 
 import java.util.Set;
@@ -22,12 +23,12 @@ public interface ModelProviderAdapter {
   /**
    * Build the synchronous {@code com.openai} client for this dialect.
    */
-  OpenAIClient buildSyncClient(PieriaProperties.Provider provider);
+  OpenAIClient buildSyncClient(ProviderConnection provider);
 
   /**
    * Build the asynchronous {@code com.openai} client for this dialect.
    */
-  OpenAIClientAsync buildAsyncClient(PieriaProperties.Provider provider);
+  OpenAIClientAsync buildAsyncClient(ProviderConnection provider);
 
   /**
    * Build the per-call chat options for {@code stage} on {@code modelName}, applying whatever subset
@@ -39,7 +40,7 @@ public interface ModelProviderAdapter {
    * Model names the provider currently reports as available. Must never throw; return an empty set
    * when the dialect has no discovery endpoint or the probe fails.
    */
-  Set<String> availableModels(PieriaProperties.Provider provider);
+  Set<String> availableModels(ProviderConnection provider);
 
   /**
    * Whether this dialect has a model list for {@link #availableModels} to read. When it has none, an

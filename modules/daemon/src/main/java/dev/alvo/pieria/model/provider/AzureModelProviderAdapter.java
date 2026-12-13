@@ -8,6 +8,7 @@ import com.openai.client.OpenAIClientAsync;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.client.okhttp.OpenAIOkHttpClientAsync;
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.model.slots.ProviderConnection;
 import org.springframework.ai.openai.OpenAiChatOptions;
 
 import java.util.Set;
@@ -29,12 +30,12 @@ import java.util.Set;
  */
 public class AzureModelProviderAdapter implements ModelProviderAdapter {
 
-  private static String baseUrl(PieriaProperties.Provider provider) {
+  private static String baseUrl(ProviderConnection provider) {
     return provider.baseUrl() == null ? "" : provider.baseUrl().strip().replaceAll("/+$", "");
   }
 
   @Override
-  public OpenAIClient buildSyncClient(PieriaProperties.Provider provider) {
+  public OpenAIClient buildSyncClient(ProviderConnection provider) {
     return OpenAIOkHttpClient.builder()
       .baseUrl(baseUrl(provider))
       .credential(AzureApiKeyCredential.create(provider.apiKey()))
@@ -44,7 +45,7 @@ public class AzureModelProviderAdapter implements ModelProviderAdapter {
   }
 
   @Override
-  public OpenAIClientAsync buildAsyncClient(PieriaProperties.Provider provider) {
+  public OpenAIClientAsync buildAsyncClient(ProviderConnection provider) {
     return OpenAIOkHttpClientAsync.builder()
       .baseUrl(baseUrl(provider))
       .credential(AzureApiKeyCredential.create(provider.apiKey()))
@@ -64,7 +65,7 @@ public class AzureModelProviderAdapter implements ModelProviderAdapter {
    * api-version'd path), so the probe is skipped here.
    */
   @Override
-  public Set<String> availableModels(PieriaProperties.Provider provider) {
+  public Set<String> availableModels(ProviderConnection provider) {
     return Set.of();
   }
 
