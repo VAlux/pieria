@@ -4,11 +4,19 @@
 
 **Goal:** Replace the single file-configured LLM provider with saved providers in the daemon's database, three model slots (small, big, embedding) that each have a primary and an optional fallback, live switching, automatic fallback on transient failures, and a record of which model produced each stored asset.
 
-**Architecture:** A new `dev.alvo.pieria.model.slots` package holds the slot domain, a `ModelSlots` runtime router (per-slot snapshot, fallback state machine, forced-role binding) and a `ModelSlotRegistry` service backed by a `SqliteProviderRepository`. `OpenAiModelGateway` calls every model through `ModelSlots` instead of fixed beans. The `InferenceUsageAccumulator`, already bound on every worker thread for usage, also records which slot member served each call, and that gives both per-model spend and provenance stamps. A one-time `LegacyProviderSeeder` turns today's `pieria.provider.*`/`pieria.model.*` keys into the first provider and strips them from `pieria.properties`.
+**Architecture:** A new `dev.alvo.pieria.model.slots` package holds the slot domain, a `ModelSlots` runtime router (per-slot snapshot, fallback state machine, forced-role binding) and a `ModelSlotRegistry` service backed by a `SqliteProviderRepository`. `OpenAiModelGateway` calls every model through `ModelSlots` instead of fixed beans. The `InferenceUsageAccumulator`, already bound on every worker thread for usage, also records which slot member served each call, and that gives both per-model spend and provenance stamps. When the provider table is empty, a `DefaultProviderSeeder` creates the shipped local-Ollama provider and slot primaries.
 
 **Tech Stack:** Java 25, Spring Boot 4.0.6, Spring AI 2.0.0-M6 (`OpenAiChatModel` over the `com.openai` SDK), SQLite + Flyway, JUnit 5 + AssertJ, picocli (CLI), React + TypeScript + Vite + Vitest (console).
 
 **Spec:** `docs/superpowers/specs/2026-12-11-model-slots-and-fallback-design.md`
+
+**Overrides to the spec (user decision, 2026-12-13): no backward compatibility.** Pieria has no users yet. Wherever the spec describes keeping old installs working, this plan drops it:
+- The old `pieria.provider.*`/`pieria.model.*` keys are not imported and `pieria.properties` is not rewritten. They are simply no longer read.
+- Inference usage counters and vector-index identities are not carried over; the old usage table is dropped, and the first start re-embeds everything once.
+- Existing wiki versions are not re-stamped and get no rendering alias; they show "rendering changed" once and carry no `generatedBy`.
+- No old response fields are kept alongside new ones.
+
+Task 15 also removes the compatibility layers already in the codebase.
 
 ## Global Constraints
 
@@ -19,7 +27,8 @@
 - Fallback triggers only when `ModelFailures.isTransient` is true **after** `ModelCallRetry` has exhausted its attempts on the primary. 400/422, 401/403, 404 and unknown host never switch.
 - Cooldown: the 429's `Retry-After` when present (seconds or HTTP-date), capped at 24 hours, else `pieria.model.fallback.cooldown` (default `5m`). State is in memory only.
 - Provider/model config removed from the file config: `pieria.provider.*`, `pieria.model.extraction-model`, `synthesis-model`, `embedding`, `embedding-dimension`, `max-concurrent-structured-calls`, `reasoning.disabled-effort`, `reasoning.enabled-effort`, `pieria.stats.spend.*`. Retry, reasoning on/off switches and wiki timeouts stay.
-- Seed defaults when a key is absent (today's shipped values): base URL `http://127.0.0.1:11434`, API key `ollama`, name `ollama`, dialect `openai`, API version `2024-10-21`, small `qwen3.5:9b-mlx`, big `gemma4:12b-mlx`, embedding `mxbai-embed-large`, width `1024`, max concurrent calls `8`, disabled effort `none`, enabled effort empty, prices `0.0`.
+- No compatibility layers anywhere: no legacy-key readers, data carry-over, deprecated fields, aliases or redirects. When a task would need one, delete the old thing instead.
+- First-start seed (provider table empty) uses today's shipped values: base URL `http://127.0.0.1:11434`, API key `ollama`, name `ollama`, dialect `openai`, API version `2024-10-21`, small `qwen3.5:9b-mlx`, big `gemma4:12b-mlx`, embedding `mxbai-embed-large`, width `1024`, max concurrent calls `8`, disabled effort `none`, enabled effort empty, prices `0.0`.
 - An embedding fallback must have the same model name and recorded width as the primary it backs; the router never serves an embedding member that differs from the running index identity.
 - API keys are write-only: never in a response, log line, exception message, status payload, export, or `toString()`. A saved key is only sent to that provider's own base URL.
 - A model change never marks an asset stale or regenerates it by itself; stored assets carry `generated_by` (slot, role, provider name, model).
@@ -32,7 +41,7 @@
 1. **A secret in a record's `toString()`.** `ProviderConnection` is a record, and records print every component, so a key could reach logs through string concatenation or a failed assertion. Expected: `toString()` shows `apiKey=***`. Pinned in Task 1.
 2. **`Retry-After` as an HTTP-date, as garbage, or as a day.** Daily quotas send large values or dates. Expected: both forms parse, garbage falls back to the configured cooldown, and anything over 24h is capped. Pinned in Task 3.
 3. **Saving a slot while it is cooling down on its fallback, or while a call is in flight.** Expected: in-flight calls finish on the clients they started with, and the new snapshot starts on its primary with the fallback state cleared. Pinned in Task 3.
-4. **A hand-edited `pieria.properties` with only some legacy keys, comments, and unrelated keys.** Expected: missing keys take seed defaults, and only the migrated keys are removed; comments and other keys stay byte-identical. Pinned in Task 6.
+4. **Changing a saved provider's base URL without re-entering its key.** Keeping the stored key would send it to a new host. Expected: 400 `api_key_required`, and the stored key is never sent to the new URL. Pinned in Task 6.
 5. **Primary and fallback on the same provider** (a different model on the same rate-limited account). Expected: the fallback is tried once per call, and when both fail the error names both members, without a loop. Pinned in Task 3.
 
 ---
@@ -47,9 +56,9 @@ New, daemon (`modules/daemon/src/main/java/dev/alvo/pieria/model/slots/`):
 - `ModelSlots.java`: router and fallback state machine.
 - `SlotMemberFactory.java`: builds clients for an assignment.
 - `SlotExhaustedException.java`: both members failed.
-- `ProviderRepository.java`, `StoredAssignment.java`, `LegacySeed.java`: persistence port and records.
+- `ProviderRepository.java`, `StoredAssignment.java`: persistence port and record.
 - `ModelSlotRegistry.java`: CRUD, validation, install, pending embedding.
-- `LegacyProviderSeeder.java`: one-time import from the environment.
+- `DefaultProviderSeeder.java`: creates the shipped local-Ollama provider when none exist.
 - `ProviderInUseException.java`, `SlotValidationException.java`.
 
 New, daemon storage: `storage/SqliteProviderRepository.java`.
@@ -59,8 +68,9 @@ New, shared: `api/request/ProviderRequest.java`, `SlotAssignmentRequest.java`, `
 New, CLI: `cli/command/models/ModelsCommand.java` plus subcommands.
 New, console: `console/src/api/models.ts`, `console/src/features/models/ModelsPage.tsx` (+ test, css module).
 New, docs: `docs/phases/phase-21-model-slots.md`.
+New, eval: `modules/eval/src/main/java/dev/alvo/pieria/evaluation/EvalModels.java`.
 
-Removed: `config/ProviderEnvironmentPostProcessor.java` (+ its tests and `spring.factories` entry), `model/ModelGatewayConfig.java`, `model/ProviderModelConfig.java`, `api/controller/ProviderTestController.java`, `shared/.../ProviderTestRequest.java`.
+Removed: `config/ProviderEnvironmentPostProcessor.java` (+ its tests and `spring.factories` entry), `config/LegacyReminiscenceKeysPostProcessor.java` (Task 15), `model/ModelGatewayConfig.java`, `model/ProviderModelConfig.java`, `api/controller/ProviderTestController.java`, `shared/.../ProviderTestRequest.java`.
 
 ---
 
@@ -124,7 +134,7 @@ Removed: `config/ProviderEnvironmentPostProcessor.java` (+ its tests and `spring
 
 **Files:**
 - Create: `modules/daemon/src/main/resources/db/migration/V17__model_slots.sql`
-- Create: `model/slots/{ProviderRepository,StoredAssignment,LegacySeed}.java`, `storage/SqliteProviderRepository.java`
+- Create: `model/slots/{ProviderRepository,StoredAssignment}.java`, `storage/SqliteProviderRepository.java`
 - Test: `modules/daemon/src/test/java/dev/alvo/pieria/storage/SqliteProviderRepositoryTests.java`
 
 **Interfaces:**
@@ -132,10 +142,8 @@ Removed: `config/ProviderEnvironmentPostProcessor.java` (+ its tests and `spring
   - Tables:
     - `providers(id TEXT PK, name TEXT UNIQUE NOT NULL, dialect, base_url, api_key, api_version, max_concurrent_calls INTEGER, created_at, updated_at)`
     - `slot_assignments(slot, role, state CHECK(state IN ('running','pending')), provider_id REFERENCES providers(id), model, disabled_effort, enabled_effort, input_price, output_price, embedding_dimension, updated_at, PRIMARY KEY(slot, role, state))`
-    - `model_slot_meta(key TEXT PK, value TEXT)`
-    - `profile_inference_spend(profile_id REFERENCES profiles(id) ON DELETE CASCADE, tier, role, provider_name, model, calls, prompt_tokens, completion_tokens, cost REAL, updated_at, PRIMARY KEY(profile_id, tier, role, provider_name, model))`. The migration copies every `profile_inference_usage` row in with `role='primary'`, `provider_name=''`, `model=''`, `cost=NULL`, then drops `profile_inference_usage`.
+    - `profile_inference_spend(profile_id REFERENCES profiles(id) ON DELETE CASCADE, tier, role, provider_name, model, calls, prompt_tokens, completion_tokens, cost REAL NOT NULL DEFAULT 0, updated_at, PRIMARY KEY(profile_id, tier, role, provider_name, model))`. The migration drops `profile_inference_usage` and copies nothing.
   - `record StoredAssignment(ModelAssignment assignment, boolean pending)`
-  - `record LegacySeed(ProviderConnection provider, List<ModelAssignment> primaries, Map<String, double[]> tierPrices, String legacySynthesisModel)`
   - `interface ProviderRepository`:
     - `boolean hasProviders()`
     - `List<ProviderConnection> providers()`
@@ -147,19 +155,17 @@ Removed: `config/ProviderEnvironmentPostProcessor.java` (+ its tests and `spring
     - `void putAssignment(ModelAssignment a, boolean pending)`
     - `void removeAssignment(Slot slot, SlotRole role, boolean pending)`
     - `boolean promotePending()`: moves pending rows to running in one transaction; true when any moved
-    - `Optional<String> meta(String key)`
-    - `void putMeta(String key, String value)`
-    - `void seed(LegacySeed seed)`: one transaction. It inserts the provider and primaries, fills `profile_inference_spend` rows whose `provider_name=''` with the seed provider name, the tier's model and `cost` from `tierPrices`, and puts meta `wiki.legacy-synthesis-model`.
+    - `void seed(ProviderConnection provider, List<ModelAssignment> primaries)`: one transaction.
   - `SqliteProviderRepository` is a `@Repository` over `JdbcClient`, following the style of `SqliteSleepStore`/`SqliteImportanceStore`.
 
 - [ ] **Step 1: Write the failing tests** (against a migrated temp SQLite DB, as the existing `Sqlite*Tests` do):
   - `insertThenReadRoundTripsEveryField` (the API key included, since the repository is internal)
   - `providerNamesAreUnique`: a second insert with the same name throws.
   - `pendingAndRunningAssignmentsCoexistAndPromote`: put a running EMBEDDING primary `mxbai/1024` and a pending one `nomic/768`; `promotePending()` returns true, after which `assignments()` holds one running EMBEDDING primary with model `nomic`, and a second call returns false.
-  - `seedPricesLegacyUsageRows`: insert a `profile_inference_usage` row before migrating (use the Flyway target-version pattern existing migration tests use; if none exists, insert directly into `profile_inference_spend` with `provider_name=''`). After `seed(...)` with small prices `{2.0, 8.0}` and 1,000,000/500,000 tokens, the row has `provider_name='ollama'`, `model='qwen3.5:9b-mlx'`, `cost=6.0`.
+  - `seedIsAtomic`: `seed` with an assignment that references an unknown provider id leaves no provider row behind.
 - [ ] **Step 2: Run `./gradlew :daemon:test --tests '*SqliteProviderRepositoryTests'` and confirm it fails.**
 - [ ] **Step 3: Write the migration and implement `SqliteProviderRepository`.**
-- [ ] **Step 4: Run it again and confirm it passes.** Then run the full `./gradlew :daemon:test`: anything still reading `profile_inference_usage` fails, and Task 4 owns that change, so in this task point `SqliteMemoryStore.recordInferenceUsage`/`inferenceUsage` at `profile_inference_spend`, aggregating by tier with `provider_name=''`, `role='primary'` and `cost=NULL`, so behaviour is unchanged until Task 4.
+- [ ] **Step 4: Run it again and confirm it passes.** Then run the full `./gradlew :daemon:test`: anything still reading `profile_inference_usage` fails, and Task 4 owns that change, so in this task point `SqliteMemoryStore.recordInferenceUsage`/`inferenceUsage` at `profile_inference_spend`, aggregating by tier with `provider_name=''`, `role='primary'` and `cost=0`, until Task 4 replaces it.
 - [ ] **Step 5: Commit:** `git commit -m "Store providers, slot assignments and per-model spend in SQLite"`
 
 ---
@@ -238,9 +244,9 @@ The state lives in a per-slot `AtomicReference`; a state update is ignored when 
 - Consumes: `ServedBy`, `ModelAssignment.cost` (Task 1).
 - Produces:
   - `record UsageLine(InferenceTier tier, ServedBy servedBy, TierUsage usage, double cost)`
-  - `InferenceUsageAccumulator.add(InferenceTier tier, ServedBy servedBy, long prompt, long completion, long calls, double cost)`. The existing `add(InferenceTier, long, long, long)` stays for callers that have no member (it records against `null`), and `snapshot()` stays per tier.
+  - `InferenceUsageAccumulator.add(InferenceTier tier, ServedBy servedBy, long prompt, long completion, long calls, double cost)` **replaces** `add(InferenceTier, long, long, long)`, which is deleted (Task 5 updates its gateway callers; in this task, pass the member at every existing caller or a test `ServedBy`). `snapshot()` stays per tier, because the cluster validation JSON uses it.
   - `List<UsageLine> InferenceUsageAccumulator.lines()`
-  - `MemoryStore.recordInferenceUsage(String profileId, List<UsageLine> lines)`: upserts `profile_inference_spend` adding `cost`; a null `servedBy` maps to `role='primary', provider_name='', model=''`.
+  - `MemoryStore.recordInferenceUsage(String profileId, List<UsageLine> lines)`: upserts `profile_inference_spend` adding `cost`. `servedBy` is never null.
   - `List<UsageLine> MemoryStore.inferenceUsage(String profileId)`
   - `ProfileStatsService.TierSpendView(String tier, long calls, long promptTokens, long completionTokens, double cost, List<ModelSpendView> models)`
   - `ProfileStatsService.ModelSpendView(String role, String provider, String model, long calls, long promptTokens, long completionTokens, double cost)`
@@ -301,34 +307,30 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
 
 ---
 
-### Task 6: Registry, legacy import, and removing provider settings from the file config
+### Task 6: Registry, first-start seed, and removing provider settings from the file config
 
 **Files:**
-- Create: `model/slots/{ModelSlotRegistry,LegacyProviderSeeder,ProviderInUseException,SlotValidationException}.java`
+- Create: `model/slots/{ModelSlotRegistry,DefaultProviderSeeder,ProviderInUseException,SlotValidationException}.java`
 - Delete: `model/slots/InterimSlotsInstaller.java`, `config/ProviderEnvironmentPostProcessor.java` (+ `ProviderEnvironmentPostProcessorTests`) and its line in `META-INF/spring.factories`
 - Modify: `config/PieriaProperties.java` (remove `Provider`, `provider()`, `Model.extractionModel/synthesisModel/embedding/embeddingDimension/maxConcurrentStructuredCalls`, `Reasoning.disabledEffort/enabledEffort`, `Stats.spend`/`TierPrice`), `resources/application.properties`, `resources/config/pieria-default.properties`, `resources/config/config-schema.json`, `config/DaemonNativeHints.java` (drop the post-processor entry), `config/GlobalConfigService.java` (if it lists provider keys), `setup/BootstrapService.java` (log slot primaries)
 - Modify: `model/ProviderProbeService.java` to `probe(ProviderConnection provider, Slot slot, String model): TierResult`
-- Test: `model/slots/ModelSlotRegistryTests.java`, `model/slots/LegacyProviderSeederTests.java`, `config/GlobalConfigServiceTests.java` and `api/GlobalConfigApiTests.java` (drop provider-key cases), `model/ProviderProbeServiceTests.java`
+- Test: `model/slots/ModelSlotRegistryTests.java`, `model/slots/DefaultProviderSeederTests.java`, `config/GlobalConfigServiceTests.java` and `api/GlobalConfigApiTests.java` (drop provider-key cases), `model/ProviderProbeServiceTests.java`
 
 **Interfaces:**
 - Consumes: `ProviderRepository` (Task 2), `ModelSlots.install` (Task 3), `SlotMemberFactory` (Task 5), `ProviderProbeService`.
 - Produces:
-  - `@Component LegacyProviderSeeder(Environment env, ProviderRepository repo, AppDataPathResolver paths)`, with `void seedIfEmpty()`.
-    - When `!repo.hasProviders()`, it reads the legacy keys from `env`, using the Global Constraints defaults for absent ones, and calls `repo.seed(...)`. The provider is named after `pieria.provider.name`, with `max_concurrent_calls` from `pieria.model.max-concurrent-structured-calls`. There are three running primaries; EMBEDDING has `embeddingDimension` from `embedding-dimension`; efforts and prices are copied onto every primary; `tierPrices` keys are `extraction|synthesis|embedding` from `pieria.stats.spend.<tier>.input-price/output-price`.
-    - It then removes exactly the legacy keys from `<configDir>/pieria.properties`, if that file exists, with `PropertiesFileEditor`.
-    - It logs one INFO line listing the moved keys by name only.
-  - `@Service ModelSlotRegistry(ProviderRepository repo, SlotMemberFactory factory, ModelSlots slots, LegacyProviderSeeder seeder, ProviderProbeService probe)`:
+  - `@Component DefaultProviderSeeder(ProviderRepository repo)`, with `void seedIfEmpty()`. When `!repo.hasProviders()`, it calls `repo.seed(...)` with one provider and three running primaries from the Global Constraints first-start values. It reads no properties and logs one INFO line.
+  - `@Service ModelSlotRegistry(ProviderRepository repo, SlotMemberFactory factory, ModelSlots slots, DefaultProviderSeeder seeder, ProviderProbeService probe)`:
     - `@PostConstruct void start()` runs `seeder.seedIfEmpty()`, then records the running EMBEDDING spec, runs `promotedThisStart = repo.promotePending()` and calls `installAll()`. Seeding failure throws `IllegalStateException("could not create the initial model provider: …")`, which stops startup.
     - `List<ProviderConnection> providers()`
     - `Map<String, List<String>> usage()`: provider id → `"small primary"`, …
     - `ProviderConnection createProvider(ProviderConnection draft)`
-    - `ProviderConnection updateProvider(String id, ProviderConnection draft)`: a null/blank `apiKey` keeps the stored key. It re-installs every slot using the provider.
+    - `ProviderConnection updateProvider(String id, ProviderConnection draft)`: a null/blank `apiKey` keeps the stored key **only when the base URL is unchanged**. A changed URL without a key throws `SlotValidationException("api_key_required: enter the API key for the new base URL")`, unless the stored key is blank or the new URL is loopback. It re-installs every slot using the provider.
     - `void deleteProvider(String id)` throws `ProviderInUseException(List<String> slots)` when referenced.
     - `SlotUpdate updateSlot(Slot slot, ModelAssignment primary, ModelAssignment fallback, boolean clearFallback, boolean acknowledgeReembed)`, where `record SlotUpdate(boolean restartRequired)`.
     - `EmbeddingSpec runningEmbedding()`, where `record EmbeddingSpec(String model, int dimension, ProviderConnection provider)`.
     - `EmbeddingSpec previousEmbeddingIfPromoted()`: the spec that was running before a pending change was promoted at this start; null otherwise.
     - `boolean anyRemote()`: any running or pending assignment whose provider is not loopback.
-    - `Optional<String> legacySynthesisModel()`
   - Validation in `updateSlot`, each failure a `SlotValidationException(String message)`:
     - the provider exists
     - the model is non-blank
@@ -340,14 +342,14 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
   - `installAll()` builds each slot from its **running** assignments. The serving guard means that, for EMBEDDING, a member whose model or width differs from `runningEmbedding()` is not installed (the slot is installed without that fallback, logged at WARN).
 
 - [ ] **Step 1: Write the failing tests:**
-  - `LegacyProviderSeederTests` (temp config dir and DB, `MockEnvironment`):
-    - `seedsFromLegacyKeysAndDefaults`: the file has only `pieria.provider.base-url=https://api.example.com` and `pieria.provider.api-key=sk-1`; the result is one provider named `ollama` with that URL and key, three primaries with the default models, and EMBEDDING width 1024.
-    - `stripsOnlyLegacyKeysAndKeepsComments` (Review Focus 4): a file with comments, `pieria.daemon.port=9090`, two provider keys and one `pieria.stats.spend.synthesis.input-price`; afterwards the comments and `pieria.daemon.port` remain byte-identical and the three keys are gone.
+  - `DefaultProviderSeederTests`:
+    - `freshInstallSeedsShippedDefaults`: one provider named `ollama` at `http://127.0.0.1:11434`, the three default models, EMBEDDING width 1024, max concurrent 8.
     - `doesNothingWhenProvidersExist`
-    - `freshInstallSeedsShippedDefaults`
+    - `ignoresOldProviderKeys`: an environment with `pieria.provider.base-url=https://x` still seeds the local default.
   - `ModelSlotRegistryTests` (fake probe via a localhost `HttpServer` serving `/v1/embeddings`, the same approach as `ProviderProbeServiceTests`):
     - `deleteInUseProviderIsRefused`
     - `updateKeepsKeyWhenBlank`
+    - `changingBaseUrlWithoutKeyIsRejected` (Review Focus 4)
     - `embeddingFallbackMustMatchModelAndWidth`
     - `embeddingModelChangeNeedsAcknowledgement`
     - `acknowledgedEmbeddingChangeIsPendingAndRequiresRestart`: the running embedding is unchanged and `restartRequired` is true.
@@ -356,9 +358,9 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
     - `anyRemoteCountsFallbacks`: a loopback primary plus a remote fallback is true.
   - `ProviderProbeServiceTests`: `savedKeyOnlyGoesToItsOwnHost` (keep the existing safety rule) and `embeddingProbeReportsWidth`.
 - [ ] **Step 2: Run them and confirm they fail.**
-- [ ] **Step 3: Implement the registry and seeder, delete the interim installer and post-processor, and remove the properties.** Fix compile errors at every old `properties.provider()`/`properties.model().<moved>()` reader. Tasks 7–8 finish the semantic changes for the vector index, status, harvest and eval; here, make each one compile by reading from `ModelSlotRegistry`.
-- [ ] **Step 4: Run `./gradlew :daemon:test :eval:test` and confirm it passes.** Then run `./gradlew :daemon:compileJava`, and `grep -rn "pieria.provider\|extraction-model\|synthesis-model" modules/*/src/main` should match only the seeder's legacy key list and docs comments.
-- [ ] **Step 5: Commit:** `git commit -m "Keep providers and slots in the database and import the old provider settings once"`
+- [ ] **Step 3: Implement the registry and seeder, delete the interim installer and post-processor, and remove the properties** (with their comments in both `.properties` files). Fix compile errors at every old `properties.provider()`/`properties.model().<moved>()` reader. Tasks 7–8 finish the semantic changes for the vector index, status, harvest and eval; here, make each one compile by reading from `ModelSlotRegistry`.
+- [ ] **Step 4: Run `./gradlew :daemon:test :eval:test` and confirm it passes.** Then run `./gradlew :daemon:compileJava`, and `grep -rn "pieria.provider\|extraction-model\|synthesis-model" modules/*/src/main` should match nothing.
+- [ ] **Step 5: Commit:** `git commit -m "Keep providers and slots in the database and drop provider settings from the config file"`
 
 ---
 
@@ -371,12 +373,10 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
 **Interfaces:**
 - Consumes: `ModelSlotRegistry.runningEmbedding()`, `previousEmbeddingIfPromoted()` (Task 6).
 - Produces: `SqliteVectorIndex(JdbcClient, VecCapability, ModelSlotRegistry, MemoryStore, PlatformTransactionManager)`.
-  - The identity becomes `Hash.hash128(model, "\n", Integer.toString(dimension))`.
-  - Before `reconcileModel()`, if the stored `model_identity` equals the **legacy** formula `Hash.hash128(provider.baseUrl(), "\n", dialect == AZURE ? "azure" : "openai", "\n", model, "\n", dim)` for the running EMBEDDING primary, then `model_identity` and `vec_identity` are rewritten to the new identity. This prevents a re-embed on upgrade.
+  - The identity becomes `Hash.hash128(model, "\n", Integer.toString(dimension))`. No legacy identity is recognised: the first start after this change re-embeds once, through the existing `reconcileModel()` path.
   - If `previousEmbeddingIfPromoted() != null` and the existing `memories_vec` width differs, it drops and recreates `memories_vec` at the new width instead of failing. Otherwise `verifyDimensionOrFail()` runs as today, with its message naming "the embedding slot" instead of `pieria.model.embedding-dimension`.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `upgradeKeepsVectorsWhenOnlyIdentityFormulaChanged`: seed `embedding_index` with the legacy hash, start, and confirm no `memories.embedding` was nulled and the outbox is empty.
   - `embeddingProviderChangeWithSameModelKeepsVectors`
   - `acknowledgedWidthChangeRebuildsAtNewWidth`: the `memories_vec` DDL shows `FLOAT[768]` and every memory is queued.
   - `unexpectedWidthMismatchStillRefusesToStart`
@@ -392,8 +392,8 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
 **Files:**
 - Create: `api/controller/ModelSlotsController.java`; shared DTOs `api/request/{ProviderRequest,SlotAssignmentRequest,SlotUpdateRequest,ModelTestRequest}.java`, `api/response/{ProviderResponse,SlotsResponse,SlotUpdateResponse,GeneratedBy}.java`
 - Delete: `api/controller/ProviderTestController.java`, `shared/.../ProviderTestRequest.java` (`ProviderTestResponse.Tier` stays and is reused)
-- Modify: `status/StatusService.java`, `shared/.../StatusResponse.java` (add `List<SlotsResponse.SlotView> slots`; keep existing fields, filled from the primaries: `modelProvider`/`providerLabel` = SMALL primary provider name, `providerType` = its dialect), `api/controller/StatusController.java`
-- Modify: `harvest/HarvestSourceService.java` (`usesRemoteModelProvider()` → `registry.anyRemote()`), `eval/.../LiveDaemon.java` (`modelMetadata()` from `ModelSlots.states()`), `eval/.../LiveModelGatewayFactory.java` (javadoc: legacy keys in the config file seed the throwaway DB)
+- Modify: `status/StatusService.java`, `shared/.../StatusResponse.java` (**remove** `modelProvider`, `extractionModel`, `synthesisModel`, `embeddingModel`, `providerLabel`, `providerType`; add `List<SlotsResponse.SlotView> slots`), `api/controller/StatusController.java`, every reader of the removed fields (`cli` status/doctor commands, `console/src/features/shell/Sidebar.tsx` and `GlobalConfigPage.tsx` — the console part may land in Task 13, but the CLI must compile here), bump `ApiVersion.CURRENT`
+- Modify: `harvest/HarvestSourceService.java` (`usesRemoteModelProvider()` → `registry.anyRemote()`), `eval/.../LiveDaemon.java` (`modelMetadata()` from `ModelSlots.states()`), `eval/.../LiveModelGatewayFactory.java` and the eval CLI entry point (new `--models <file>` option), new `eval/.../EvalModels.java`
 - Test: `api/ModelSlotsApiTests.java`, `status/StatusServiceTests.java` (extend), `harvest/HarvestSourceServiceTests.java` (extend)
 
 **Interfaces:**
@@ -409,6 +409,7 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
   - `SlotUpdateResponse(SlotsResponse.SlotView slot, boolean restartRequired)`
   - `ModelTestRequest(String providerId, ProviderRequest draft, String slot, String model)`: exactly one of `providerId`/`draft`. A draft whose base URL differs from a saved provider of the same id must carry its own key (`api_key_required`, as today).
   - `GeneratedBy(String slot, String role, String provider, String model)`
+  - `EvalModels` (eval module): `static EvalModels read(Path json)` and `void apply(ModelSlotRegistry registry)`. The file shape is `{"providers":[ProviderRequest…],"slots":{"small":{"primary":{"provider":"<name>","model":"…"},"fallback":{…}},…}}`, with providers referenced by name. `LiveDaemon`/`LiveModelGatewayFactory` apply it right after the context starts; without `--models` the seeded local default is used.
   - Endpoints:
     - `GET /v1/models/providers`, `POST /v1/models/providers` (201)
     - `PUT /v1/models/providers/{id}`, `DELETE /v1/models/providers/{id}` (204; 409 `{code:"provider_in_use", slots:[…]}`)
@@ -425,6 +426,7 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
   - `statusCarriesSlotsAndNoUrls`: the status JSON has no `http`.
   - `harvestTreatsRemoteFallbackAsRemote`
   - `oldProviderTestEndpointIsGone`: POST `/v1/config/provider/test` → 404.
+  - `EvalModelsTests` (eval module): `appliesProvidersAndSlotsByName`.
 - [ ] **Step 2: Run them and confirm they fail.**
 - [ ] **Step 3: Implement it.**
 - [ ] **Step 4: Run `./gradlew :daemon:test :eval:test :shared:test` and confirm it passes.**
@@ -462,11 +464,11 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
 
 **Files:**
 - Create: `modules/daemon/src/main/resources/db/migration/V18__generated_by.sql` (all provenance columns for Tasks 10–11)
-- Modify: `wiki/WikiService.java` (`rendering`, new `legacyRendering`, `renderingCurrent`, `renderingFor`, `evaluate`), `wiki/WikiWorker.java`, `wiki/WikiRepository.java` + `storage/SqliteWikiStore.java` (`publish`, `enqueue`, version mapping), `wiki/WikiData.java` (`Version.generatedBy`, `Job.use`), shared `WikiEvaluateRequest` (add `String use`), shared `WikiResponse` (page/version/card `GeneratedBy generatedBy`), `api/controller/WikiController.java` (directory/search filter), `storage/SqliteProviderRepository.java` (`seed` stamps legacy rows)
+- Modify: `wiki/WikiService.java` (`rendering`, `evaluate`), `wiki/WikiWorker.java`, `wiki/WikiRepository.java` + `storage/SqliteWikiStore.java` (`publish`, `enqueue`, version mapping), `wiki/WikiData.java` (`Version.generatedBy`, `Job.use`), shared `WikiEvaluateRequest` (add `String use`), shared `WikiResponse` (page/version/card `GeneratedBy generatedBy`), `api/controller/WikiController.java` (directory/search filter), 
 - Test: `wiki/WikiServiceTests.java`, `wiki/WikiWorkerTests.java`, `storage/SqliteWikiStoreTests.java` (extend the existing ones)
 
 **Interfaces:**
-- Consumes: `ServedBy`, `ModelRoleOverride`, `InferenceUsageAccumulator.servedBy(Slot.BIG)`, `ModelSlotRegistry.legacySynthesisModel()`.
+- Consumes: `ServedBy`, `ModelRoleOverride`, `InferenceUsageAccumulator.servedBy(Slot.BIG)`.
 - Produces:
   - V18:
     - `wiki_versions` is rebuilt (create new, copy, drop, rename) with added `generated_role`, `generated_provider`, `generated_model`; the unique key becomes `UNIQUE(profile_id, page_id, fingerprint, generated_provider, generated_model)`
@@ -474,11 +476,8 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
     - `cluster_syntheses` + `generated_role`, `generated_provider`, `generated_model`
     - `cluster_work_items.use_role TEXT`
     - `memory_assessments` + `generated_role`, `generated_provider` (the existing `model` column holds the served model)
-  - `SqliteProviderRepository.seed` (same transaction) fills NULL `generated_*` on `wiki_versions` with (`primary`, seed provider name, legacy synthesis model). For `cluster_syntheses` it does the same with `generated_role='primary'`.
-  - `WikiService.rendering(p)`: `Hash.hash128("wiki-prompt-1", String.valueOf(reasoning), inputTokens, outputTokens, maxSources)` with no model.
-  - `WikiService.legacyRendering(p): Optional<String>`: the old formula with `legacySynthesisModel()`.
-  - `WikiService.renderingCurrent(String stored, String p): boolean`: equal to `rendering(p)` or to `legacyRendering(p)`.
-  - `WikiService.renderingFor(String p, Version previous): String`: the previous version's rendering when `renderingCurrent` holds, else `rendering(p)`. Used for bundle selection in both `evaluate` paths and in `WikiWorker` (where the job bundle's rendering plays the role of `previous`). The page view's "rendering changed" flag uses `!renderingCurrent(...)`.
+  - Existing rows keep NULL `generated_*`; responses map that to `generatedBy: null`.
+  - `WikiService.rendering(p)`: `Hash.hash128("wiki-prompt-2", String.valueOf(reasoning), inputTokens, outputTokens, maxSources)`, without the model. The prompt label is bumped so the change is explicit.
   - `WikiEvaluateRequest(Long expectedDescriptorRevision, String expectedVersionId, String intent, String use)`. With `use` set (`primary`|`fallback`), the "same fingerprint → ready" shortcut is skipped, the job is enqueued with `use_role`, and a `use:"fallback"` request on a slot with no fallback is 409 `{code:"no_fallback"}`.
   - `WikiRepository.enqueue(String p, Bundle bundle, int queueLimit, SlotRole use)`
   - `WikiRepository.publish(Job job, Bundle current, String body, ServedBy servedBy)`: the version id becomes `Hash.hash128(p, pageId, fingerprint, servedBy.providerName(), servedBy.model())`. The suppression guarantee is kept: if **any** suppressed version exists for (page, fingerprint), publish returns false.
@@ -487,7 +486,6 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
 
 - [ ] **Step 1: Write the failing tests:**
   - `modelChangeDoesNotStalePages`: publish under model A, change the BIG primary to B; the card freshness is `current`, the rendering-changed flag is false, and `evaluate(intent="refresh")` returns `ready`.
-  - `legacyVersionsStayCurrentAfterUpgrade`: a version whose bundle rendering is the old formula with model `gemma4:12b-mlx`, with meta `wiki.legacy-synthesis-model=gemma4:12b-mlx`, is `current`, and its rendering-changed flag is false.
   - `regenerateWithFallbackCreatesSecondVersion`: the same evidence plus `use:"fallback"` enqueues a job; the worker publishes a new version whose `generatedBy.role=="fallback"`, and the page's current version is the new one.
   - `forcedFallbackFailureDoesNotUsePrimary`
   - `useFallbackWithoutFallbackIs409`
@@ -512,7 +510,7 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
 - Consumes: V18 columns (Task 10), `ModelRoleOverride`, `InferenceUsageAccumulator.servedBy`.
 - Produces:
   - `ClusterRepository.publish(..., String modelVersion, String promptVersion, String validation, String actor, List<float[]> claimEmbeddings, ServedBy servedBy)`, with one parameter appended to both overloads.
-  - `ClusterRepository.enqueueRegeneration(String runId, String clusterId, long expectedRevision, SlotRole use)`. `ClusterController.regenerate` takes `record Regenerate(long expectedRevision, String use)`, which is JSON-compatible with today's body.
+  - `ClusterRepository.enqueueRegeneration(String runId, String clusterId, long expectedRevision, SlotRole use)`. `ClusterController.regenerate` takes `record Regenerate(long expectedRevision, String use)`.
   - `ClusterGenerationService` binds `ModelRoleOverride.force(use)` while processing a work item with `use_role`, and stamps `servedBy(Slot.BIG)`.
   - `AssessmentService.reassess(String profileName, SlotRole use)`: the role travels with the reassess task, and `AssessmentWorker` binds it. The saved `Assessment` carries the served SMALL member (`model`, `generated_role`, `generated_provider`).
   - `POST /v1/profiles/{name}/assessment/reassess` accepts an optional body `{ "use": "primary"|"fallback" }`.
@@ -523,7 +521,6 @@ The limiter keeps today's scope: only the call sites that use `structuredCalls.e
   - `regenerateWithFallbackUsesFallbackOnly`
   - `assessmentStoresServedModelAndRole`
   - `reassessWithFallbackBindsRole`
-  - `regenerateBodyWithoutUseStillAccepted`
   - `clusterListFiltersByGeneratedModel`
 - [ ] **Step 2: Run them and confirm they fail.**
 - [ ] **Step 3: Implement it.**
@@ -607,10 +604,32 @@ Layout follows the spec's sketch: a providers list (name, dialect, URL, key ●/
 
 **Files:**
 - Modify: `AGENTS.md` (Architecture → Core abstractions: `ModelGateway` now routes through slots; add a Key design constraint "**Models are slots with a fallback, and every stored result names its model**" covering: three slots, primary + one fallback, transient-only switch after retries, cooldown, embedding fallback must match model and width, the serving guard, the model left out of wiki fingerprints, `generated_by`, API keys write-only and stored in the database. Add the `/v1/models/*` rows to the REST table.)
-- Modify: `docs/SPEC.md` (configuration section), `modules/daemon/README.md`, `modules/eval/README.md` (config file legacy keys seed the eval DB), `console` docs in `docs/WEB_CONSOLE_REBUILD.md` (Models page endpoints)
-- Create: `docs/phases/phase-21-model-slots.md`, in the style of `phase-20-drop-in-documents.md`: what changed, why, the upgrade path, and the decisions (fallback first-class, provenance, pending embedding changes)
+- Modify: `docs/SPEC.md` (configuration section), `modules/daemon/README.md`, `modules/eval/README.md` (the `--models` file), `console` docs in `docs/WEB_CONSOLE_REBUILD.md` (Models page endpoints)
+- Create: `docs/phases/phase-21-model-slots.md`, in the style of `phase-20-drop-in-documents.md`: what changed, why, and the decisions (fallback first-class, provenance, pending embedding changes, no backward compatibility)
 
 - [ ] **Step 1: Write the docs.**
-- [ ] **Step 2: Run `grep -rn "pieria.provider\." docs AGENTS.md modules/*/README.md`.** Only historical phase docs and the upgrade notes may still mention the old keys.
+- [ ] **Step 2: Run `grep -rn "pieria.provider\." docs AGENTS.md modules/*/README.md`.** Only historical phase docs and specs/plans may mention the old keys; user-facing docs must not.
 - [ ] **Step 3: Run `./gradlew test` and confirm the full suite passes.**
 - [ ] **Step 4: Commit:** `git commit -m "Document model slots, fallback and provenance"`
+
+---
+
+### Task 15: Remove existing compatibility layers
+
+Pieria has no users, so code that exists only to keep old Pieria config, data, URLs or payloads working is deleted, not maintained.
+
+**Files (confirmed candidates; verify each before deleting):**
+- Delete: `config/LegacyReminiscenceKeysPostProcessor.java`, its test, its `META-INF/spring.factories` entry, its `DaemonNativeHints` entry if any, and its docs mentions (`pieria.reminiscence.*`)
+- Modify: `api/controller/ConsoleController.java`: delete `legacyRoot` (the `/` and `/index.html` redirect carrying old `?view=` links). `GET /` then answers 404 like any unknown path, unless another handler owns it; confirm with a test.
+- Modify: `console/src/routes.tsx`, `console/src/lib/routes.ts`: delete the legacy `?view=&profile=&page=&cluster=` mapping. This does **not** cover the current in-app `graph?view=clusters` route, which is a live feature and stays.
+- Modify: `storage/SqliteWikiStore.java` `syncClusters`: the comment says "Existing topic pages retain their URLs as legacy entries". Read the code; if it keeps or creates `wiki_redirects`/topic entries only for old URLs, remove that branch. If it is live behaviour (current redirects the console follows), leave it and say so in the commit message.
+- Modify: `modules/shared/.../DaemonOverrides.java`: delete the three convenience constructors that exist for old call sites, and update callers (`ProfileConfigService`, `PieriaConfigFile`, tests) to the canonical constructor. Add a `static DaemonOverrides empty()` if that reads better at the many `(null, null)` sites.
+- Sweep: `rg -n -i 'legacy|deprecated|backward|compat' modules console/src -g '!**/build/**'` and delete any remaining layer of the same kind found in production code.
+
+**Keep (these are not Pieria compatibility layers):** `DocumentReaders.LEGACY_OFFICE_MESSAGE` (it tells users old Office formats are unsupported), `HookInput`/`CcPostToolUseCommand` tolerance of older *Claude Code* hook payloads (an external harness we do not control), and `AzureUrlPathMode.LEGACY` (the Azure SDK's own name for its URL style).
+
+- [ ] **Step 1: Write the failing tests.** `rootPathIsNotRedirected` (`GET /` is not 302 to `/console/`) and `reminiscenceKeysAreIgnored` (a property `pieria.reminiscence.budget=5` leaves `pieria.sleep.budget` at its default). Delete the tests that asserted the removed behaviour.
+- [ ] **Step 2: Run `./gradlew :daemon:test --tests '*ConsoleController*' --tests '*Sleep*Properties*'` and confirm the new tests fail.**
+- [ ] **Step 3: Delete the layers listed above.**
+- [ ] **Step 4: Run `./gradlew test` and `cd console && npm run typecheck && npm test`, and confirm both pass.**
+- [ ] **Step 5: Commit:** `git commit -m "Remove compatibility layers for old config keys, console URLs and call sites"`
