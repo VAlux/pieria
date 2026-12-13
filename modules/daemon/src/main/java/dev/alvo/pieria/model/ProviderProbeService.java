@@ -61,7 +61,8 @@ public class ProviderProbeService {
 
   /**
    * Probes {@code model} for {@code slot} on {@code provider}. Never throws for a provider failure;
-   * the result says what went wrong without the key or the host.
+   * the result says what kind of failure it was ({@link ModelFailures#summary}), without the
+   * provider's text, the key or the host.
    */
   public TierResult probe(ProviderConnection provider, Slot slot, String model) {
     String tier = slot.wire();
@@ -75,7 +76,7 @@ public class ProviderProbeService {
         .withOptions(o -> o.maxRetries(0).timeout(TIMEOUT));
       return slot == Slot.EMBEDDING ? embed(client, model, start) : chat(client, tier, model, start);
     } catch (RuntimeException e) {
-      return TierResult.failed(tier, model, millis(start), kind(e), ModelFailures.describe(e));
+      return TierResult.failed(tier, model, millis(start), kind(e), ModelFailures.summary(e));
     }
   }
 

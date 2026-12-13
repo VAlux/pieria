@@ -28,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -64,6 +65,7 @@ class ModelSlotsApiTests {
   private static HttpServer server;
   private static String stubUrl;
   private static final AtomicReference<String> lastAuthorization = new AtomicReference<>();
+  private static final AtomicReference<String> otherRequest = new AtomicReference<>();
 
   @Autowired
   MockMvc mvc;
@@ -75,9 +77,26 @@ class ModelSlotsApiTests {
   @BeforeAll
   static void startStub() throws IOException {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/", exchange -> {
+      otherRequest.set(exchange.getRequestURI().getPath());
+      respond(exchange, 404, "{}");
+    });
     server.createContext("/v1/embeddings", exchange -> {
       lastAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
       respond(exchange, embeddingBody());
+    });
+    server.createContext("/v1/chat/completions", exchange -> {
+      String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+      if (request.contains("\"limited\"")) {
+        respond(exchange, 429, "{\"error\":{\"message\":\"Rate limit exceeded. See "
+          + "https://aka.ms/oai/quotaincrease or HTTP://PROXY.example for key sk-leakedkey123\","
+          + "\"type\":\"rate_limit_exceeded\",\"code\":\"429\"}}");
+      } else {
+        respond(exchange, 200, "{\"id\":\"c\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"ok\","
+          + "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"fine\"},"
+          + "\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,"
+          + "\"total_tokens\":2}}");
+      }
     });
     server.createContext("/v1/models", exchange -> respond(exchange,
       "{\"object\":\"list\",\"data\":[{\"id\":\"stub-small\",\"object\":\"model\"},"
@@ -246,12 +265,50 @@ class ModelSlotsApiTests {
       .andExpect(jsonPath("$.apiVersion", is(dev.alvo.pieria.api.ApiVersion.CURRENT)))
       .andReturn().getResponse().getContentAsString();
 
-    assertThat(body).doesNotContain("http");
+    assertThat(body.toLowerCase(Locale.ROOT)).doesNotContain("http://", "https://");
     JsonNode status = json.readTree(body);
     assertThat(status.has("modelProvider")).isFalse();
     assertThat(status.has("extractionModel")).isFalse();
     assertThat(status.has("providerLabel")).isFalse();
     assertThat(status.has("providerType")).isFalse();
+  }
+
+  @Test
+  void switchReasonCarriesNoProviderText() throws Exception {
+    String stub = createStubProvider(unique("limited"), "k", stubUrl);
+    mvc.perform(json(put("/v1/models/slots/big"), new SlotUpdateRequest(assignment(stub, "limited"),
+        assignment(stub, "ok"), null, null)))
+      .andExpect(status().isOk());
+
+    String answer = slots.callOnce(Slot.BIG, "test", member -> member.wikiChat().prompt().user("q").call().content());
+    assertThat(answer).isEqualTo("fine");
+
+    String slotsJson = mvc.perform(get("/v1/models/slots"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.slots[1].serving", is("fallback")))
+      .andExpect(jsonPath("$.slots[1].lastSwitchReason", is("rate limited (HTTP 429)")))
+      .andReturn().getResponse().getContentAsString();
+    String statusJson = mvc.perform(get("/pieria-status"))
+      .andExpect(status().isOk())
+      .andReturn().getResponse().getContentAsString();
+
+    for (String body : new String[]{slotsJson, statusJson}) {
+      assertThat(body.toLowerCase(Locale.ROOT)).doesNotContain("http://", "https://", "sk-leaked", "aka.ms");
+    }
+  }
+
+  @Test
+  void azureDraftWithoutKeyIs400ApiKeyRequired() throws Exception {
+    lastAuthorization.set(null);
+    otherRequest.set(null);
+    ProviderRequest draft = new ProviderRequest("azure-draft", "azure", stubUrl, "", "2024-10-21", null);
+
+    mvc.perform(json(post("/v1/models/test"), new ModelTestRequest(null, draft, "embedding", "stub-embed")))
+      .andExpect(status().isBadRequest())
+      .andExpect(jsonPath("$.code", is("api_key_required")));
+
+    assertThat(lastAuthorization.get()).isNull();
+    assertThat(otherRequest.get()).isNull();
   }
 
   @Test
@@ -346,9 +403,13 @@ class ModelSlotsApiTests {
   }
 
   private static void respond(HttpExchange exchange, String body) throws IOException {
+    respond(exchange, 200, body);
+  }
+
+  private static void respond(HttpExchange exchange, int status, String body) throws IOException {
     byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
     exchange.getResponseHeaders().add("Content-Type", "application/json");
-    exchange.sendResponseHeaders(200, bytes.length);
+    exchange.sendResponseHeaders(status, bytes.length);
     exchange.getResponseBody().write(bytes);
     exchange.close();
   }

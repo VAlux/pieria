@@ -6,6 +6,7 @@ import com.openai.errors.OpenAIServiceException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZonedDateTime;
@@ -59,6 +60,39 @@ public final class ModelFailures {
     }
     String message = t == null ? null : t.getMessage();
     return (message == null || message.isBlank()) ? "model call failed" : "model call failed: " + trim(message);
+  }
+
+  /**
+   * The kind of failure {@code t} (or its cause chain) is, with the HTTP status when there is one,
+   * and never the provider's own text: error bodies can carry URLs and echoes of the key. For state
+   * that outlives the call and reaches API responses, such as a slot's switch reason. Examples:
+   * {@code rate limited (HTTP 429)}, {@code server error (HTTP 503)}, {@code timed out},
+   * {@code connection failed}.
+   */
+  public static String summary(Throwable t) {
+    OpenAIServiceException http = find(t, OpenAIServiceException.class);
+    if (http != null) {
+      int code = http.statusCode();
+      String kind = switch (code) {
+        case 400, 422 -> "request rejected";
+        case 401 -> "unauthorized";
+        case 403 -> "access denied";
+        case 404 -> "not found";
+        case 408 -> "timed out";
+        case 429 -> "rate limited";
+        default -> code >= 500 ? "server error" : "error";
+      };
+      return kind + " (HTTP " + code + ")";
+    }
+    if (find(t, SocketTimeoutException.class) != null || find(t, TimeoutException.class) != null
+      || find(t, HttpTimeoutException.class) != null) {
+      return "timed out";
+    }
+    if (find(t, OpenAIIoException.class) != null || find(t, ConnectException.class) != null
+      || find(t, UnknownHostException.class) != null) {
+      return "connection failed";
+    }
+    return "model call failed";
   }
 
   /**

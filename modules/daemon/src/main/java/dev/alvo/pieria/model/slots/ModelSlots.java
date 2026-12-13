@@ -32,7 +32,9 @@ import java.util.function.UnaryOperator;
  * {@code pieria.model.fallback.cooldown}, at most 24 hours) and the same call runs there. Calls
  * during the cooldown go straight to the fallback; the first call after it tries the primary again,
  * and its success returns the slot to the primary. Deterministic failures never switch. If the
- * fallback fails too, the call fails with {@link SlotExhaustedException}.
+ * fallback fails too, the call fails with {@link SlotExhaustedException}. Switch reasons, in the log
+ * and in {@link #states()}, are {@link ModelFailures#summary}: the failure kind and HTTP status,
+ * never the provider's text.
  *
  * <p>Each slot's snapshot and state live in one {@link AtomicReference}. A call reads the snapshot
  * once and finishes on it even if {@link #install} replaces it meanwhile; a state change belonging
@@ -182,7 +184,7 @@ public class ModelSlots {
     if (wait.compareTo(MAX_COOLDOWN) > 0) {
       wait = MAX_COOLDOWN;
     }
-    String reason = ModelFailures.describe(failure);
+    String reason = ModelFailures.summary(failure);
     Entry next = new Entry(snap, SlotRole.FALLBACK, now, now.plus(wait), reason);
     if (update(ref, snap, current -> next)) {
       LOGGER.warn("model slot={} switched from primary {} to fallback {} until {}: {}", snap.slot().wire(),

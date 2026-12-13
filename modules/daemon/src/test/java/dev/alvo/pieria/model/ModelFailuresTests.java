@@ -6,6 +6,7 @@ import com.openai.errors.InternalServerException;
 import com.openai.errors.PermissionDeniedException;
 import com.openai.errors.RateLimitException;
 import com.openai.errors.UnauthorizedException;
+import com.openai.models.ErrorObject;
 import org.junit.jupiter.api.Test;
 
 import java.net.ConnectException;
@@ -67,6 +68,24 @@ class ModelFailuresTests {
   void genericFailuresAreNotTransient() {
     assertThat(ModelFailures.isTransient(new IllegalArgumentException("bad content"))).isFalse();
     assertThat(ModelFailures.isTransient(null)).isFalse();
+  }
+
+  @Test
+  void summaryNamesTheKindAndStatusOnly() {
+    ErrorObject leaky = ErrorObject.builder()
+      .message("Rate limit exceeded. See https://aka.ms/oai/quotaincrease for key sk-leakedkey123")
+      .type("rate_limit_exceeded").code("429").param((String) null).build();
+    var limited = RateLimitException.builder().headers(NO_HEADERS).error(leaky).build();
+    var unauthorized = UnauthorizedException.builder().headers(NO_HEADERS).error(leaky).build();
+    var server = InternalServerException.builder().statusCode(503).headers(NO_HEADERS).error(leaky).build();
+
+    assertThat(ModelFailures.describe(limited)).contains("aka.ms");
+    assertThat(ModelFailures.summary(limited)).isEqualTo("rate limited (HTTP 429)");
+    assertThat(ModelFailures.summary(new RuntimeException("wrapped", unauthorized))).isEqualTo("unauthorized (HTTP 401)");
+    assertThat(ModelFailures.summary(server)).isEqualTo("server error (HTTP 503)");
+    assertThat(ModelFailures.summary(new SocketTimeoutException("read timed out from https://host"))).isEqualTo("timed out");
+    assertThat(ModelFailures.summary(new ConnectException("refused https://host:1"))).isEqualTo("connection failed");
+    assertThat(ModelFailures.summary(new IllegalStateException("sk-leakedkey123"))).isEqualTo("model call failed");
   }
 
   @Test

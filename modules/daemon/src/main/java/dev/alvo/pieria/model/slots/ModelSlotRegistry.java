@@ -172,6 +172,16 @@ public class ModelSlotRegistry {
   }
 
   /**
+   * @throws SlotValidationException {@code api_key_required} when {@code dialect} cannot run without
+   *                                 a key and {@code apiKey} is blank (Azure)
+   */
+  public static void requireKeyFor(ProviderDialect dialect, String apiKey) {
+    if (dialect == ProviderDialect.AZURE && blank(apiKey)) {
+      throw SlotValidationException.apiKeyRequired("an Azure provider needs an API key");
+    }
+  }
+
+  /**
    * The key an edit of {@code stored} to {@code baseUrl} runs with: {@code draftKey} when one is
    * entered; else the stored key when the base URL keeps its root; else no key when nothing is stored
    * or the new URL is loopback. A saved key never follows a provider to another host.
@@ -466,9 +476,7 @@ public class ModelSlotRegistry {
     if (draft.maxConcurrentCalls() < 1) {
       throw new SlotValidationException("max concurrent calls must be at least 1");
     }
-    if (draft.dialect() == ProviderDialect.AZURE && blank(apiKey)) {
-      throw SlotValidationException.apiKeyRequired("an Azure provider needs an API key");
-    }
+    requireKeyFor(draft.dialect(), apiKey);
     return new ProviderConnection(id, draft.name().strip(), draft.dialect(), draft.baseUrl().strip(),
       apiKey == null ? "" : apiKey, draft.apiVersion() == null ? "" : draft.apiVersion().strip(),
       draft.maxConcurrentCalls());

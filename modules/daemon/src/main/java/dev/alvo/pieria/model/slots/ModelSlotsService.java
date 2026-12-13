@@ -173,10 +173,14 @@ public class ModelSlotsService {
 
   /**
    * Tries {@code model} for {@code slot} on an unsaved provider, with only the key it carries.
+   *
+   * @throws SlotValidationException {@code api_key_required} for an Azure draft with no key, as on save
    */
   public TierResult testDraft(ProviderDraft draft, Slot slot, String model) {
     String name = blank(draft.name()) ? "draft" : draft.name();
-    ProviderConnection provider = new ProviderConnection(null, name, dialect(draft.dialect()),
+    ProviderDialect dialect = dialect(draft.dialect());
+    ModelSlotRegistry.requireKeyFor(dialect, draft.apiKey());
+    ProviderConnection provider = new ProviderConnection(null, name, dialect,
       draft.baseUrl() == null ? "" : draft.baseUrl().strip(), draft.apiKey(),
       draft.apiVersion() == null ? "" : draft.apiVersion().strip(), 1);
     return compared(slot, probe.probe(provider, slot, model.strip()));
@@ -193,11 +197,14 @@ public class ModelSlotsService {
   public TierResult testEdit(String providerId, ProviderDraft draft, Slot slot, String model) {
     ProviderConnection stored = saved(providerId);
     String baseUrl = blank(draft.baseUrl()) ? stored.baseUrl() : draft.baseUrl().strip();
+    ProviderDialect dialect = blank(draft.dialect()) ? stored.dialect() : dialect(draft.dialect());
+    String key = ModelSlotRegistry.keyForEdit(stored, baseUrl, draft.apiKey());
+    ModelSlotRegistry.requireKeyFor(dialect, key);
     ProviderConnection edited = new ProviderConnection(null,
       blank(draft.name()) ? stored.name() : draft.name().strip(),
-      blank(draft.dialect()) ? stored.dialect() : dialect(draft.dialect()),
+      dialect,
       baseUrl,
-      ModelSlotRegistry.keyForEdit(stored, baseUrl, draft.apiKey()),
+      key,
       blank(draft.apiVersion()) ? stored.apiVersion() : draft.apiVersion().strip(),
       1);
     return compared(slot, probe.probe(edited, slot, model.strip()));

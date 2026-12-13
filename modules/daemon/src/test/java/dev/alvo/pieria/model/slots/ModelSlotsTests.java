@@ -81,7 +81,7 @@ class ModelSlotsTests {
       assertThat(state.serving()).isEqualTo(SlotRole.FALLBACK);
       assertThat(state.since()).isEqualTo(T0);
       assertThat(state.cooldownUntil()).isEqualTo(T0.plusSeconds(30));
-      assertThat(state.lastSwitchReason()).contains("HTTP 429");
+      assertThat(state.lastSwitchReason()).isEqualTo("rate limited (HTTP 429)");
       assertThat(state.primary().model()).isEqualTo("primary-model");
       assertThat(state.fallback().model()).isEqualTo("fallback-model");
     });
@@ -168,8 +168,8 @@ class ModelSlotsTests {
     assertThatThrownBy(() -> slots.call(Slot.BIG, "synthesize", ASK))
       .isInstanceOf(SlotExhaustedException.class)
       .hasCauseInstanceOf(RateLimitException.class)
-      .hasMessageStartingWith("big slot: primary provider-p1/primary-model failed (HTTP 429")
-      .hasMessageContaining("; fallback provider-p1/fallback-model failed (HTTP 429")
+      .hasMessageStartingWith("big slot: primary provider-p1/primary-model failed (rate limited (HTTP 429))")
+      .hasMessageContaining("; fallback provider-p1/fallback-model failed (rate limited (HTTP 429))")
       .hasMessageNotContaining(shared.baseUrl())
       .hasMessageNotContaining(shared.apiKey());
     assertThat(primary.calls()).isEqualTo(1);
