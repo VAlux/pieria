@@ -157,7 +157,7 @@ public class ProfileConfigService {
     try {
       return store.getProfileConfig(profileId)
         .map(json -> ConfigCodec.bind(ConfigCodec.parseJson(json), DaemonOverrides.class))
-        .orElseGet(() -> DaemonOverrides.empty());
+        .orElseGet(DaemonOverrides::empty);
     } catch (RuntimeException e) {
       log.warn("could not read stored config overrides for {} ({}); reporting none", profileId, e.toString());
       return DaemonOverrides.empty();

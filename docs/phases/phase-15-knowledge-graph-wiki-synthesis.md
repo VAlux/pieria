@@ -401,8 +401,9 @@ new UI service. Render Markdown through the existing safe renderer.
   while generation runs. Sparse pages remain useful source cards.
 - Context pane: related/incoming links, heading outline, expandable citations/sources. Narrow screens
   collapse panels instead of squeezing the article.
-- Canonical URL: `/index.html?view=wiki&profile=<name>&page=<id>`; preserve bookmarks and browser
-  back/forward navigation and resolve redirects.
+- Canonical URL: `/index.html?view=wiki&profile=<name>&page=<id>` (superseded: the console now uses
+  `/console/p/{profile}/wiki/{page}` routes and `/index.html` links are no longer redirected); preserve browser
+  back/forward navigation.
 - Deliberate link/direct navigation to an absent article requests initial evaluation once. Fetching
   descriptors, displaying/hovering links, previews, and prefetch do not. Directories never generate.
 - Stale bodies show explicit Refresh and source-change counts. Failed initial generation leaves

@@ -79,7 +79,7 @@ class ConsoleResourceTests {
   }
 
   @Test
-  void legacyStaticAssetsAreGone() throws Exception {
+  void removedStaticAssetPathsAreNotFound() throws Exception {
     mvc.perform(get("/js/console/main.js")).andExpect(status().isNotFound());
     mvc.perform(get("/css/console.css")).andExpect(status().isNotFound());
   }

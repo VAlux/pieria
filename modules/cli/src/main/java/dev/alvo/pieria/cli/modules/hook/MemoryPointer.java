@@ -25,7 +25,6 @@ public final class MemoryPointer {
     try {
       String profile = ctx.profile();
       ProfileStatsResponse stats = ctx.profiles().stats(profile, TIMEOUT);
-      // An older daemon reports no subtree total; the profile's own count stands in for it.
       long inSubProfiles = Math.max(0, stats.subtreeActive() - stats.totalActive());
       if (stats.totalActive() + inSubProfiles <= 0) {
         return new HookOutcome.Skipped("no memories yet for profile " + profile);

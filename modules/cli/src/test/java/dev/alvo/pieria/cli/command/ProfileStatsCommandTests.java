@@ -40,6 +40,7 @@ class ProfileStatsCommandTests {
     server.createContext("/v1/profiles", exchange -> {
       byte[] body = ("""
         {"name":"alpha","totalActive":3,"byType":{},"superseded":0,"sessions":1,\
+        "impact":{"recalls":0,"tokensSaved":0,"tokensIngested":0,"tokensStored":0,"contextWindowTokens":0,"pricePerMillionTokens":0.0},\
         "spend":{"tiers":[{"tier":"synthesis","calls":3,"promptTokens":3000,"completionTokens":300,\
         "costUsd":6.0,"models":[\
         {"role":"primary","provider":"main","model":"big-a","calls":2,"promptTokens":2000,\

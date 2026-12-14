@@ -15,8 +15,8 @@ import java.nio.charset.StandardCharsets;
  * memory pointer. The passthrough happens first and unconditionally — a pointer failure must never
  * swallow the prompt.
  *
- * <p>The command keeps its {@code recall-transform} name: installed OpenCode configurations name it
- * directly, and renaming it would break them on upgrade.
+ * <p>{@code OpenCodeInstaller} writes the {@code recall-transform} command name into the OpenCode
+ * configuration.
  */
 @Command(name = "recall-transform",
   description = "OpenCode system-prompt transform; passes stdin through and appends the memory pointer.")

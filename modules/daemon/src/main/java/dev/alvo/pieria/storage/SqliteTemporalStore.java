@@ -76,12 +76,6 @@ final class SqliteTemporalStore {
         + "JOIN memories m ON m.id = r.memory_id WHERE a.profile_id = ? AND m.id = ? AND m.origin_source_id IS ? LIMIT 1")
         .params(profile, predecessor, originId).query(String.class).optional().orElse(group);
     }
-    // Older stores could put different origins in the same group. Keep new assertions out of it.
-    if ((keyedState || predecessor != null) && hasOtherOrigin(profile, group, originId)) {
-      group = keyedState
-        ? "scoped:" + Hash.hash128(originId == null ? "" : originId, ":", source.type().wire(), ":", source.topicKey())
-        : "assertion:" + identity;
-    }
     RevisionResponse target = null;
     if (source.conflict() != null) {
       String targetMemory = jdbc.sql("SELECT r.memory_id FROM assertion_revisions r JOIN memory_assertions a ON a.id = r.assertion_id "

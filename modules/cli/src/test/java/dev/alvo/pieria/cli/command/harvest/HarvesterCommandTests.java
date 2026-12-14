@@ -72,18 +72,6 @@ class HarvesterCommandTests {
   }
 
   @Test
-  void listReadsAnOlderDaemonWithoutTheField() {
-    try (StubDaemon daemon = StubDaemon.start()) {
-      daemon.stub("/v1/harvesters", 200, "{\"harvesters\":[" + HARVESTER + "]}");
-
-      Captured out = run("harvester", "list", "--daemon-url", daemon.baseUrl());
-
-      assertThat(out.code).as(out.stderr).isZero();
-      assertThat(out.stdout).doesNotContain("(bundled)");
-    }
-  }
-
-  @Test
   void doctorExitsOneOnAProblem() {
     try (StubDaemon daemon = StubDaemon.start()) {
       daemon.stub("/v1/harvesters/doctor", 200, "{\"entries\":[{\"directory\":\"jira\",\"ok\":false,\"detail\":\"no pin\"}]}");

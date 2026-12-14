@@ -12,8 +12,7 @@ default local install, place the built artifact under `<PIERIA_HOME>/console/`
 in the **same release archive** as the daemon, gateway, and CLI. The daemon
 serves those files at `/console/` on its existing loopback listener; browser
 requests to `/v1/`, `/pieria-health`, and `/pieria-status` stay on the same
-origin. Keep `/` (and existing `/index.html` links) working through a redirect
-or compatibility page. Users still run one installer, one daemon, and open one
+origin. Users still run one installer, one daemon, and open one
 local URL. Do not add a second service, browser runtime, CDN, or CORS dependency.
 
 The framework does not determine installation complexity: Angular can also
@@ -99,13 +98,10 @@ sidebar with the ⌘P profile switcher and ⌘K command palette, Overview, Memor
 validity / forget), Add memory, Recall, Activity, Background tasks, Profile and
 Global config, the Entity graph and the Wiki. Routes are profile-scoped
 (`/console/p/{profile}/{view}`); the daemon falls back to `index.html` for
-extensionless `/console/**` paths, and legacy `?view=&profile=` links redirect to
-the matching route.
+extensionless `/console/**` paths.
 
 Cutover is done: the old vanilla-JS console (`modules/daemon/src/main/resources/static`)
-and its string-based asset tests are removed, with no rollback path to it. `/` and
-`/index.html` redirect to `/console/` carrying the query string, so old bookmarks land
-on the matching screen, and `/v1/profiles/{name}/graph/view` redirects to
+and its string-based asset tests are removed, with no rollback path to it. `/v1/profiles/{name}/graph/view` redirects to
 `/console/p/{name}/graph`. The daemon no longer serves any UI from its classpath.
 
 Endpoints added for the console (all under `/v1`):

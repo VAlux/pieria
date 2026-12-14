@@ -123,8 +123,7 @@ public final class ProfileClient {
    * <p>{@code partial} marks a routine mid-session capture (an end-of-turn hook), letting the daemon
    * defer the still-growing trailing chunk instead of re-extracting it every turn. Final captures —
    * session end, pre-compaction — must pass {@code false} so nothing is left unextracted. The
-   * parameter is omitted from the query string when false, so an older daemon simply ignores it and
-   * behaves as it always did.
+   * parameter is omitted from the query string when false.
    */
   public IngestResponse ingestTranscript(String name, String sessionId, String harness,
                                          byte[] ndjson, boolean partial, Duration timeout) {

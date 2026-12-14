@@ -39,12 +39,6 @@ public record ProfileStatsResponse(String name,
                                    int subProfiles,
                                    long subtreeActive) {
 
-  public ProfileStatsResponse(String name, Instant createdAt, long totalActive, Map<String, Long> byType,
-                              long superseded, long sessions, Instant firstMemoryAt, Instant lastMemoryAt,
-                              Long vectorizationBacklog, ProfileImpact impact, ProfileSpend spend) {
-    this(name, createdAt, totalActive, byType, superseded, sessions, firstMemoryAt, lastMemoryAt,
-      vectorizationBacklog, impact, spend, null, 0, totalActive);
-  }
 
   /**
    * Per-profile "Pieria impact": a lifetime, relative estimate (chars/4 heuristic) of the tokens

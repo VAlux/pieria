@@ -63,12 +63,8 @@ public final class ProfileStatsCommand extends AbstractProfileCommand {
   /**
    * The "Pieria impact" panel: a lifetime, relative (chars/4) estimate of the tokens saved by
    * answering from memory instead of re-reading the source material each answer was distilled from.
-   * Omitted entirely for an older daemon that does not return the block.
    */
   private void renderImpact(ProfileImpact impact) {
-    if (impact == null) {
-      return;
-    }
     log.info("");
     log.info("Pieria impact");
     line("Recalls served", Long.toString(impact.recalls()));
@@ -94,8 +90,7 @@ public final class ProfileStatsCommand extends AbstractProfileCommand {
   /**
    * The "Inference spend" panel: the real provider tokens Pieria spent running the pipeline, broken
    * down by model tier and by the model that served it, with the cost priced when each call was
-   * recorded. The cost line shows only when some recorded cost is above zero; the whole panel is omitted when nothing was spent or an
-   * older daemon does not return the block.
+   * recorded. The cost line shows only when some recorded cost is above zero; the whole panel is omitted when nothing was spent.
    */
   private void renderSpend(ProfileSpend spend) {
     if (spend == null || spend.tiers() == null || spend.tiers().isEmpty()) {
