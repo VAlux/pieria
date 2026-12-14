@@ -116,10 +116,10 @@ Rules the API enforces:
 
 Generated results record the model that made them (`V18__generated_by.sql`): memories (every small-slot member that served the ingest), code summaries, recall (`answeredBy`), wiki versions, cluster summaries and assessments. `use` on code index, wiki page evaluate, cluster regenerate and `/assessment/reassess` picks the role; the wiki directory and search and the cluster list take a `generatedModel` filter (the wiki tree keeps the directories that lead to matching pages). Wiki prompt fingerprint `wiki-prompt-2` leaves the model out, so changing a model does not mark pages stale. A forced re-assess stores its role on its queue rows (`V19__assessment_queue_use_role.sql`). Spend is recorded per serving model and priced when recorded (`profile_inference_spend`). `/pieria-status` reports `slots` (no URLs), and the API version is 4.
 
-Examples (the `pieria models` CLI wraps the same endpoints; read keys with `--api-key-stdin`):
+Examples (the `pieria models` CLI wraps the same endpoints; read a key, where the provider needs one, with `--api-key-stdin`):
 
 ```bash
-pieria models provider add --name lmstudio --dialect openai --base-url http://localhost:1234 --api-key-stdin <<< lm-studio
+pieria models provider add --name lmstudio --dialect openai --base-url http://localhost:1234
 pieria models provider add --name azure --dialect azure --base-url https://<resource>.openai.azure.com \
   --api-version 2024-10-21 --api-key-stdin < azure.key
 pieria models slot set small --primary lmstudio/qwen2.5-7b-instruct --fallback ollama/qwen3.5:9b-mlx

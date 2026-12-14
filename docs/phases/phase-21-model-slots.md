@@ -50,10 +50,14 @@ are not carried over.
 **How a call is routed.** The router tries the primary, with `ModelCallRetry`. On a transient
 failure that survives the retries it records the cooldown and the failure kind and HTTP status (never
 provider text) and calls the fallback; while the cooldown is in the future the slot serves from the
-fallback and status reports `serving: "fallback"`. If the fallback fails too, the failure surfaces.
+fallback and status reports `serving: "fallback"`. Calls already in flight on the primary that fail
+during the cooldown do not switch again: they only extend the cooldown when theirs ends later, and
+never shorten it. If the fallback fails too, the failure surfaces. Errors that reach a user (API
+bodies, task and sleep-run errors) carry the provider's own text only for HTTP 400, 404 and 422, where
+it names the model to fix (`ModelFailures.forUser`).
 Wiki generation makes one attempt per member (`callOnce`) and still falls back. A forced role (`use:
-primary|fallback`) calls that member only and never falls over; `409 no_fallback` when the slot has
-none. Readiness (`isExtractionModelUsable`) follows the router: judged on the fallback while the slot
+primary|fallback`) calls that member only and never falls over; `409 {code: "no_fallback", message}`
+when the slot has none, the same on every endpoint that takes `use`. Readiness (`isExtractionModelUsable`) follows the router: judged on the fallback while the slot
 cools down on it, otherwise on the primary when it is reachable, and on the fallback only when the
 primary is not.
 
@@ -81,10 +85,14 @@ response, a log line, an exception message, a status payload or a `toString`.
   `wiki-prompt-2` leaves the model out so a model change does not mark pages stale. A page is
   regenerated with `use`; the `generatedModel` filter on the directory and search keeps the ancestor
   directories of matching pages so the tree stays connected;
-- cluster summaries: `use` on regenerate, an identical body re-stamps the existing synthesis rather
-  than adding one, and the list takes `generatedModel`;
-- assessments: `use` on reassess. The role is saved on the queue rows (`assessment_queue.use_role`)
-  so a forced re-assess survives a restart, and a forced failure counts as an attempt.
+- cluster summaries: `use` on regenerate, and the list takes `generatedModel`. An identical body
+  only re-stamps the synthesis when it is the one currently published for the same structure revision
+  and inputs; otherwise (an older body coming back, A then B then A) it is published as a new
+  synthesis with its own memory, so as-of reads keep their history and the wiki is notified;
+- assessments: `use` on reassess, and `/now` items carry `generatedBy`. The role is saved on the
+  queue rows (`assessment_queue.use_role`) so a forced re-assess survives a restart; a re-stamped row
+  starts its attempts again, and a forced failure counts as an attempt. A re-assess asked with another
+  `use` while one runs is `409 reassess_running`; the same `use` joins the running one.
 
 Spend is recorded per serving model and priced when it is recorded (`profile_inference_spend`), so a
 later price change does not rewrite history.

@@ -114,26 +114,16 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   then, at one watermark. See `docs/phases/phase-19-now.md`.
 - **Documents are cited by Java**: a dropped link, file or pasted text is kept as an original, read into parts by one reader class per format in `document-readers` (listed explicitly in `DocumentReaders.standard()`, no `AutoDetectParser`, no `ServiceLoader`; `PdfReader` names its own embedded-document extractor and `EmptyParser`, or Tika builds an `AutoDetectParser` for PDF attachments), and ingested one document at a time in session `doc:<id>`. The citation is stamped into the memory payload from `source_message_index` at store time and never written by the model; any model-supplied `citation` key is removed. An outside document is its own source (`doc-<16 hex>`), so its keys and conflicts stay inside it, and a retry reconciles rather than forgetting first. See `docs/phases/phase-20-drop-in-documents.md`.
 - **Models are slots with a fallback, and every stored result names its model**: providers and slot
-  assignments are rows in SQLite (V17), edited at runtime through `/v1/models/*`, and nothing about
-  them is read from a config file; the first start seeds a local Ollama provider with the shipped
-  models. There are exactly three slots (`small`, `big`, `embedding`), each with a primary and at
-  most one fallback. A slot switches to its fallback only on a transient failure
-  (`ModelFailures.isTransient`: 429, 408, 5xx, timeout, connection) after `ModelCallRetry` is
-  exhausted; a 400, 401/403 or 404 never switches, because the fallback would fail the same way. The
-  cooldown is the `Retry-After` (capped at 24h) else `pieria.model.fallback.cooldown`, held in memory
-  only, and a forced role (`use` on a regenerate) never falls over. Readiness follows the router, so
-  `isExtractionModelUsable` judges the fallback while the slot cools down on it. An embedding
-  fallback must have the primary's model and width, and the vector index is identified by
-  `hash(model, width)`: the serving guard never serves a member that differs from it, and changing
-  the model or width needs `acknowledgeReembed`, is stored as pending, and is promoted at the next
-  start, which rebuilds `memories_vec` and re-embeds everything (the same model and width on another
-  provider is live). Saves validate and build every affected member before the first write.
-  Memories, code summaries, recall answers, wiki versions, cluster summaries and assessments carry
-  `generated_by` (V18), and spend is recorded and priced per serving model; the wiki prompt
-  fingerprint leaves the model out so switching models does not stale pages. API keys are stored in
-  the database but write-only: never in a response, log or `toString`, and sent only to their own
-  provider's base URL. There is no backward compatibility with the old `pieria.provider.*`
-  settings. See `docs/phases/phase-21-model-slots.md`.
+  assignments are rows in SQLite (V17), edited at runtime through `/v1/models/*`; the first start
+  seeds a local Ollama provider. There are exactly three slots (`small`, `big`, `embedding`), each
+  with a primary and at most one fallback. A slot switches to its fallback only on a transient
+  failure (`ModelFailures.isTransient`) after `ModelCallRetry` is exhausted, for the `Retry-After`
+  (capped at 24h) else `pieria.model.fallback.cooldown`, held in memory only; a 400, 401/403 or 404
+  never switches, and a forced role (`use`) never falls over. An embedding fallback must have the
+  primary's model and width; changing either needs `acknowledgeReembed` and is promoted at the next
+  start, which re-embeds everything. Generated results carry `generated_by` (V18). API keys are
+  write-only and sent only to their own provider's base URL. There is no backward compatibility with
+  the old file settings. See `docs/phases/phase-21-model-slots.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
@@ -160,7 +150,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | GET / POST | `/v1/models/providers` | List saved model providers (never with a key) / add one |
 | PUT / DELETE | `/v1/models/providers/{id}` | Edit / delete a provider (409 `provider_in_use` while a slot uses it) |
 | GET | `/v1/models/providers/{id}/models` | Model names a provider lists |
-| GET / PUT | `/v1/models/slots`, `/v1/models/slots/{slot}` | Read slot assignments and what serves them; set a primary and/or fallback (`acknowledgeReembed` for an embedding change) |
+| GET / PUT | `/v1/models/slots`, `/v1/models/slots/{slot}` | `GET /v1/models/slots` reads the slots and what serves them; `PUT /v1/models/slots/{slot}` sets a primary and/or fallback (`clearFallback` removes the fallback) |
 | POST | `/v1/models/test` | One test call to a model on a saved, draft or edited provider |
 | various | `/sources`, `/v1/harvesters` | Harvest sources and installed harvesters; see `docs/phases/phase-16-knowledge-harvesters.md` |
 
