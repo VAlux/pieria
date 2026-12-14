@@ -189,6 +189,8 @@
   font-size: 12px;
   color: var(--text-muted);
 }
+.writtenByFilter { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
+.writtenByFilter input { width: 180px; min-height: 28px; }
 .trail { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
 .crumb { padding: 0; border: 0; background: transparent; color: var(--text-3); font-size: 12px; }
 .crumb:hover { color: var(--text-strong); }

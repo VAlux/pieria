@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
+import type { SlotView } from '../../api/models';
 import { useProfiles, useStatus } from '../../api/queries';
 import { avatarFor } from '../../lib/avatar';
 import { integer, plural } from '../../lib/format';
@@ -117,6 +118,7 @@ export function Sidebar() {
       <Group label="Settings">
         <NavItem to={url('profiles')} icon="tree" label="Profiles" active={section === 'profiles'} />
         <NavItem to={url('config')} icon="config" label="Profile config" active={section === 'config'} badge={badges.config} />
+        <NavItem to={url('models')} icon="models" label="Models" active={section === 'models'} />
         <NavItem to={url('settings')} icon="global" label="Global config" active={section === 'settings'} />
       </Group>
 
@@ -127,12 +129,21 @@ export function Sidebar() {
   );
 }
 
+/** The providers the slots are serving from right now, plus a note when any slot is on its fallback. */
+function servingProviders(slots: SlotView[] | undefined): string | null {
+  if (!slots?.length) return null;
+  const serving = slots.map(s => (s.serving === 'fallback' && s.fallback ? s.fallback : s.primary).providerName);
+  const names = [...new Set(serving)].join(' · ');
+  const onFallback = slots.filter(s => s.serving === 'fallback').map(s => s.slot);
+  return onFallback.length ? `${names} (${onFallback.join(', ')} on fallback)` : names;
+}
+
 function DaemonCard() {
   const status = useStatus();
   const data = status.data;
   const state = status.isError ? 'down' : data && data.status !== 'up' && data.status !== 'ready' ? 'degraded' : 'up';
   const label = status.isError ? 'Daemon unreachable' : !data ? 'Checking daemon…' : state === 'up' ? 'Daemon ready' : 'Daemon degraded';
-  const provider = data?.providerLabel || data?.modelProvider;
+  const provider = data ? servingProviders(data.slots) : null;
   return (
     <div className={styles.daemon} role="status">
       <div className={styles.daemonHead}>

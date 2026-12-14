@@ -2,36 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { ApiError, errorMessage } from '../../api/client';
-import { globalConfig, restartDaemon, saveGlobalConfig, testProvider, type GlobalConfigEntry, type ProviderTier } from '../../api/config';
+import { globalConfig, restartDaemon, saveGlobalConfig, type GlobalConfigEntry } from '../../api/config';
 import { daemonHealth } from '../../api/profiles';
-import { qk, useStats, useStatus } from '../../api/queries';
-import { compact, duration, integer, plural } from '../../lib/format';
+import { qk, useStatus } from '../../api/queries';
+import { plural } from '../../lib/format';
 import { profileUrl } from '../../lib/routes';
-import { Button, Segmented, TextInput, cx } from '../../ui/controls';
-import { Card, ErrorBanner, Page, PageHeader, PageIntro, Pill, SkeletonRows } from '../../ui/display';
+import { Button, LinkButton, cx } from '../../ui/controls';
+import { Card, ErrorBanner, Page, PageHeader, PageIntro, SkeletonRows } from '../../ui/display';
 import { Icon } from '../../ui/icons';
 import { DisabledHint, useToast } from '../../ui/overlay';
 import { useProfile } from '../shell/context';
 import { FieldControl, FieldRow } from './fields';
 import styles from './config.module.css';
-
-const K = {
-  type: 'pieria.provider.type',
-  baseUrl: 'pieria.provider.base-url',
-  apiKey: 'pieria.provider.api-key',
-  name: 'pieria.provider.name',
-  apiVersion: 'pieria.provider.api-version',
-  extraction: 'pieria.model.extraction-model',
-  synthesis: 'pieria.model.synthesis-model',
-  embedding: 'pieria.model.embedding',
-  dimension: 'pieria.model.embedding-dimension'
-};
-
-const MODEL_ROWS = [
-  { key: K.extraction, tier: 'extraction', label: 'Extraction', hint: 'turns transcripts into memories' },
-  { key: K.synthesis, tier: 'synthesis', label: 'Synthesis', hint: 'writes recall answers' },
-  { key: K.embedding, tier: 'embedding', label: 'Embedding', hint: 'vectors for search' }
-] as const;
 
 const INHERITED_GROUPS = [
   { section: 'importance', title: 'Now & importance', note: 'priorities note, urgency thresholds, zone and assessment worker' },
@@ -48,16 +30,14 @@ export function GlobalConfigPage() {
   const client = useQueryClient();
   const toast = useToast();
   const status = useStatus();
-  const stats = useStats(profile);
   const config = useQuery({ queryKey: qk.globalConfig, queryFn: ({ signal }) => globalConfig(signal) });
   const [draft, setDraft] = useState<Draft>({});
-  const [replacingKey, setReplacingKey] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [restarting, setRestarting] = useState(false);
 
   const entries = config.data?.entries ?? [];
   const byKey = useMemo(() => new Map(entries.map(e => [e.key, e])), [entries]);
-  useEffect(() => { setDraft({}); setReplacingKey(false); }, [config.data]);
+  useEffect(() => { setDraft({}); }, [config.data]);
 
   /** What the page shows for a key: the unsaved edit, else the file, else the running value. */
   const current = (key: string): string => {
@@ -121,9 +101,6 @@ export function GlobalConfigPage() {
   if (config.isPending) return <Page><SkeletonRows rows={6} height={80} /></Page>;
   if (config.isError) return <Page><ErrorBanner error={config.error} /></Page>;
 
-  const dialect = current(K.type) || 'openai';
-  const tierStats = (tier: string) => stats.data?.spend?.tiers.find(t => t.tier.toLowerCase() === tier);
-
   return (
     <Page>
       <PageHeader crumb="Daemon / Settings" title="Global config"
@@ -156,8 +133,15 @@ export function GlobalConfigPage() {
         </div>
       )}
 
-      <ProviderCard entries={byKey} current={current} edit={edit} draft={draft} dialect={dialect}
-        replacingKey={replacingKey} setReplacingKey={setReplacingKey} tierStats={tierStats} profile={profile} healthProvider={null} />
+      <Card className={styles.groupCard} aria-labelledby="models-h">
+        <div className={styles.modelsHead}>
+          <h2 id="models-h">Models</h2>
+          <span className={styles.muted}>Providers and the small, big and embedding slots are saved in the daemon, not in this file.</span>
+          <span className={styles.grow} />
+          <LinkButton to={profileUrl(profile, 'models')}>Providers and model slots</LinkButton>
+        </div>
+        {sectionEntries('models').map(row)}
+      </Card>
 
       <div className={styles.twoUp}>
         <Card className={styles.groupCard}>
@@ -202,7 +186,7 @@ export function GlobalConfigPage() {
           {sectionEntries('storage').map(e => (
             <div key={e.key}>
               <dt>{e.label}</dt>
-              <dd className="mono">{e.value || e['default-value'] || '—'}{e.key === K.dimension && <span> · width of memories_vec</span>}</dd>
+              <dd className="mono">{e.value || e['default-value'] || '—'}</dd>
             </div>
           ))}
         </dl>
@@ -214,7 +198,7 @@ export function GlobalConfigPage() {
           <span>Saved to pieria.properties; the daemon picks them up after a restart.</span>
           {save.error && <span className={styles.fieldError}>{errorMessage(save.error)}</span>}
           <span className={styles.grow} />
-          <Button size="lg" onClick={() => { setDraft({}); setReplacingKey(false); }}>Discard</Button>
+          <Button size="lg" onClick={() => setDraft({})}>Discard</Button>
           <Button size="lg" variant="accent" disabled={save.isPending} onClick={() => save.mutate(false)}>Save only</Button>
           {restartSupported
             ? <Button size="lg" variant="primary" disabled={save.isPending || restarting} onClick={() => save.mutate(true)}>Save &amp; restart</Button>
@@ -222,110 +206,5 @@ export function GlobalConfigPage() {
         </div>
       )}
     </Page>
-  );
-}
-
-interface ProviderProps {
-  entries: Map<string, GlobalConfigEntry>;
-  current: (key: string) => string;
-  edit: (key: string, value: unknown) => void;
-  draft: Draft;
-  dialect: string;
-  replacingKey: boolean;
-  setReplacingKey: (v: boolean) => void;
-  tierStats: (tier: string) => { calls: number; promptTokens: number; completionTokens: number } | undefined;
-  profile: string;
-  healthProvider: string | null;
-}
-
-function ProviderCard({ entries, current, edit, draft, dialect, replacingKey, setReplacingKey, tierStats, profile }: ProviderProps) {
-  const status = useStatus();
-  const [results, setResults] = useState<ProviderTier[] | null>(null);
-  const test = useMutation({
-    mutationFn: () => testProvider({
-      type: current(K.type) || undefined,
-      baseUrl: current(K.baseUrl) || undefined,
-      apiKey: draft[K.apiKey] || undefined,
-      apiVersion: current(K.apiVersion) || undefined,
-      extractionModel: current(K.extraction) || undefined,
-      synthesisModel: current(K.synthesis) || undefined,
-      embeddingModel: current(K.embedding) || undefined
-    }),
-    onSuccess: setResults
-  });
-  const reachable = results ? results.every(r => r.reachable) : null;
-  const keyEntry = entries.get(K.apiKey);
-  const dimension = entries.get(K.dimension)?.value;
-  const input = (key: string, props: { type?: string; label: string; suffix?: string }) => (
-    <label className={styles.stackField}>
-      <span>{props.label}{props.suffix && <span className={styles.muted}> · {props.suffix}</span>}</span>
-      <TextInput mono type={props.type ?? 'text'} value={current(key)} onChange={e => edit(key, e.target.value)} />
-    </label>
-  );
-  return (
-    <Card className={styles.providerCard} aria-labelledby="provider-h">
-      <div className={styles.providerHead}>
-        <h2 id="provider-h">Model provider</h2>
-        {reachable === true && <Pill tone="ok" dot="var(--ready)">reachable</Pill>}
-        {reachable === false && <Pill tone="fail" dot="var(--fail)">{results?.every(r => !r.reachable) ? 'unreachable' : 'partly reachable'}</Pill>}
-        {reachable === null && status.data && <span className={styles.muted}>running: {status.data.providerLabel ?? status.data.modelProvider}</span>}
-        <span className={styles.grow} />
-        <span className={styles.muted}>spends a few tokens per model</span>
-        <Button disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? 'Testing…' : 'Test connection'}</Button>
-      </div>
-      {test.error && <ErrorBanner error={test.error} />}
-      <div className={styles.providerGrid}>
-        <div className={styles.stackField}>
-          <span>Dialect</span>
-          <Segmented label="Provider dialect" value={dialect} onChange={v => edit(K.type, v)}
-            options={[{ value: 'openai', label: 'OpenAI-compatible' }, { value: 'azure', label: 'Azure' }]} />
-          <span className={styles.muted}>{dialect === 'azure' ? 'Model names below are Azure deployment names.' : 'Covers Ollama, LM Studio, llama.cpp, vLLM, OpenRouter and OpenAI.'}</span>
-        </div>
-        {input(K.baseUrl, { label: 'Base URL', suffix: 'without /v1', type: 'url' })}
-        <div className={styles.stackField}>
-          <span>API key</span>
-          {replacingKey ? (
-            <TextInput mono type="password" autoComplete="off" autoFocus placeholder="Paste the new key" value={draft[K.apiKey] ?? ''}
-              onChange={e => edit(K.apiKey, e.target.value)} />
-          ) : (
-            <span className={styles.secretRow}>
-              <span className={styles.secret}>{keyEntry?.['secret-set'] ? '••••••••••••' : 'not set'}</span>
-              <Button onClick={() => setReplacingKey(true)}>Replace</Button>
-            </span>
-          )}
-          <span className={styles.muted}>Write-only: the console never reads the key back.</span>
-        </div>
-        {input(K.name, { label: 'Label' })}
-        {dialect === 'azure' && input(K.apiVersion, { label: 'Azure API version' })}
-      </div>
-
-      <div className={styles.models}>
-        <span className={styles.sectionLabel}>{dialect === 'azure' ? 'Deployments' : 'Models'}</span>
-        {MODEL_ROWS.map(m => {
-          const stats = tierStats(m.tier);
-          const result = results?.find(r => r.tier === m.tier);
-          return (
-            <div key={m.key} className={styles.modelRow}>
-              <label htmlFor={`model-${m.tier}`} className={styles.fieldText}>
-                <span className={styles.fieldLabel}>{m.label}</span>
-                <span className={styles.fieldHint}>{m.hint}</span>
-              </label>
-              <TextInput id={`model-${m.tier}`} mono value={current(m.key)} onChange={e => edit(m.key, e.target.value)} />
-              <span className={styles.modelNote}>
-                {result
-                  ? result.reachable
-                    ? <span className={result.dimensionMatches === false ? styles.overriddenNote : styles.okNote}>
-                        ok · {duration(result.latencyMs)}{result.embeddingDimensions !== undefined && ` · ${result.embeddingDimensions} dims${result.dimensionMatches === false ? ` ≠ ${dimension}` : ''}`}
-                      </span>
-                    : <span className={styles.fieldError} title={result.error}>{result.errorKind?.replace(/_/g, ' ')}: {result.error}</span>
-                  : m.tier === 'embedding'
-                    ? <span className={styles.overriddenNote}>must match the locked dimension{dimension ? ` (${dimension})` : ''}</span>
-                    : stats ? <span className="mono">{profile}: {integer(stats.calls)} calls · {compact(stats.promptTokens + stats.completionTokens)} tok</span> : null}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </Card>
   );
 }

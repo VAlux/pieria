@@ -1,4 +1,5 @@
 import { profilePath, query, request } from './client';
+import type { GeneratedBy, SlotRole } from './models';
 
 export interface Cluster {
   id: string;
@@ -36,6 +37,8 @@ export interface ClusterSynthesis {
   body: string | null;
   status: string;
   claims: ClusterClaim[];
+  /** The model that wrote the synthesis; null for one stored without provenance. */
+  generatedBy: GeneratedBy | null;
 }
 
 export interface ClusterRun {
@@ -60,8 +63,9 @@ export interface ClusterEvidence {
   sessionId: string | null;
 }
 
-export function listClusters(profile: string, q?: string, signal?: AbortSignal): Promise<Cluster[]> {
-  return request<Cluster[]>(profilePath(profile, `/clusters${query({ q, limit: 60 })}`), { signal });
+/** With `generatedModel`, only clusters whose current synthesis that model wrote. */
+export function listClusters(profile: string, q?: string, signal?: AbortSignal, generatedModel?: string | null): Promise<Cluster[]> {
+  return request<Cluster[]>(profilePath(profile, `/clusters${query({ q, limit: 60, generatedModel })}`), { signal });
 }
 
 export function clusterDetail(profile: string, id: string, signal?: AbortSignal): Promise<ClusterDetail> {
@@ -88,9 +92,10 @@ export function renameCluster(profile: string, cluster: Cluster, title: string):
   });
 }
 
-export function regenerateCluster(profile: string, cluster: Cluster): Promise<unknown> {
+/** `use` writes the synthesis with that member of the big slot; 409 `no_fallback` when the slot has none. */
+export function regenerateCluster(profile: string, cluster: Cluster, use?: SlotRole): Promise<unknown> {
   return request(profilePath(profile, `/clusters/${encodeURIComponent(cluster.id)}/regenerate`), {
-    method: 'POST', json: { expectedRevision: cluster.revision }
+    method: 'POST', json: { expectedRevision: cluster.revision, use }
   });
 }
 

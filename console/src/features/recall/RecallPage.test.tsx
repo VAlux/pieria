@@ -26,3 +26,18 @@ it('uses the default for unknown modes and shows where evidence came from', asyn
   expect(screen.getByRole('link', { name: 'ENG-42' })).toHaveAttribute('href', 'https://jira.example/browse/ENG-42');
   expect(calls.find(call => call.url.pathname.endsWith('/recall'))?.init?.body).toContain('"mode":"synthesized"');
 });
+
+it('saysWhichModelWroteTheAnswer', async () => {
+  mockApi({
+    '/v1/profiles/p/recall': {
+      answer: 'The daemon serves it.',
+      memories: [{ id: 'm1', type: 'fact', content: 'The console is served by the daemon' }],
+      answeredBy: { slot: 'big', role: 'fallback', provider: 'local-ollama', model: 'gemma4:12b-mlx' }
+    }
+  });
+  renderAt('/p/:profile/recall', '/p/p/recall?q=Who+serves+the+console', <RecallPage />);
+
+  fireEvent.click(screen.getByRole('button', { name: /ask/i }));
+
+  expect(await screen.findByText('synthesized by local-ollama · gemma4:12b-mlx (fallback) from 1 memory')).toBeInTheDocument();
+});

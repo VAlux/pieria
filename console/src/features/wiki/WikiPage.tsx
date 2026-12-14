@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError, errorMessage } from '../../api/client';
+import { generatedByLabel, type SlotRole } from '../../api/models';
 import { qk } from '../../api/queries';
 import {
   buildWiki, evaluateWikiPage, wikiDirectory, wikiJob, wikiPage, wikiSearch, wikiStatus,
@@ -13,6 +14,7 @@ import { Button, LinkButton, SearchField, cx } from '../../ui/controls';
 import { Card, EmptyState, ErrorBanner, Page, PageHeader, Pill, SectionLabel, Skeleton, TypeChip } from '../../ui/display';
 import { Markdown } from '../../ui/Markdown';
 import { Dialog, DisabledHint, useToast } from '../../ui/overlay';
+import { RegenerateWith, useSettledFilter, WrittenByInput } from '../models/provenance';
 import { useProfile } from '../shell/context';
 import styles from './wiki.module.css';
 
@@ -30,6 +32,8 @@ export function WikiPage() {
   const status = useQuery({ queryKey: qk.wikiStatus(profile), queryFn: ({ signal }) => wikiStatus(profile, signal), refetchInterval: 15_000 });
   const roots = useQuery({ queryKey: qk.wikiDir(profile, null), queryFn: ({ signal }) => wikiDirectory(profile, null, null, signal) });
   const enabled = roots.data?.state.enabled ?? status.data?.state.enabled;
+  const [writtenBy, setWrittenBy] = useState('');
+  const model = useSettledFilter(writtenBy);
 
   if (roots.isError) return <Page><PageHeader crumb={<>{profile} / Knowledge</>} title="Wiki" /><ErrorBanner error={roots.error} /></Page>;
   if (enabled === false) {
@@ -47,10 +51,11 @@ export function WikiPage() {
 
   return (
     <Page className={styles.page}>
-      <PageHeader crumb={<>{profile} / Knowledge</>} title="Wiki" actions={<WikiSearch profile={profile} onOpen={id => navigate(profileUrl(profile, `wiki/${encodeURIComponent(id)}`))} />} />
+      <PageHeader crumb={<>{profile} / Knowledge</>} title="Wiki" actions={<WikiSearch profile={profile} model={model} onOpen={id => navigate(profileUrl(profile, `wiki/${encodeURIComponent(id)}`))} />} />
       {status.data && status.data.articlesReady === 0 && <BuildBanner profile={profile} status={status.data} />}
       <div className={styles.layout}>
-        <PageTree profile={profile} roots={roots.data?.pages ?? []} loading={roots.isPending} current={pageId ?? null} built={(status.data?.articlesReady ?? 0) > 0} />
+        <PageTree profile={profile} roots={roots.data?.pages ?? []} loading={roots.isPending} current={pageId ?? null} built={(status.data?.articlesReady ?? 0) > 0}
+          writtenBy={writtenBy} onWrittenBy={setWrittenBy} model={model} />
         {pageId
           ? <Article key={pageId} profile={profile} pageId={pageId} />
           : <Landing profile={profile} built={(status.data?.articlesReady ?? 0) > 0} unassigned={status.data?.unassignedEvidence ?? 0} />}
@@ -113,11 +118,23 @@ function BuildBanner({ profile, status }: { profile: string; status: NonNullable
   );
 }
 
-function PageTree({ profile, roots, loading, current, built }: { profile: string; roots: WikiCard[]; loading: boolean; current: string | null; built: boolean }) {
+interface TreeProps {
+  profile: string;
+  roots: WikiCard[];
+  loading: boolean;
+  current: string | null;
+  built: boolean;
+  writtenBy: string;
+  onWrittenBy: (value: string) => void;
+  model: string | null;
+}
+
+function PageTree({ profile, roots, loading, current, built, writtenBy, onWrittenBy, model }: TreeProps) {
   return (
     <nav aria-label="Wiki pages" className={styles.tree}>
+      <WrittenByInput value={writtenBy} onChange={onWrittenBy} className={styles.filter} />
       {loading && <Skeleton height={160} />}
-      {roots.map(root => <Directory key={root.id} profile={profile} root={root} current={current} built={built} />)}
+      {roots.map(root => <Directory key={root.id} profile={profile} root={root} current={current} built={built} model={model} />)}
       <div className={styles.legend}>
         <span><span aria-hidden="true" className={cx(styles.dot, styles.fresh)} />article fresh</span>
         <span><span aria-hidden="true" className={cx(styles.dot, styles.stale)} />stale — new evidence since</span>
@@ -127,11 +144,11 @@ function PageTree({ profile, roots, loading, current, built }: { profile: string
   );
 }
 
-function Directory({ profile, root, current, built }: { profile: string; root: WikiCard; current: string | null; built: boolean }) {
+function Directory({ profile, root, current, built, model }: { profile: string; root: WikiCard; current: string | null; built: boolean; model: string | null }) {
   const unassigned = root.title.toLowerCase().startsWith('unassigned');
   const children = useQuery({
-    queryKey: qk.wikiDir(profile, root.id),
-    queryFn: ({ signal }) => wikiDirectory(profile, root.id, null, signal),
+    queryKey: qk.wikiDir(profile, root.id, model),
+    queryFn: ({ signal }) => wikiDirectory(profile, root.id, null, signal, model),
     enabled: !unassigned
   });
   const pages = children.data?.pages ?? [];
@@ -149,9 +166,11 @@ function Directory({ profile, root, current, built }: { profile: string; root: W
         </Link>
       ) : (
         <>
-          {children.isSuccess && pages.length === 0 && <span className={styles.emptyGroup}>{built ? 'No pages' : 'Appears after projection'}</span>}
+          {children.isSuccess && pages.length === 0 && (
+            <span className={styles.emptyGroup}>{model ? `None written by ${model}` : built ? 'No pages' : 'Appears after projection'}</span>
+          )}
           {shown.map(page => {
-            if (page.kind === 'directory') return <SubDirectory key={page.id} profile={profile} dir={page} current={current} />;
+            if (page.kind === 'directory') return <SubDirectory key={page.id} profile={profile} dir={page} current={current} model={model} />;
             const f = freshnessOf(page);
             return (
               <Link key={page.id} to={profileUrl(profile, `wiki/${encodeURIComponent(page.id)}`)} className={cx(styles.pageLink, current === page.id && styles.pageOn)}>
@@ -169,9 +188,13 @@ function Directory({ profile, root, current, built }: { profile: string; root: W
   );
 }
 
-function SubDirectory({ profile, dir, current }: { profile: string; dir: WikiCard; current: string | null }) {
+function SubDirectory({ profile, dir, current, model }: { profile: string; dir: WikiCard; current: string | null; model: string | null }) {
   const [open, setOpen] = useState(false);
-  const children = useQuery({ queryKey: qk.wikiDir(profile, dir.id), queryFn: ({ signal }) => wikiDirectory(profile, dir.id, null, signal), enabled: open });
+  const children = useQuery({
+    queryKey: qk.wikiDir(profile, dir.id, model),
+    queryFn: ({ signal }) => wikiDirectory(profile, dir.id, null, signal, model),
+    enabled: open
+  });
   return (
     <>
       <button type="button" aria-expanded={open} className={styles.subdir} onClick={() => setOpen(o => !o)}>
@@ -183,7 +206,7 @@ function SubDirectory({ profile, dir, current }: { profile: string; dir: WikiCar
         <div className={styles.nested}>
           {children.isPending && <Skeleton height={24} />}
           {(children.data?.pages ?? []).map(page => page.kind === 'directory'
-            ? <SubDirectory key={page.id} profile={profile} dir={page} current={current} />
+            ? <SubDirectory key={page.id} profile={profile} dir={page} current={current} model={model} />
             : (
               <Link key={page.id} to={profileUrl(profile, `wiki/${encodeURIComponent(page.id)}`)} className={cx(styles.pageLink, current === page.id && styles.pageOn)}>
                 <span className={styles.grow}>{page.title}</span>
@@ -236,12 +259,12 @@ function Article({ profile, pageId }: { profile: string; pageId: string }) {
 
   const evaluate = useMutation({
     // Projection keeps revising pages while it runs; on a stale revision, reload the page and try once more.
-    mutationFn: async (intent: 'initial' | 'refresh' | 'retry') => {
+    mutationFn: async ({ intent, use }: { intent: 'initial' | 'refresh' | 'retry'; use?: SlotRole }) => {
       try {
-        return await evaluateWikiPage(profile, data!, intent);
+        return await evaluateWikiPage(profile, data!, intent, use);
       } catch (e) {
-        if (!(e instanceof ApiError && e.status === 409)) throw e;
-        return evaluateWikiPage(profile, await wikiPage(profile, pageId), intent);
+        if (!(e instanceof ApiError && e.status === 409) || e.code === 'no_fallback') throw e;
+        return evaluateWikiPage(profile, await wikiPage(profile, pageId), intent, use);
       }
     },
     onSuccess: result => {
@@ -253,7 +276,8 @@ function Article({ profile, pageId }: { profile: string; pageId: string }) {
       const reasons: Record<string, string> = {
         queue_full: 'The article queue is full; try again shortly.',
         projection_not_ready: 'Pages are still being projected from memories; articles can be written once projection catches up.',
-        wiki_disabled: 'The wiki is turned off for this profile.'
+        wiki_disabled: 'The wiki is turned off for this profile.',
+        no_fallback: 'The big slot has no fallback model. Add one on the Models page.'
       };
       toast.show('Could not queue the article', (code && reasons[code]) || errorMessage(e), 'error');
     }
@@ -287,10 +311,14 @@ function Article({ profile, pageId }: { profile: string; pageId: string }) {
             {!isDirectory && (f === 'fresh' ? <Pill tone="ok" dot="var(--ok)">fresh</Pill> : f === 'stale' ? <Pill tone="warn" dot="var(--accent)">stale</Pill> : <Pill tone="neutral">no article</Pill>)}
             <span>{plural(data.totalSources, 'source')}</span>
             {!isDirectory && data.body && (
-              <Button size="sm" disabled={writing || evaluate.isPending} onClick={() => evaluate.mutate('refresh')}>{writing ? 'Writing…' : 'Regenerate'}</Button>
+              <>
+                <Button size="sm" disabled={writing || evaluate.isPending} onClick={() => evaluate.mutate({ intent: 'refresh' })}>{writing ? 'Writing…' : 'Regenerate'}</Button>
+                <RegenerateWith disabled={writing || evaluate.isPending} onPick={use => evaluate.mutate({ intent: 'refresh', use })} />
+              </>
             )}
           </div>
           <h2 className={styles.articleTitle}>{data.page.title}</h2>
+          {data.body && data.generatedBy && <p className={styles.writtenBy}>Written by {generatedByLabel(data.generatedBy)}</p>}
           {data.renderingUpgrade && data.body && <p className={styles.note}>Written with earlier model settings; regenerate to use the current ones.</p>}
           {data.body && <Markdown source={data.body} variant="article" citationHref={citationHref} />}
           {!data.body && !isDirectory && (
@@ -299,7 +327,7 @@ function Article({ profile, pageId }: { profile: string; pageId: string }) {
               {(() => {
                 const button = (
                   <Button variant="primary" disabled={writing || evaluate.isPending || projecting}
-                    onClick={() => evaluate.mutate(data.job?.status === 'failed' ? 'retry' : 'initial')}>
+                    onClick={() => evaluate.mutate({ intent: data.job?.status === 'failed' ? 'retry' : 'initial' })}>
                     {writing ? 'Writing…' : data.job?.status === 'failed' ? 'Try again' : 'Write article'}
                   </Button>
                 );
@@ -345,11 +373,11 @@ function Sources({ profile, page, cited }: { profile: string; page: WikiPageData
   );
 }
 
-function WikiSearch({ profile, onOpen }: { profile: string; onOpen: (id: string) => void }) {
+function WikiSearch({ profile, model, onOpen }: { profile: string; model: string | null; onOpen: (id: string) => void }) {
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => { const t = setTimeout(() => setQ(text.trim()), 250); return () => clearTimeout(t); }, [text]);
-  const results = useQuery({ queryKey: qk.wikiSearch(profile, q), queryFn: ({ signal }) => wikiSearch(profile, q, signal), enabled: q.length > 1 });
+  const results = useQuery({ queryKey: qk.wikiSearch(profile, q, model), queryFn: ({ signal }) => wikiSearch(profile, q, signal, model), enabled: q.length > 1 });
   return (
     <div className={styles.search}>
       <SearchField label="Search the wiki" value={text} onChange={setText} placeholder="Find a topic, entity or source…" onSurface />

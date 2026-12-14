@@ -52,17 +52,6 @@ export interface ProfileConfigDetail {
   effective: Overrides;
 }
 
-export interface ProviderTier {
-  tier: 'extraction' | 'synthesis' | 'embedding';
-  model: string;
-  reachable: boolean;
-  latencyMs: number;
-  errorKind?: string;
-  error?: string;
-  embeddingDimensions?: number;
-  dimensionMatches?: boolean;
-}
-
 export function configSchema(signal?: AbortSignal): Promise<ConfigField[]> {
   return request<ConfigField[]>('/v1/config/schema', { signal });
 }
@@ -85,14 +74,6 @@ export function saveProfileConfig(profile: string, overrides: Overrides): Promis
 
 export function clearProfileConfig(profile: string): Promise<void> {
   return request<void>(profilePath(profile, '/config'), { method: 'DELETE' });
-}
-
-export async function testProvider(values: {
-  type?: string; baseUrl?: string; apiKey?: string; apiVersion?: string;
-  extractionModel?: string; synthesisModel?: string; embeddingModel?: string;
-}): Promise<ProviderTier[]> {
-  const result = await request<{ tiers: ProviderTier[] }>('/v1/config/provider/test', { method: 'POST', json: values });
-  return result.tiers;
 }
 
 export function restartDaemon(force = false): Promise<{ mechanism: string; expectedDowntimeMs: number }> {

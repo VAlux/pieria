@@ -3,7 +3,8 @@ import type { FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { isAbort } from '../../api/client';
-import { useDocumentFormats, useStatus } from '../../api/queries';
+import { useDocumentFormats } from '../../api/queries';
+import { generatedByLabel } from '../../api/models';
 import { recall, type RecallMode, type RecallResult } from '../../api/recall';
 import type { MemoryOrigin } from '../../api/types';
 import { dayTime, fromLocalInput, integer, plural, toLocalInput } from '../../lib/format';
@@ -32,7 +33,6 @@ const channelLabel = (c: string) => c.replace(/_/g, '-');
 export function RecallPage() {
   const profile = useProfile();
   const toast = useToast();
-  const status = useStatus();
   const [params, setParams] = useSearchParams();
   const [question, setQuestion] = useState(params.get('q') ?? '');
   const [mode, setMode] = useState<RecallMode>(() => MODES.find(m => m.value === params.get('mode'))?.value ?? MODES[0].value);
@@ -110,7 +110,7 @@ export function RecallPage() {
               {result.response.answer && (
                 <Card aria-label="Answer">
                   <CardHeader title="Answer"
-                    sub={`synthesized${status.data?.synthesisModel ? ` by ${status.data.synthesisModel}` : ''} from ${plural(result.response.memories.length, 'memory', 'memories')}`}
+                    sub={`synthesized${result.response.answeredBy ? ` by ${generatedByLabel(result.response.answeredBy)}` : ''} from ${plural(result.response.memories.length, 'memory', 'memories')}`}
                     actions={<Button size="sm" icon="copy" onClick={() => navigator.clipboard?.writeText(result.response.answer ?? '').then(() => toast.show('Answer copied'))}>Copy</Button>} />
                   <Markdown source={result.response.answer} variant="answer" />
                   {result.response.temporal?.limitations?.map(l => <p key={l} className={styles.hint}>{l}</p>)}

@@ -6,6 +6,7 @@ import {
   clusterLinks, clusterOriginals, clusterSynthesis, latestClusterRun, listClusters, regenerateCluster, renameCluster,
   startClusterRun, type Cluster
 } from '../../api/clusters';
+import { generatedByLabel, type SlotRole } from '../../api/models';
 import { qk } from '../../api/queries';
 import { dayTime, integer, plural } from '../../lib/format';
 import { profileUrl } from '../../lib/routes';
@@ -13,6 +14,7 @@ import { Button, IconButton, TextInput, cx } from '../../ui/controls';
 import { ErrorBanner, SectionLabel, Skeleton } from '../../ui/display';
 import { Dialog, DisabledHint, useToast } from '../../ui/overlay';
 import { Link } from 'react-router';
+import { RegenerateWith, useSettledFilter, WrittenByInput } from '../models/provenance';
 import styles from './graph.module.css';
 
 const HUES = ['#E8B062', '#7DB4E8', '#B9A0EE', '#7CCB9F', '#E89AAE', '#6CC8C8'];
@@ -29,7 +31,12 @@ export function ClustersView({ profile, inspector, onCloseInspector, onOpenInspe
   const client = useQueryClient();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const clusters = useQuery({ queryKey: qk.clusters(profile, 'any'), queryFn: ({ signal }) => listClusters(profile, undefined, signal) });
+  const [writtenBy, setWrittenBy] = useState('');
+  const model = useSettledFilter(writtenBy);
+  const clusters = useQuery({
+    queryKey: model ? qk.clusters(profile, 'any', model) : qk.clusters(profile, 'any'),
+    queryFn: ({ signal }) => listClusters(profile, undefined, signal, model)
+  });
   const list = clusters.data ?? [];
   const ids = useMemo(() => list.map(c => c.id), [list]);
   const links = useQuery({ queryKey: qk.clusters(profile, 'links', ids), queryFn: ({ signal }) => clusterLinks(profile, ids, signal), enabled: ids.length > 1, retry: false });
@@ -45,6 +52,15 @@ export function ClustersView({ profile, inspector, onCloseInspector, onOpenInspe
 
   if (clusters.isPending) return <div className={styles.emptyCanvas}><Skeleton height={200} width={400} /></div>;
   if (clusters.isError) return <div className={styles.emptyCanvas}><ErrorBanner error={clusters.error} /></div>;
+  if (list.length === 0 && model) {
+    return (
+      <div className={styles.emptyCanvas}>
+        <h2>No cluster claims written by {model}</h2>
+        <WrittenByInput value={writtenBy} onChange={setWrittenBy} className={styles.writtenByFilter} />
+        <Button onClick={() => setWrittenBy('')}>Show every cluster</Button>
+      </div>
+    );
+  }
   if (list.length === 0) {
     const r = run.data;
     return (
@@ -103,8 +119,9 @@ export function ClustersView({ profile, inspector, onCloseInspector, onOpenInspe
       {inspector && selectedId && <ClusterInspector key={selectedId} profile={profile} cluster={list.find(c => c.id === selectedId)!}
         hue={pos.get(selectedId)?.hue ?? HUES[0]} onClose={onCloseInspector} />}
       <div className={styles.bottomBar}>
-        <span>{plural(list.length, 'cluster')} · line weight = shared entities</span>
+        <span>{plural(list.length, 'cluster')}{model ? ` written by ${model}` : ''} · line weight = shared entities</span>
         <span className={styles.grow} />
+        <WrittenByInput value={writtenBy} onChange={setWrittenBy} className={styles.writtenByFilter} />
         {run.data && <span className={styles.muted}>last run {run.data.state} · {dayTime(run.data.updatedAt)}</span>}
         <Button size="sm" disabled={start.isPending} onClick={() => start.mutate()}>Run clustering again</Button>
       </div>
@@ -119,7 +136,7 @@ function ClusterInspector({ profile, cluster, hue, onClose }: { profile: string;
   const synthesis = useQuery({ queryKey: qk.clusters(profile, cluster.id, 'synthesis'), queryFn: ({ signal }) => clusterSynthesis(profile, cluster.id, signal), retry: false });
   const originals = useQuery({ queryKey: qk.clusters(profile, cluster.id, 'originals'), queryFn: ({ signal }) => clusterOriginals(profile, cluster.id, signal) });
   const regenerate = useMutation({
-    mutationFn: () => regenerateCluster(profile, cluster),
+    mutationFn: (use?: SlotRole) => regenerateCluster(profile, cluster, use),
     onSuccess: () => { toast.show('Regenerating claims', 'The synthesis is rewritten in the background.'); client.invalidateQueries({ queryKey: qk.clusters(profile) }); },
     onError: e => toast.show('Could not regenerate', errorMessage(e), 'error')
   });
@@ -138,6 +155,7 @@ function ClusterInspector({ profile, cluster, hue, onClose }: { profile: string;
         <SectionLabel>Claims</SectionLabel>
         {synthesis.isPending && <Skeleton height={60} />}
         {!synthesis.isPending && claims.length === 0 && <span className={styles.muted}>No claims written yet.</span>}
+        {synthesis.data?.generatedBy && <span className={styles.muted}>Written by {generatedByLabel(synthesis.data.generatedBy)}</span>}
         {claims.map((claim, i) => (
           <div key={i} className={styles.claim}>
             <span className={styles.claimBadge}>{claim.supports.length ? 'supported' : 'unsupported'}</span>
@@ -156,7 +174,8 @@ function ClusterInspector({ profile, cluster, hue, onClose }: { profile: string;
         {(originals.data?.length ?? 0) > 5 && <span className={styles.muted}>+{integer((originals.data?.length ?? 0) - 5)} more</span>}
       </div>
       <div className={styles.actions}>
-        <Button size="sm" variant="primary" disabled={regenerate.isPending} onClick={() => regenerate.mutate()}>Regenerate claims</Button>
+        <Button size="sm" variant="primary" disabled={regenerate.isPending} onClick={() => regenerate.mutate(undefined)}>Regenerate claims</Button>
+        <RegenerateWith disabled={regenerate.isPending} onPick={use => regenerate.mutate(use)} />
         <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
         <DisabledHint reason="Splitting and merging clusters is not available in the console yet.">
           <Button size="sm" disabled>Split / merge…</Button>

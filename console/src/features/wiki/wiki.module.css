@@ -26,6 +26,7 @@
 .pageOn { background: var(--selected); color: var(--text-strong); }
 .emptyGroup { padding: 2px 8px; font-size: 12px; color: var(--text-faint); }
 .more { align-self: flex-start; padding: 2px 8px; border: 0; background: transparent; color: var(--accent); font-size: 12px; }
+.filter { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text-muted); }
 .legend { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border); padding-top: 10px; font-size: 11.5px; color: var(--text-muted); }
 .legend span { display: flex; align-items: center; gap: 6px; }
 .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; display: inline-block; box-sizing: border-box; }
@@ -48,6 +49,7 @@
 .prose p { font-size: 14px; line-height: 1.6; color: var(--text-2); }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); }
 .metaTitle { color: var(--text-2); }
+.writtenBy { margin-top: -6px; font-size: 12px; color: var(--text-3); }
 .articleTitle { font-family: var(--font-serif); font-size: 34px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
 .emptyTitle { font-size: 18px; font-weight: 600; }
 .noArticle { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }

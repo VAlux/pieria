@@ -2,6 +2,7 @@ import { keepPreviousData, QueryClient, useQuery } from '@tanstack/react-query';
 import { ApiError } from './client';
 import { documentFormats } from './documents';
 import { getMemory, listSessions, memoryHistory, searchMemories, type MemorySearchParams } from './memories';
+import { getSlots } from './models';
 import { daemonHealth, daemonStatus, listProfiles, profileStats } from './profiles';
 
 export const queryClient = new QueryClient({
@@ -37,9 +38,9 @@ export const qk = {
   now: (p: string, asOf?: string | null) => ['profile', p, 'now', asOf ?? null] as const,
   assessment: (p: string) => ['profile', p, 'assessment'] as const,
   wikiStatus: (p: string) => ['profile', p, 'wiki', 'status'] as const,
-  wikiDir: (p: string, parent: string | null) => ['profile', p, 'wiki', 'dir', parent] as const,
+  wikiDir: (p: string, parent: string | null, generatedModel?: string | null) => ['profile', p, 'wiki', 'dir', parent, generatedModel ?? null] as const,
   wikiPage: (p: string, id: string) => ['profile', p, 'wiki', 'page', id] as const,
-  wikiSearch: (p: string, q: string) => ['profile', p, 'wiki', 'search', q] as const,
+  wikiSearch: (p: string, q: string, generatedModel?: string | null) => ['profile', p, 'wiki', 'search', q, generatedModel ?? null] as const,
   graph: (p: string, ...rest: unknown[]) => ['profile', p, 'graph', ...rest] as const,
   clusters: (p: string, ...rest: unknown[]) => ['profile', p, 'clusters', ...rest] as const,
   documents: (p: string) => ['documents', p] as const,
@@ -47,6 +48,9 @@ export const qk = {
   documentSummary: (p: string, id: string) => ['documentSummary', p, id] as const,
   documentFormats: ['documentFormats'] as const,
   harvesters: ['harvesters'] as const,
+  modelProviders: ['models', 'providers'] as const,
+  providerModels: (id: string) => ['models', 'providers', id, 'models'] as const,
+  modelSlots: ['models', 'slots'] as const,
   sources: (p: string) => ['profile', p, 'sources'] as const,
   source: (p: string, id: string) => ['profile', p, 'sources', id] as const,
   sourceRuns: (p: string, id: string) => ['profile', p, 'sources', id, 'runs'] as const
@@ -96,6 +100,11 @@ export function useMemoryHistory(profile: string, id: string | null | undefined,
 
 export function useSessions(profile: string) {
   return useQuery({ queryKey: qk.sessions(profile), queryFn: ({ signal }) => listSessions(profile, undefined, signal), enabled: Boolean(profile), staleTime: 60_000 });
+}
+
+/** The three model slots; the wiki and cluster views read it to name the primary and fallback. */
+export function useModelSlots() {
+  return useQuery({ queryKey: qk.modelSlots, queryFn: ({ signal }) => getSlots(signal), staleTime: 30_000, retry: false });
 }
 
 /** The installed document formats; fetched only when `enabled` (a page that shows a citation). */

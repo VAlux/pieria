@@ -37,7 +37,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       ['Now', '', 'now'], ['Overview', 'overview', 'overview'], ['Memories', 'memories', 'memories'], ['Documents', 'documents', 'document'], ['Wiki', 'wiki', 'wiki'],
       ['Entity graph', 'graph', 'graph'], ['Recall', 'recall', 'recall'], ['Activity', 'activity', 'activity'],
       ['Background tasks', 'tasks', 'tasks'], ['Sources', 'sources', 'download'], ['Profiles', 'profiles', 'tree'],
-      ['Profile config', 'config', 'config'], ['Global config', 'settings', 'global']
+      ['Profile config', 'config', 'config'], ['Models', 'models', 'models'], ['Global config', 'settings', 'global']
     ];
     return [
       ...views.map(([label, sub, icon]) => ({ id: `go-${label}`, label, group: 'Go to' as const, icon, run: go(sub) })),

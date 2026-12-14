@@ -26,14 +26,18 @@ describe('OverviewPage', () => {
     expect(screen.queryByText('Inference spend')).toBeNull();
   });
 
-  it('showsSpendPerTierOnceTheProfileHasCalledAModel', async () => {
+  it('showsSpendPerTierAndModelOnceTheProfileHasCalledAModel', async () => {
     show({
-      tiers: [{ tier: 'EXTRACTION', calls: 3, promptTokens: 1200, completionTokens: 300, costUsd: 0.5 }],
+      tiers: [{
+        tier: 'EXTRACTION', calls: 3, promptTokens: 1200, completionTokens: 300, costUsd: 0.5,
+        models: [{ role: 'fallback', provider: 'local-ollama', model: 'qwen3.5:9b-mlx', calls: 3, promptTokens: 1200, completionTokens: 300, costUsd: 0.5 }]
+      }],
       totalPromptTokens: 1200, totalCompletionTokens: 300, totalCostUsd: 0.5, costAvailable: true
     });
 
     expect(await screen.findByText('Inference spend')).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'extraction' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '$0.50' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'local-ollama · qwen3.5:9b-mlx (fallback)' })).toBeInTheDocument();
+    expect(screen.getAllByRole('cell', { name: '$0.50' })).toHaveLength(2);
   });
 });

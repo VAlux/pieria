@@ -75,6 +75,7 @@ export const routes = [
       { path: 'graph', lazy: () => import('./features/graph/GraphPage').then(m => ({ Component: m.GraphPage })) },
       { path: 'config', lazy: () => import('./features/config/ProfileConfigPage').then(m => ({ Component: m.ProfileConfigPage })) },
       { path: 'profiles', lazy: () => import('./features/profiles/ProfilesPage').then(m => ({ Component: m.ProfilesPage })) },
+      { path: 'models', lazy: () => import('./features/models/ModelsPage').then(m => ({ Component: m.ModelsPage })) },
       { path: 'settings', lazy: () => import('./features/config/GlobalConfigPage').then(m => ({ Component: m.GlobalConfigPage })) },
       { path: '*', element: <Navigate to="." replace /> }
     ]

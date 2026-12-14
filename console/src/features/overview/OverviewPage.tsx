@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { listAudit } from '../../api/audit';
@@ -38,7 +39,7 @@ export function OverviewPage() {
     .flatMap(item => (item.memory && (item.memory.type === 'fact' || item.memory.type === 'instruction') ? [item.memory] : []))
     .slice(0, 5);
   const mixTotal = s ? MIX_TYPES.reduce((n, t) => n + (s.byType[t] ?? 0), 0) : 0;
-  const models = status.data ? [status.data.extractionModel, status.data.synthesisModel, status.data.embeddingModel].filter(Boolean).join(' · ') : null;
+  const models = status.data?.slots?.length ? status.data.slots.map(slot => slot.primary.model).join(' · ') : null;
   const windows = s && s.impact.contextWindowTokens > 0 ? s.impact.tokensSaved / s.impact.contextWindowTokens : null;
 
   const doExport = () => exportProfile(profile).catch(e => toast.show('Export failed', errorMessage(e), 'error'));
@@ -161,10 +162,18 @@ function SpendTable({ spend }: { spend: NonNullable<ProfileStats['spend']> }) {
           </thead>
           <tbody>
             {spend.tiers.map(tier => (
-              <tr key={tier.tier}>
-                <td>{tier.tier.toLowerCase()}</td><td>{integer(tier.calls)}</td><td>{integer(tier.promptTokens)}</td>
-                <td>{integer(tier.completionTokens)}</td>{spend.costAvailable && <td>${tier.costUsd.toFixed(2)}</td>}
-              </tr>
+              <Fragment key={tier.tier}>
+                <tr>
+                  <td>{tier.tier.toLowerCase()}</td><td>{integer(tier.calls)}</td><td>{integer(tier.promptTokens)}</td>
+                  <td>{integer(tier.completionTokens)}</td>{spend.costAvailable && <td>${tier.costUsd.toFixed(2)}</td>}
+                </tr>
+                {tier.models.map(m => (
+                  <tr key={`${m.role}:${m.provider}:${m.model}`} className={styles.spendModel}>
+                    <td>{m.provider} · {m.model}{m.role === 'fallback' ? ' (fallback)' : ''}</td><td>{integer(m.calls)}</td>
+                    <td>{integer(m.promptTokens)}</td><td>{integer(m.completionTokens)}</td>{spend.costAvailable && <td>${m.costUsd.toFixed(2)}</td>}
+                  </tr>
+                ))}
+              </Fragment>
             ))}
           </tbody>
         </table>

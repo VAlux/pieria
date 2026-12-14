@@ -1,4 +1,5 @@
 import { profilePath, query, request } from './client';
+import type { GeneratedBy, SlotRole } from './models';
 import type { TemporalValidity } from './types';
 
 export interface WikiState {
@@ -22,6 +23,8 @@ export interface WikiCard {
   evidenceCount: number;
   generation: WikiGeneration;
   freshness: WikiFreshness;
+  /** The model that wrote the current article; null when there is none or it predates provenance. */
+  generatedBy: GeneratedBy | null;
   excerpt: string | null;
 }
 
@@ -49,6 +52,8 @@ export interface WikiPage {
   page: WikiCard;
   body: string | null;
   versionId: string | null;
+  /** The model that wrote `body`. */
+  generatedBy: GeneratedBy | null;
   evidence: WikiEvidence[];
   links: { id: string; title: string; kind: string }[];
   job: WikiJob | null;
@@ -86,22 +91,28 @@ export interface WikiStatus {
   jobsFailed: number;
 }
 
-export function wikiDirectory(profile: string, parent: string | null, cursor?: string | null, signal?: AbortSignal): Promise<WikiDirectory> {
-  return request<WikiDirectory>(profilePath(profile, `/wiki${query({ parent, cursor, limit: 100 })}`), { signal });
+/** With `generatedModel`, only pages whose current article that model wrote (directories have none, so they drop out). */
+export function wikiDirectory(profile: string, parent: string | null, cursor?: string | null, signal?: AbortSignal,
+  generatedModel?: string | null): Promise<WikiDirectory> {
+  return request<WikiDirectory>(profilePath(profile, `/wiki${query({ parent, cursor, limit: 100, generatedModel })}`), { signal });
 }
 
-export function wikiSearch(profile: string, q: string, signal?: AbortSignal): Promise<WikiSearch> {
-  return request<WikiSearch>(profilePath(profile, `/wiki/search${query({ q, limit: 30 })}`), { signal });
+export function wikiSearch(profile: string, q: string, signal?: AbortSignal, generatedModel?: string | null): Promise<WikiSearch> {
+  return request<WikiSearch>(profilePath(profile, `/wiki/search${query({ q, limit: 30, generatedModel })}`), { signal });
 }
 
 export function wikiPage(profile: string, id: string, signal?: AbortSignal): Promise<WikiPage> {
   return request<WikiPage>(profilePath(profile, `/wiki/pages/${encodeURIComponent(id)}`), { signal });
 }
 
-export function evaluateWikiPage(profile: string, page: WikiPage, intent: 'initial' | 'refresh' | 'retry') {
+/**
+ * Asks for the page's article. `use` writes it with that member of the big slot even when the stored
+ * article already covers the same evidence; 409 `no_fallback` when the slot has no fallback.
+ */
+export function evaluateWikiPage(profile: string, page: WikiPage, intent: 'initial' | 'refresh' | 'retry', use?: SlotRole) {
   return request<{ status: string; reason: string | null; job: WikiJob | null; versionId: string | null }>(
     profilePath(profile, `/wiki/pages/${encodeURIComponent(page.page.id)}/evaluate`),
-    { method: 'POST', json: { expectedDescriptorRevision: page.page.descriptorRevision, expectedVersionId: page.versionId, intent } }
+    { method: 'POST', json: { expectedDescriptorRevision: page.page.descriptorRevision, expectedVersionId: page.versionId, intent, use } }
   );
 }
 

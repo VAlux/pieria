@@ -1,6 +1,7 @@
 /** Mirrors of the daemon DTOs in modules/shared api/{request,response}. Instants are ISO strings. */
 
 import type { Citation } from './documents';
+import type { SlotView } from './models';
 
 export type MemoryType = 'fact' | 'event' | 'instruction' | 'task' | 'cluster';
 export const MEMORY_TYPES = ['fact', 'event', 'instruction', 'task'] as const;
@@ -26,15 +27,11 @@ export interface StatusResponse {
   databasePath?: string;
   backend: string;
   vectorSearch: boolean;
-  modelProvider: string;
-  extractionModel: string;
-  synthesisModel: string;
-  embeddingModel: string;
+  /** Each slot's providers and models, and which member is serving. */
+  slots: SlotView[];
   vectorizationOutboxDepth: number | null;
   host?: string;
   port?: number;
-  providerLabel?: string;
-  providerType?: string;
   apiVersion?: number;
   daemonVersion?: string;
   restart?: { supported: boolean; mechanism: string | null };
@@ -60,7 +57,7 @@ export interface ProfileStats {
   };
   /** Null until the profile has made a model call: a new or empty profile has no spend to show. */
   spend: {
-    tiers: { tier: string; calls: number; promptTokens: number; completionTokens: number; costUsd: number }[];
+    tiers: TierSpend[];
     totalPromptTokens: number;
     totalCompletionTokens: number;
     totalCostUsd: number;
@@ -72,6 +69,27 @@ export interface ProfileStats {
   subProfiles?: number;
   /** Active memories here and in every sub-profile: what a recall on this profile reads. */
   subtreeActive?: number;
+}
+
+/** One model tier's spend, split by the model that served it. */
+export interface TierSpend {
+  tier: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  costUsd: number;
+  models: ModelSpend[];
+}
+
+/** One serving model's share of a tier, priced when each call was recorded. */
+export interface ModelSpend {
+  role: string;
+  provider: string;
+  model: string;
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  costUsd: number;
 }
 
 export interface TemporalValidity {

@@ -1,4 +1,5 @@
 import { profilePath, request } from './client';
+import type { GeneratedBy } from './models';
 import type { Memory } from './types';
 
 export type RecallMode = 'synthesized' | 'analyzed' | 'evidence';
@@ -39,6 +40,8 @@ export interface RecallResponse {
   timings?: RecallTimings;
   sources?: RecallSource[];
   channels?: { channel: string; hits: number; latencyMs: number; failed: boolean }[];
+  /** The model that wrote `answer`; absent when no synthesis ran. */
+  answeredBy?: GeneratedBy | null;
 }
 
 export interface RecallResult {
