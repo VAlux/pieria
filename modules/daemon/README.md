@@ -66,17 +66,13 @@ All properties are in `src/main/resources/application.properties`. Key ones:
 | `pieria.daemon.host` | `127.0.0.1` | Bind address (never change in local mode) |
 | `pieria.daemon.port` | `8077` | Listen port |
 | `pieria.db.path` | *(OS app-data dir)* | SQLite database file path |
-| `pieria.provider.base-url` | `http://localhost:11434` | Provider API root, **without** the `/v1` suffix (the client appends it) |
-| `pieria.provider.api-key` | `ollama` | Bearer token sent to the provider; local providers ignore it, so any non-blank placeholder works |
-| `pieria.provider.name` | `ollama` | Display-only label surfaced on `/pieria-status` and `/pieria-health` |
-| `pieria.model.extraction-model` | `qwen3.5:9b-mlx` | Small/fast model for structured stages (extract, verify, classify, analyze) |
-| `pieria.model.synthesis-model` | `gemma4:12b-mlx` | Large model for synthesis |
-| `pieria.model.embedding` | `mxbai-embed-large` | Embedding model |
-| `pieria.model.embedding-dimension` | `1024` | Fixes the `FLOAT[n]` vector column width — set once |
+| `pieria.model.fallback.cooldown` | `5m` | How long a slot stays on its fallback after a transient primary failure, when the provider sends no `Retry-After` (capped at 24h; restart to change) |
 | `pieria.retrieval.vector-enabled` | `true` | Disable if `sqlite-vec` is not available |
 | `pieria.first-run.enabled` | `true` | Run first-run setup on startup |
 
 Override any property with an environment variable using Spring's `UPPER_SNAKE_CASE` convention, e.g. `PIERIA_DAEMON_PORT=9000`.
+
+Model providers and the models behind the `small`, `big` and `embedding` slots are not properties. They are stored in the database and managed through `/v1/models/*` (see below), the console's Models page or `pieria models`.
 
 ### Graph retrieval channel
 
@@ -95,69 +91,42 @@ Two shared retrieval properties also bound the graph channel: `pieria.retrieval.
 
 **Tuning guidance.** The defaults are deliberate placeholders; `weight-graph` in particular is best set from Phase 5 evaluation data rather than assumed. The graph helps most on relational / multi-hop queries ("what depends on the auth service?") and on sparse-but-connected facts, and less on simple lookups already covered by FTS/vector. Start by confirming the contribution with `weight-graph=0` vs `1.0`; raise `graph-depth` to `2`+ only if recall of indirectly-related memories is lacking and precision holds.
 
-### Switching providers
+### Models: providers, slots and fallback
 
-The daemon talks to any provider that exposes an **OpenAI-compatible API** (`/v1/chat/completions`, `/v1/embeddings`, `/v1/models`). Switching providers only means changing the `pieria.provider.*` connection settings and the `pieria.model.*` model names — no code change. `pieria.provider.base-url` is always the API **root**; the daemon appends `/v1/...` itself.
+The daemon talks to any provider that exposes an **OpenAI-compatible API** (`/v1/chat/completions`, `/v1/embeddings`, `/v1/models`), or to Azure OpenAI. Providers and slot assignments live in SQLite (migration `V17__model_slots.sql`) and change at runtime, with no code change and no restart except where noted. A provider's base URL is always the API **root**; the daemon appends `/v1/...` itself.
 
-**Ollama** (default) — local, no key required:
+On the first start with no saved provider the daemon saves one local Ollama provider (`ollama`, `http://127.0.0.1:11434`, key `ollama`, 8 concurrent calls) and assigns `qwen3.5:9b-mlx` to `small`, `gemma4:12b-mlx` to `big` and `mxbai-embed-large` (width 1024) to `embedding`, with no fallbacks. The old `pieria.provider.*` and `pieria.model.*-model` properties are not read.
 
-```properties
-pieria.provider.base-url=http://localhost:11434
-pieria.provider.api-key=ollama
-pieria.provider.name=ollama
-pieria.model.extraction-model=qwen3.5:9b-mlx
-pieria.model.synthesis-model=gemma4:12b-mlx
-pieria.model.embedding=mxbai-embed-large
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` / `POST` | `/v1/models/providers` | List saved providers (never with a key) / add one |
+| `PUT` / `DELETE` | `/v1/models/providers/{id}` | Edit / delete; `409 provider_in_use` (with the slots) while a slot references it |
+| `GET` | `/v1/models/providers/{id}/models` | Model names the provider lists |
+| `GET` | `/v1/models/slots` | Both roles of each slot, any pending embedding change, what is serving, the cooldown end and the last switch reason |
+| `PUT` | `/v1/models/slots/{slot}` | Set `primary` and/or `fallback` (`clearFallback` removes it, `acknowledgeReembed` accepts a re-embed); answers `restartRequired` |
+| `POST` | `/v1/models/test` | One call to a model on a saved provider, a new draft, or an unsaved edit of a saved one |
+
+Rules the API enforces:
+
+- Saving validates and builds every affected member before the first write, under one lock, so a bad request leaves nothing half saved. Azure needs a key, and max concurrent calls must be at least 1.
+- API keys are write-only. A saved key is sent only to its own provider's base URL: changing the URL without a new key is `400 api_key_required`, except a move to a loopback URL, which saves an empty key.
+- An embedding fallback must have the same model and width as the effective primary. Changing the embedding model or width without `acknowledgeReembed` is `400 reembed_required`; an acknowledged change is saved as pending (`restartRequired: true`) and promoted at the next start, which rebuilds `memories_vec` at the new width and re-embeds every memory. The same model and width on another provider is live. The vector index is identified by `hash(model, width)`, and the router never serves an embedding member that differs from it.
+- A slot switches to its fallback only on a transient failure (429, 408, 5xx, timeout, connection failure) after `pieria.model.retry.*` is used up. The cooldown is the `Retry-After` (seconds or an HTTP date, capped at 24h) or `pieria.model.fallback.cooldown`. It is kept in memory only. `serving: "fallback"` is reported only while the cooldown is in the future, and `lastSwitchReason` is the failure kind and HTTP status, never provider text. Wiki generation makes one attempt per member and still falls back. A forced role (`use: "primary"` or `"fallback"`) never falls over; `409 no_fallback` when the slot has no fallback.
+- Readiness (`isExtractionModelUsable`) follows the router: on the fallback while the slot cools down on it, otherwise on the primary when it is reachable, and on the fallback only when the primary is unreachable.
+
+Generated results record the model that made them (`V18__generated_by.sql`): memories (every small-slot member that served the ingest), code summaries, recall (`answeredBy`), wiki versions, cluster summaries and assessments. `use` on code index, wiki page evaluate, cluster regenerate and `/assessment/reassess` picks the role; the wiki directory and search and the cluster list take a `generatedModel` filter (the wiki tree keeps the directories that lead to matching pages). Wiki prompt fingerprint `wiki-prompt-2` leaves the model out, so changing a model does not mark pages stale. A forced re-assess stores its role on its queue rows (`V19__assessment_queue_use_role.sql`). Spend is recorded per serving model and priced when recorded (`profile_inference_spend`). `/pieria-status` reports `slots` (no URLs), and the API version is 4.
+
+Examples (the `pieria models` CLI wraps the same endpoints; read keys with `--api-key-stdin`):
+
+```bash
+pieria models provider add --name lmstudio --dialect openai --base-url http://localhost:1234 --api-key-stdin <<< lm-studio
+pieria models provider add --name azure --dialect azure --base-url https://<resource>.openai.azure.com \
+  --api-version 2024-10-21 --api-key-stdin < azure.key
+pieria models slot set small --primary lmstudio/qwen2.5-7b-instruct --fallback ollama/qwen3.5:9b-mlx
+pieria models slot set embedding --primary lmstudio/text-embedding-nomic-embed-text-v1.5 --acknowledge-reembed
 ```
 
-**LM Studio** — local server (default port 1234); the key is ignored:
-
-```properties
-pieria.provider.base-url=http://localhost:1234
-pieria.provider.api-key=lm-studio
-pieria.provider.name=lmstudio
-pieria.model.extraction-model=qwen2.5-7b-instruct
-pieria.model.synthesis-model=qwen2.5-14b-instruct
-pieria.model.embedding=text-embedding-nomic-embed-text-v1.5
-```
-
-**llama.cpp** — `llama-server` exposes `/v1`; it accepts any key:
-
-```properties
-pieria.provider.base-url=http://localhost:8080
-pieria.provider.api-key=sk-no-key-required
-pieria.provider.name=llamacpp
-```
-
-**OpenAI** — hosted; a real key is required. Mind the `embedding-dimension` (e.g. `text-embedding-3-small` is 1536) — it fixes the vector column width and must be set before the first ingest:
-
-```properties
-pieria.provider.base-url=https://api.openai.com
-pieria.provider.api-key=${OPENAI_API_KEY}
-pieria.provider.name=openai
-pieria.model.extraction-model=gpt-4o-mini
-pieria.model.synthesis-model=gpt-4o
-pieria.model.embedding=text-embedding-3-small
-pieria.model.embedding-dimension=1536
-```
-
-**Azure OpenAI** — hosted on Azure; set `pieria.provider.type=azure`. The `base-url` is your Azure **resource endpoint** (not an OpenAI-style root), and the `pieria.model.*` values are your Azure **deployment names**, not model IDs. The daemon flips the underlying Spring AI / OpenAI-SDK Azure switches for you, so no `spring.ai.*` config is needed:
-
-```properties
-pieria.provider.type=azure
-pieria.provider.base-url=https://<resource>.openai.azure.com
-pieria.provider.api-key=${AZURE_OPENAI_API_KEY}
-pieria.provider.name=azure
-pieria.provider.api-version=2024-10-21
-pieria.model.extraction-model=<chat-deployment-name>
-pieria.model.synthesis-model=<chat-deployment-name>
-pieria.model.embedding=<embedding-deployment-name>
-pieria.model.embedding-dimension=1536
-```
-
-`pieria.provider.api-version` is the Azure REST API version (used only in `azure` mode). As with OpenAI, set `embedding-dimension` to match your deployed embedding model and fix it before the first ingest. The extraction/synthesis deployments may point at the same or different Azure deployments.
-
-Because every property is overridable via the environment, you can keep secrets out of the file: `PIERIA_PROVIDER_API_KEY=sk-…`.
+For Azure, model names are your **deployment names**, not model IDs. `pieria models slot set` keeps the values you leave out (efforts, prices) from the existing assignment, while a raw `PUT /v1/models/slots/{slot}` replaces the role it is given in full.
 
 ## Building and running
 

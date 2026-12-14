@@ -37,7 +37,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 ### Core abstractions
 
 - `MemoryStore` — single interface behind both storage backends (SQLite and Postgres). All retrieval channels and ingestion writes are defined against this interface. This is what makes the local→server transition a backend swap.
-- `ModelGateway` — provider-agnostic chat + embedding; backed by Spring AI. Two tiers: small/fast model for structured stages (extract/verify/classify), large model for synthesis only.
+- `ModelGateway` — provider-agnostic chat + embedding; backed by Spring AI. Every call goes through a slot (`ModelSlots`): `small` for structured stages (extract/verify/classify), `big` for synthesis only, `embedding`. Each slot has a primary and an optional fallback, built from providers saved in SQLite (`ModelSlotRegistry`).
 - `IngestionService` — write path: content-addressed IDs → parallel unified extraction (one call per chunk emits candidates with their classification) → grounding pre-filter + model verification of suspects → supersession → store → async vectorization outbox.
 - `RetrievalService` — read path: query analysis + embedding → five parallel channels (FTS, exact key, raw message FTS, direct vector, HyDE vector) → RRF fusion → synthesis.
 - `VectorizationWorker` — virtual-thread worker that drains the outbox and writes embeddings.
@@ -94,8 +94,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   it stopped. A chunk is never stamped if the provider was lost or stopped serving the extraction
   model (`extractGraphAll` and `classifyConflicts` degrade silently to empty answers, and stamping
   that would mark the memory as slept with nothing done); the run ends `model-unavailable`. Sleep
-  therefore checks `ModelGateway.isExtractionModelUsable()` (the provider lists the configured
-  extraction model), not bare reachability, which any HTTP answer satisfies. A memory is stamped even when no stage had work for it, because "slept"
+  therefore checks `ModelGateway.isExtractionModelUsable()` (the provider lists the model the small slot would call), not bare reachability, which any HTTP answer satisfies. A memory is stamped even when no stage had work for it, because "slept"
   means a sleep looked at it. The contradiction stage checks a memory only against *older* ones, so
   a newer statement can act on an older one and never the reverse. Sleep never removes or hides
   memories: supersession keeps history. Automatic runs start only when a profile is due *and* the
@@ -114,6 +113,27 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   model's columns. `/now` reads memories that are current or not yet started, and already stated by
   then, at one watermark. See `docs/phases/phase-19-now.md`.
 - **Documents are cited by Java**: a dropped link, file or pasted text is kept as an original, read into parts by one reader class per format in `document-readers` (listed explicitly in `DocumentReaders.standard()`, no `AutoDetectParser`, no `ServiceLoader`; `PdfReader` names its own embedded-document extractor and `EmptyParser`, or Tika builds an `AutoDetectParser` for PDF attachments), and ingested one document at a time in session `doc:<id>`. The citation is stamped into the memory payload from `source_message_index` at store time and never written by the model; any model-supplied `citation` key is removed. An outside document is its own source (`doc-<16 hex>`), so its keys and conflicts stay inside it, and a retry reconciles rather than forgetting first. See `docs/phases/phase-20-drop-in-documents.md`.
+- **Models are slots with a fallback, and every stored result names its model**: providers and slot
+  assignments are rows in SQLite (V17), edited at runtime through `/v1/models/*`, and nothing about
+  them is read from a config file; the first start seeds a local Ollama provider with the shipped
+  models. There are exactly three slots (`small`, `big`, `embedding`), each with a primary and at
+  most one fallback. A slot switches to its fallback only on a transient failure
+  (`ModelFailures.isTransient`: 429, 408, 5xx, timeout, connection) after `ModelCallRetry` is
+  exhausted; a 400, 401/403 or 404 never switches, because the fallback would fail the same way. The
+  cooldown is the `Retry-After` (capped at 24h) else `pieria.model.fallback.cooldown`, held in memory
+  only, and a forced role (`use` on a regenerate) never falls over. Readiness follows the router, so
+  `isExtractionModelUsable` judges the fallback while the slot cools down on it. An embedding
+  fallback must have the primary's model and width, and the vector index is identified by
+  `hash(model, width)`: the serving guard never serves a member that differs from it, and changing
+  the model or width needs `acknowledgeReembed`, is stored as pending, and is promoted at the next
+  start, which rebuilds `memories_vec` and re-embeds everything (the same model and width on another
+  provider is live). Saves validate and build every affected member before the first write.
+  Memories, code summaries, recall answers, wiki versions, cluster summaries and assessments carry
+  `generated_by` (V18), and spend is recorded and priced per serving model; the wiki prompt
+  fingerprint leaves the model out so switching models does not stale pages. API keys are stored in
+  the database but write-only: never in a response, log or `toString`, and sent only to their own
+  provider's base URL. There is no backward compatibility with the old `pieria.provider.*`
+  settings. See `docs/phases/phase-21-model-slots.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
@@ -137,6 +157,11 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | GET / POST | `/assessment/status`, `/assessment/reassess` | Assessment queue progress; re-queue the space as a task |
 | POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/phases/phase-20-drop-in-documents.md` |
 | GET | `/v1/document-formats` | Formats the daemon can read |
+| GET / POST | `/v1/models/providers` | List saved model providers (never with a key) / add one |
+| PUT / DELETE | `/v1/models/providers/{id}` | Edit / delete a provider (409 `provider_in_use` while a slot uses it) |
+| GET | `/v1/models/providers/{id}/models` | Model names a provider lists |
+| GET / PUT | `/v1/models/slots`, `/v1/models/slots/{slot}` | Read slot assignments and what serves them; set a primary and/or fallback (`acknowledgeReembed` for an embedding change) |
+| POST | `/v1/models/test` | One test call to a model on a saved, draft or edited provider |
 | various | `/sources`, `/v1/harvesters` | Harvest sources and installed harvesters; see `docs/phases/phase-16-knowledge-harvesters.md` |
 
 The web console uses further read/control endpoints (memory search and paging, sessions, topic keys,

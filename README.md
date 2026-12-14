@@ -573,6 +573,7 @@ pieria now [--as-of DATE]                           # what matters now, in four 
 pieria assess status | reassess [--wait]           # importance assessment progress; re-assess a space
 pieria task [<id>] | task list | task kill <id>    # inspect and control daemon tasks
 pieria config show | config sync                   # inspect / push layered configuration
+pieria models list | provider add|update|remove | slot set|clear-fallback | test   # providers and model slots
 pieria update                                      # self-update binaries and restart
 ```
 
@@ -761,8 +762,8 @@ Configuration is resolved in three layers, most specific winning:
 
 1. **Code defaults** — the daemon's built-in `application.properties`.
 2. **Global config** — `config.toml` in the OS config directory (`$PIERIA_CONFIG_DIR` to
-   override). Process-global settings live only here: provider connection, embedding model
-   and dimension, database path, daemon host/port, the vectorization worker.
+   override). Process-global settings live only here: database path, daemon host/port, the
+   vectorization worker. Model providers and slots are not in a file; see [Models](#models).
 3. **Project config** — `.pieria/config.toml` in the repo. Only the request-time tuning
    subset (`[pieria.ingestion]`, `[pieria.retrieval]`) is accepted here; the daemon
    whitelists it and rejects anything else.
@@ -773,39 +774,67 @@ using for the current profile.
 
 ### Models
 
-Model access sits behind a swappable gateway with two tiers — a small/fast model for the
-structured stages (extract, verify, classify, graph, query analysis) and a larger model for
-synthesis only — plus a separate embedding model.
+Model access sits behind three **slots**: `small` (the structured stages: extract, verify,
+classify, graph, query analysis), `big` (synthesis only) and `embedding`. A slot has a **primary**
+model and, optionally, one **fallback**. Providers (a name, a base URL, an API key and a dialect,
+`openai` for any OpenAI-compatible endpoint or `azure`) are saved in the daemon's database, and a
+slot assignment names a provider and a model on it. Nothing about models is read from a config
+file. On first start the daemon saves a local Ollama provider at `http://127.0.0.1:11434` and fills
+the slots with `qwen3.5:9b-mlx` (small), `gemma4:12b-mlx` (big) and `mxbai-embed-large`
+(embedding, width 1024).
 
-```properties
-pieria.provider.base-url=http://127.0.0.1:11434   # API root, without /v1
-pieria.provider.type=openai                       # openai (any compatible endpoint) | azure
-pieria.provider.api-key=ollama                    # local providers ignore this
-pieria.model.extraction-model=qwen3.5:9b-mlx
-pieria.model.synthesis-model=gemma4:12b-mlx
-pieria.model.embedding=mxbai-embed-large
-pieria.model.embedding-dimension=1024             # fixes the vector column width — set once
+Manage them on the console's Models page or from the terminal:
+
+```bash
+echo "$OPENAI_API_KEY" | pieria models provider add --name openai --dialect openai \
+  --base-url https://api.openai.com --api-key-stdin
+pieria models test openai small gpt-4o-mini
+pieria models slot set small --primary ollama/qwen3.5:9b-mlx --fallback openai/gpt-4o-mini
+pieria models slot clear-fallback small
+pieria models list
 ```
 
-Any OpenAI-compatible endpoint works by pointing `base-url` at it: LM Studio, llama.cpp,
-vLLM, OpenRouter, OpenAI itself. For Azure OpenAI set `pieria.provider.type=azure`, use the
-resource endpoint as `base-url`, and give deployment names as the `pieria.model.*` values.
+Any OpenAI-compatible endpoint works as a provider: LM Studio, llama.cpp, vLLM, OpenRouter, OpenAI
+itself. For Azure OpenAI use the `azure` dialect, the resource endpoint as the base URL, an
+`--api-version`, and deployment names as the model names; Azure needs a key. API keys are
+write-only: no response, log line or status payload shows one, and a saved key is only sent to its
+own provider's base URL, so changing a provider's URL needs the key entered again.
+
+**Fallback.** A slot switches to its fallback only when the primary fails in a transient way (rate
+limit, 5xx, timeout, connection failure) and the retries are used up. A rejected request, a bad key
+or a missing model never switches. The slot then serves from its fallback for a cooldown: the
+provider's `Retry-After` when it sent one, else `pieria.model.fallback.cooldown` (default `5m`,
+needs a restart to change), never more than 24 hours. After it, the next call tries the primary
+again. This state is kept in memory, so a restart starts every slot on its primary. The console and
+`pieria models list` show which model each slot is serving and why it last switched (the failure
+kind and HTTP status, never provider text).
+
+**Which model wrote it.** Memories, code summaries, recall answers, wiki pages, cluster summaries
+and importance assessments record the model that produced them. The console shows it, and the wiki
+and clusters can be filtered by model. A wiki page, a cluster summary or an assessment can be
+regenerated on a chosen role (primary or fallback); a forced role never falls over to the other.
 
 Reasoning is controlled per stage: off for the structured stages, on for synthesis
-(`pieria.model.reasoning.*`). Setting `logging.level.dev.alvo.pieria.model=DEBUG` in the
-runtime `pieria.properties` traces each model call with stage, model, prompt size, and
-latency — the fastest way to watch a slow onboarding ingest make progress.
+(`pieria.model.reasoning.*`), and the effort values sent for off and on are set per slot
+assignment. Setting `logging.level.dev.alvo.pieria.model=DEBUG` in the runtime `pieria.properties`
+traces each model call with stage, model, prompt size, and latency, the fastest way to watch a
+slow onboarding ingest make progress.
 
-`pieria.model.max-concurrent-structured-calls` (default `8`) is a fair daemon-wide admission
-limit for extraction-tier HTTP attempts (`extract`, `verify`, `classify`, graph extraction, and
-query analysis). Per-ingest `max-extraction-concurrency` and `pieria.sleep.parallelism`
-control local fan-out; the global limit caps aggregate work across simultaneous tasks, so raising a
-local knob past it has no effect. Hosted providers are round-trip bound and take `16`-`32`
-comfortably; a single-GPU local Ollama gains little past a handful, so lower it back to `4` there.
-Embedding and synthesis use separate tiers and are not included.
+Each provider has a **max concurrent calls** limit (default `8`, at least `1`): a fair
+daemon-wide admission limit for that provider's small-slot HTTP attempts (`extract`, `verify`,
+`classify`, graph extraction, and query analysis). Per-ingest `max-extraction-concurrency` and
+`pieria.sleep.parallelism` control local fan-out; the provider limit caps aggregate work across
+simultaneous tasks, so raising a local knob past it has no effect. Hosted providers are round-trip
+bound and take `16`-`32` comfortably; a single-GPU local Ollama gains little past a handful, so
+lower it back to `4` there. Embedding and synthesis are not included.
 
-> **Changing `embedding-dimension` invalidates every stored vector.** Decide it once, before
-> you accumulate memories, or you'll have to re-embed the whole store.
+> **Changing the embedding model or its width re-embeds every memory.** The vector index is
+> identified by the model and the width. A fallback for the embedding slot must have the same model
+> name and width as the primary. A change of either needs `--acknowledge-reembed` (or the console's
+> confirmation); without it the daemon answers `reembed_required`. An acknowledged change is saved
+> as pending and takes effect at the next daemon start, which rebuilds the vector index at the new
+> width and re-embeds the whole store. Moving the same model and width to another provider takes
+> effect at once.
 
 ### Retrieval tuning
 
@@ -830,9 +859,10 @@ channel-timeout-ms = 3000
 
 ### Spend
 
-`pieria profile stats` shows the tokens Pieria actually spent, per tier. Fill in your
-provider's prices (`pieria.stats.spend.<tier>.{input,output}-price`, dollars per 1M tokens)
-and it costs them too; left at `0.0`, only token counts show.
+`pieria profile stats` shows the tokens Pieria actually spent, per tier and per model that served
+the calls. Set a slot assignment's input and output price (dollars per 1M tokens, `--input-price`
+and `--output-price` on `pieria models slot set`) and calls are costed at the price in force when
+they were made; left at `0.0`, only token counts show.
 
 ## Data portability
 

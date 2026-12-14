@@ -48,26 +48,43 @@ The dataset is not checked in (`datasets/` is git-ignored). Place `locomo10.json
 ## Which pipeline gets measured
 
 The daemon under test boots on a throwaway temp `PIERIA_HOME`, so the operator's real store is never
-touched. That isolation has a consequence worth knowing: `application.properties` imports
-`${pieria.app-data.config-dir}/pieria.properties`, and config-dir points into the temp home — so
-**without `--config` the run measures the daemon's bundled defaults, not your installed
-configuration**. If you run a different provider or different models than the shipped defaults, pass
-your config file explicitly:
+touched. That isolation has a consequence worth knowing: the saved providers and slots are in that
+store, so **the run starts from the first-start defaults (a local Ollama provider and its default
+models), not your installed models**. To benchmark other models, pass a models file:
 
 ```bash
-# macOS; Linux: ~/.local/share/pieria/config/pieria.properties
-./gradlew :eval:locomo --args="--config='$HOME/Library/Application Support/pieria/config/pieria.properties' --conversations=1 --sessions=3 --questions=10"
+./gradlew :eval:locomo --args="--models=models.json --conversations=1 --sessions=3 --questions=10"
 ```
 
-Note the inner quotes: Gradle splits `--args` on whitespace, and the default macOS config path contains
-a space. Without them the path arrives as two arguments and the run aborts (loudly — an unparseable
-flag is never ignored).
+```json
+{"providers": [{"name": "remote", "dialect": "openai", "baseUrl": "https://api.openai.com", "apiKey": "sk-..."}],
+ "slots": {"small": {"primary": {"provider": "remote", "model": "gpt-4o-mini"},
+                     "fallback": {"provider": "ollama", "model": "qwen3.5:9b-mlx"}},
+           "big": {"primary": {"provider": "remote", "model": "gpt-4o",
+                               "inputPricePerMillion": 2.5, "outputPricePerMillion": 10.0}},
+           "embedding": {"primary": {"provider": "ollama", "model": "mxbai-embed-large"}}}}
+```
 
-The file is layered in as a Spring `spring.config.additional-location`, so it can change models,
-prompts and retrieval weights. It cannot redirect storage: the temp-home paths are passed as
-command-line arguments, which outrank every config file. The judge gateway boots against the same
-config, so faithfulness is judged by the model that config names. The resolved provider and model
-names are recorded in every report's `models` block.
+Slots name providers by `name`: one listed in the file, or the seeded `ollama`. A provider whose
+name is already saved is updated in place. A slot left out keeps the seeded model, and a slot with no
+`fallback` has none. A member may also carry `disabledEffort`, `enabledEffort` and the two prices.
+Unknown fields fail the read, so a typo cannot silently benchmark the defaults. The file is applied
+right after the daemon starts, and an embedding change is acknowledged, taking effect at the
+daemon's next start. Keep the file out of git: it holds API keys.
+
+`--config=<path>` still layers a properties file in as a Spring `spring.config.additional-location`,
+for prompts, retrieval weights and the other settings that remain in files. It cannot redirect
+storage: the temp-home paths are passed as command-line arguments, which outrank every config file.
+Without it the run uses the bundled defaults, not your installed `pieria.properties`; the macOS
+default path contains a space, so quote it inside `--args` (Gradle splits on whitespace):
+
+```bash
+./gradlew :eval:locomo --args="--config='$HOME/Library/Application Support/pieria/config/pieria.properties' --conversations=1"
+```
+
+The judge gateway boots against the same `--config` and `--models`, so faithfulness is judged by the
+`big` slot that file names. The resolved provider and model names are recorded in every report's
+`models` block.
 
 The live daemon resolves the sqlite-vec `vec0` extension from the
 classpath resources bundled by `:daemon`; if that fails on your platform, point
@@ -79,6 +96,7 @@ classpath resources bundled by `:daemon`; if that fails on your platform, point
 |---|---|---|
 | `--dataset=<path>` | `datasets/locomo/locomo10.json` | dataset file |
 | `--config=<path>` | bundled defaults | daemon config file to benchmark against |
+| `--models=<path>` | seeded local Ollama | JSON file of providers and slots to benchmark with |
 | `--conversations=<n\|ids>` | all | first *n* conversations, or an explicit `conv-26,conv-30` list |
 | `--sessions=<n>` | all | keep only sessions `1..n` of each conversation |
 | `--questions=<n>` | all | questions per conversation, sampled evenly across the QA list |
@@ -180,20 +198,12 @@ synthesis tier and issues ~2.3 calls per question. Seeing that as its own line i
 Pipeline spend is read from the daemon's own `/stats` counters, which cost each tier server-side.
 Judge spend cannot be: the judge gateway runs outside the daemon, so `InferenceUsageSink` hands it a
 no-op accumulator and discards the writes. `JudgeRunner` therefore binds its own accumulator and
-costs the result with the same price table, read from the benchmarked config.
+costs the result with the same prices, read from the benchmarked slot assignments.
 
-**Dollars require prices.** Token counts always appear; cost is zero unless the config you benchmark
-against sets them, and the report says which case it is rather than letting a zero read as a free
-run:
-
-```properties
-# $ per 1M tokens, in the config passed to --config
-pieria.stats.spend.extraction.input-price=0.40
-pieria.stats.spend.extraction.output-price=1.60
-pieria.stats.spend.synthesis.input-price=2.50
-pieria.stats.spend.synthesis.output-price=10.00
-pieria.stats.spend.embedding.input-price=0.02
-```
+**Dollars require prices.** Token counts always appear; cost is zero unless the slot assignments in
+the `--models` file carry `inputPricePerMillion` and `outputPricePerMillion` (dollars per 1M tokens, as
+in the example above), and the report says which case it is rather than letting a zero read as a free
+run. Each call is priced with the assignment of the model that served it.
 
 Spend is **summed** across `--runs`, not averaged: every repeat ingests into a fresh profile and is
 paid for in full.

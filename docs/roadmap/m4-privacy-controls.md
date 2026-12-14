@@ -16,9 +16,9 @@ Personal knowledge is far more sensitive than a coding session. The
 [harvester design](../phases/phase-16-knowledge-harvesters.md) already put email last "since it
 has the highest privacy risk". Today:
 
-- One model provider serves every space (`pieria.provider.*` in
-  [`application.properties`](../../modules/daemon/src/main/resources/application.properties)).
-  Pointing it at a hosted service sends every space's content there.
+- One set of model slots serves every space (providers and slot assignments are saved in the
+  daemon's database, [phase 21](../phases/phase-21-model-slots.md)). Pointing a slot at a hosted
+  service sends every space's content there.
 - The database file is not encrypted
   ([POTENTIAL_FEATURES #18](../POTENTIAL_FEATURES.md)).
 - Source credentials sit in one file that only the user can read

@@ -113,8 +113,8 @@ rest alongside the numbers:
 - **Retrieval config** — RRF k + channel weights, top-K, and any query-analysis settings.
 - **Ingestion config** — chunk size, detail-pass thresholds, extraction concurrency.
 - **Judge model** — the local model id used for faithfulness.
-- **Tier prices** — `pieria.stats.spend.<tier>.input-price` / `.output-price` in the benchmarked
-  config. Without them the report still records tokens, but the cost column reads zero; a baseline
+- **Tier prices** — `inputPricePerMillion` / `outputPricePerMillion` on the slot assignments in the
+  `--models` file. Without them the report still records tokens, but the cost column reads zero; a baseline
   row should carry the spend that produced it, since a quality gain bought at 3× the cost is a
   different result from the same gain for free.
 - **Pipeline temperature** — pin to 0 where the provider allows.

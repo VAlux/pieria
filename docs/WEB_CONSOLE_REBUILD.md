@@ -115,19 +115,27 @@ Endpoints added for the console (all under `/v1`):
 - `audit` and `audit/{id}` across profiles, `audit/facets`
 - `tasks?profile=`, `tasks/{id}/retry`; task summaries carry finish time,
   duration, a result summary and retryability
-- `config/provider/test`, `daemon/restart` (launchd/systemd only); secret config
+- `daemon/restart` (launchd/systemd only); secret config
   values are no longer returned, entries carry the shipped default
 - `profiles/{name}/wiki/status`, `wiki/build` (a `wiki-build` task),
   `clusters/links`; entity responses carry relation totals; recall responses
   always carry timings and per-memory channels
-- `/pieria-status` reports host, bound port, `apiVersion`, daemon version and
-  whether a restart is possible
+- `/pieria-status` reports host, bound port, `apiVersion` (4), daemon version,
+  whether a restart is possible and `slots` (what each slot serves, with no URLs)
 - profile tree (API version 3): `PUT profiles/{name}` takes an optional
   `{"parent"}` body, `PATCH profiles/{name}` moves a profile, the listing and
   `stats` carry `parent` (stats also `subProfiles`, `subtreeActive`), and a
   recall over sub-profiles names each memory's owning `profile`. The console's
   Profiles page (`/p/{name}/profiles`) creates, moves (drag and drop, or a
   "Move to…" menu) and deletes profiles
+- model slots (API version 4): the Models page (`/p/{name}/models`) manages saved providers and
+  the `small`, `big` and `embedding` slots through `models/providers` (list, create, `PUT`,
+  `DELETE`, `{id}/models`), `models/slots` (read, `PUT {slot}`) and `models/test`. It shows what
+  each slot is serving and why it last switched, and asks for confirmation before an embedding
+  change that re-embeds every memory. Wiki pages, cluster summaries and memories show the model
+  that wrote them; the wiki and cluster lists filter by it (`generatedModel`); wiki evaluate,
+  cluster regenerate and reassess take `use` (`primary` or `fallback`). API keys are write-only
+  and never in a response. See `docs/phases/phase-21-model-slots.md`
 - Now (importance and urgency): `profiles/{name}/now` (four groups at one instant, paged by
   group), `PUT profiles/{name}/memories/{id}/attention`, `assessment/status` and
   `POST assessment/reassess` (an `assessment` task). The Now screen is the space's landing page
