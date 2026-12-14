@@ -2,11 +2,10 @@ package dev.alvo.pieria.evaluation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.alvo.pieria.api.request.ProviderRequest;
-import dev.alvo.pieria.model.slots.DefaultProviderSeeder;
-import dev.alvo.pieria.model.slots.ModelAssignment;
-import dev.alvo.pieria.model.slots.ModelSlotRegistry;
+import dev.alvo.pieria.model.slots.ModelSlotsService;
+import dev.alvo.pieria.model.slots.ModelSlotsService.AssignmentDraft;
+import dev.alvo.pieria.model.slots.ModelSlotsService.ProviderDraft;
 import dev.alvo.pieria.model.slots.ProviderConnection;
-import dev.alvo.pieria.model.slots.ProviderDialect;
 import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.slots.SlotRole;
 
@@ -68,47 +67,42 @@ public final class EvalModels {
   }
 
   /**
-   * Saves the providers, then sets each slot listed. An embedding model change is acknowledged; it
-   * takes effect at the daemon's next start.
+   * Saves the providers, then sets each slot listed, through the same service the models API uses,
+   * so a left-out limit, effort or price takes the daemon's own default. An embedding model change is
+   * acknowledged; it takes effect at the daemon's next start.
    */
-  public void apply(ModelSlotRegistry registry) {
+  public void apply(ModelSlotsService service) {
     for (ProviderRequest provider : providers) {
-      ProviderConnection saved = byName(registry, provider.name());
-      int limit = provider.maxConcurrentCalls() != null ? provider.maxConcurrentCalls()
-        : saved != null ? saved.maxConcurrentCalls() : DefaultProviderSeeder.MAX_CONCURRENT_CALLS;
-      ProviderConnection draft = new ProviderConnection(saved == null ? null : saved.id(), provider.name(),
-        ProviderDialect.fromWire(provider.dialect()), provider.baseUrl(), provider.apiKey(), provider.apiVersion(),
-        limit);
+      ProviderDraft draft = new ProviderDraft(provider.name(), provider.dialect(), provider.baseUrl(),
+        provider.apiKey(), provider.apiVersion(), provider.maxConcurrentCalls());
+      ProviderConnection saved = byName(service, provider.name());
       if (saved == null) {
-        registry.createProvider(draft);
+        service.createProvider(draft);
       } else {
-        registry.updateProvider(saved.id(), draft);
+        service.updateProvider(saved.id(), draft);
       }
     }
     slots.forEach((name, entry) -> {
       Slot slot = Slot.fromWire(name);
       Objects.requireNonNull(entry.primary(), () -> "the " + name + " slot in the models file needs a primary");
-      registry.updateSlot(slot, assignment(registry, slot, SlotRole.PRIMARY, entry.primary()),
-        entry.fallback() == null ? null : assignment(registry, slot, SlotRole.FALLBACK, entry.fallback()),
+      service.updateSlot(slot, assignment(service, slot, SlotRole.PRIMARY, entry.primary()),
+        entry.fallback() == null ? null : assignment(service, slot, SlotRole.FALLBACK, entry.fallback()),
         false, true);
     });
   }
 
-  private static ModelAssignment assignment(ModelSlotRegistry registry, Slot slot, SlotRole role, Member member) {
-    ProviderConnection provider = byName(registry, member.provider());
+  private static AssignmentDraft assignment(ModelSlotsService service, Slot slot, SlotRole role, Member member) {
+    ProviderConnection provider = byName(service, member.provider());
     if (provider == null) {
       throw new IllegalArgumentException("the models file names an unknown provider '" + member.provider()
         + "' for the " + slot.wire() + " " + role.wire());
     }
-    return new ModelAssignment(slot, role, provider.id(), member.model(),
-      member.disabledEffort() == null ? DefaultProviderSeeder.DISABLED_EFFORT : member.disabledEffort(),
-      member.enabledEffort() == null ? DefaultProviderSeeder.ENABLED_EFFORT : member.enabledEffort(),
-      member.inputPricePerMillion() == null ? 0.0 : member.inputPricePerMillion(),
-      member.outputPricePerMillion() == null ? 0.0 : member.outputPricePerMillion(),
-      null);
+    return new AssignmentDraft(provider.id(), member.model(), member.disabledEffort(), member.enabledEffort(),
+      member.inputPricePerMillion(), member.outputPricePerMillion());
   }
 
-  private static ProviderConnection byName(ModelSlotRegistry registry, String name) {
-    return registry.providers().stream().filter(p -> p.name().equalsIgnoreCase(name)).findFirst().orElse(null);
+  private static ProviderConnection byName(ModelSlotsService service, String name) {
+    return service.providers().stream().map(ModelSlotsService.ProviderOverview::provider)
+      .filter(p -> p.name().equalsIgnoreCase(name)).findFirst().orElse(null);
   }
 }

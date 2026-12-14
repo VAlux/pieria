@@ -3,7 +3,7 @@ package dev.alvo.pieria.evaluation;
 import dev.alvo.pieria.PieriaApplication;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.OpenAiModelGateway;
-import dev.alvo.pieria.model.slots.ModelSlotRegistry;
+import dev.alvo.pieria.model.slots.ModelSlotsService;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -59,7 +59,7 @@ public final class LiveModelGatewayFactory implements AutoCloseable {
 
     try {
       if (modelsFile != null) {
-        EvalModels.read(modelsFile).apply(context.getBean(ModelSlotRegistry.class));
+        EvalModels.read(modelsFile).apply(context.getBean(ModelSlotsService.class));
       }
       return new LiveModelGatewayFactory(context, home, context.getBean(OpenAiModelGateway.class));
     } catch (RuntimeException e) {

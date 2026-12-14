@@ -8,6 +8,7 @@ import dev.alvo.pieria.model.slots.DefaultProviderSeeder;
 import dev.alvo.pieria.model.slots.ModelAssignment;
 import dev.alvo.pieria.model.slots.ModelSlotRegistry;
 import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.ModelSlotsService;
 import dev.alvo.pieria.model.slots.ProviderConnection;
 import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.slots.SlotMemberFactory;
@@ -37,6 +38,7 @@ class EvalModelsTests {
   private HttpServer server;
   private String stubUrl;
   private ModelSlotRegistry registry;
+  private ModelSlotsService service;
 
   @BeforeEach
   void setUp() throws IOException {
@@ -58,10 +60,12 @@ class EvalModelsTests {
     stubUrl = "http://127.0.0.1:" + server.getAddress().getPort();
 
     MapProviderRepository repo = new MapProviderRepository();
-    registry = new ModelSlotRegistry(repo, new SlotMemberFactory(WikiProperties.DEFAULT),
-      new ModelSlots(new PieriaProperties(null, null, null, null, null, null), Clock.systemUTC()),
-      new DefaultProviderSeeder(repo), new ProviderProbeService(repo));
+    ModelSlots slots = new ModelSlots(new PieriaProperties(null, null, null, null, null, null), Clock.systemUTC());
+    ProviderProbeService probe = new ProviderProbeService(repo);
+    registry = new ModelSlotRegistry(repo, new SlotMemberFactory(WikiProperties.DEFAULT), slots,
+      new DefaultProviderSeeder(repo), probe);
     registry.start();
+    service = new ModelSlotsService(registry, slots, probe, Clock.systemUTC());
   }
 
   @AfterEach
@@ -82,7 +86,7 @@ class EvalModelsTests {
          "embedding": {"primary": {"provider": "remote", "model": "remote-embed"}}}}
       """.formatted(stubUrl));
 
-    EvalModels.read(file).apply(registry);
+    EvalModels.read(file).apply(service);
 
     ProviderConnection remote = registry.providers().stream().filter(p -> p.name().equals("remote")).findFirst()
       .orElseThrow();
@@ -104,13 +108,32 @@ class EvalModelsTests {
   }
 
   @Test
+  void leftOutLimitsEffortsAndPricesTakeTheServicesDefaults() throws IOException {
+    Path file = dir.resolve("models.json");
+    Files.writeString(file, """
+      {"providers": [{"name": "plain", "dialect": "openai", "baseUrl": "%s", "apiKey": "k"}],
+       "slots": {"big": {"primary": {"provider": "plain", "model": "plain-big"}}}}
+      """.formatted(stubUrl));
+
+    EvalModels.read(file).apply(service);
+
+    assertThat(registry.providers().stream().filter(p -> p.name().equals("plain")).findFirst().orElseThrow()
+      .maxConcurrentCalls()).isEqualTo(8);
+    ModelAssignment big = running(Slot.BIG, SlotRole.PRIMARY);
+    assertThat(big.disabledEffort()).isEqualTo("none");
+    assertThat(big.enabledEffort()).isEmpty();
+    assertThat(big.inputPricePerMillion()).isZero();
+    assertThat(big.outputPricePerMillion()).isZero();
+  }
+
+  @Test
   void unknownProviderNameFails() throws IOException {
     Path file = dir.resolve("models.json");
     Files.writeString(file, """
       {"slots": {"small": {"primary": {"provider": "nowhere", "model": "m"}}}}
       """);
 
-    assertThatThrownBy(() -> EvalModels.read(file).apply(registry))
+    assertThatThrownBy(() -> EvalModels.read(file).apply(service))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessageContaining("nowhere");
   }

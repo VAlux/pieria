@@ -2,6 +2,7 @@ package dev.alvo.pieria.evaluation;
 
 import dev.alvo.pieria.PieriaApplication;
 import dev.alvo.pieria.model.slots.ModelSlotRegistry;
+import dev.alvo.pieria.model.slots.ModelSlotsService;
 import dev.alvo.pieria.model.slots.ModelSlots;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.SlotState;
@@ -80,7 +81,7 @@ public final class LiveDaemon implements AutoCloseable {
       context = application.run(argv);
       if (modelsFile != null) {
         ModelSlotRegistry registry = context.getBean(ModelSlotRegistry.class);
-        EvalModels.read(modelsFile).apply(registry);
+        EvalModels.read(modelsFile).apply(context.getBean(ModelSlotsService.class));
         if (registry.assignments().stream().anyMatch(StoredAssignment::pending)) {
           log.info("restarting the eval daemon to apply the embedding model from {}", modelsFile);
           context.close();
