@@ -19,7 +19,8 @@ import java.util.concurrent.atomic.LongAdder;
  * keyed by {@link InferenceTier} and the serving member. Many virtual-thread workers add concurrently (ingestion fans
  * extraction/verify out across a virtual-thread-per-task executor), so each counter is a striped
  * {@link LongAdder}. Lines are created on first use in a concurrent map, so {@link #add},
- * {@link #snapshot} and {@link #lines} are safe without locking.
+ * {@link #snapshot} and {@link #lines} need no lock. The members that served each slot are kept in
+ * insertion order, so {@link #recordServed} and {@link #servedBy} lock that slot's set.
  */
 public final class InferenceUsageAccumulator {
 

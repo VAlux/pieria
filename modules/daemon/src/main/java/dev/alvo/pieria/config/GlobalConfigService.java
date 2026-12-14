@@ -83,8 +83,7 @@ public class GlobalConfigService {
   }
 
   /**
-   * Rules a key has beyond its kind, for values the daemon would otherwise only discover when it
-   * binds them at the next start.
+   * Refuses a value that is not a duration, or is a negative one.
    */
   private static void requireNonNegativeDuration(String key, String value) {
     Duration duration;
@@ -99,6 +98,10 @@ public class GlobalConfigService {
     }
   }
 
+  /**
+   * Rules a key has beyond its kind, for values the daemon would otherwise only discover when it
+   * binds them at the next start.
+   */
   private static void validateValue(String key, String value) {
     switch (key) {
       case "pieria.daemon.host" -> LocalDaemonBinding.requireLoopbackHost(value);

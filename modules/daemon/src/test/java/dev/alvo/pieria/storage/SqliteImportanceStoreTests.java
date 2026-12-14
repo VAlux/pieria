@@ -444,6 +444,21 @@ class SqliteImportanceStoreTests {
   }
 
   @Test
+  void aRestampedBulkRowStartsItsAttemptsAgain() {
+    String memory = put(p, MemoryType.FACT, "Rent is due on the 5th", null);
+    clearQueue();
+    store.requeueAssessments(List.of(p.id()), T0, null);
+    store.recordAssessmentFailure(memory);
+    store.recordAssessmentFailure(memory);
+
+    assertThat(store.requeueAssessments(List.of(p.id()), T0, dev.alvo.pieria.model.slots.SlotRole.FALLBACK))
+      .isEqualTo(1);
+
+    assertThat(jdbc.sql("SELECT attempts || '/' || use_role FROM assessment_queue WHERE memory_id = ?")
+      .param(memory).query(String.class).single()).isEqualTo("0/fallback");
+  }
+
+  @Test
   void requeueAndUnqueueAssessed() {
     Profile other = store.getOrCreateProfile("importance-other");
     String assessed = put(p, MemoryType.FACT, "assessed", null);

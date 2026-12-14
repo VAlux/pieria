@@ -50,13 +50,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * The providers, slots and model-test endpoints, and the slot view in the status, over the real
- * daemon context. Model calls and embedding probes go to a local OpenAI-compatible stub; the context
- * is thrown away after the class because the tests change its slots.
+ * daemon context. Model calls and embedding probes go to a local OpenAI-compatible stub. Every test
+ * gets a fresh context, with its own store and router, because the tests change the slots and the
+ * router's in-memory fallback state, and no test may depend on which ran before it.
  */
 @ActiveProfiles("test")
 @SpringBootTest
 @AutoConfigureMockMvc
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 class ModelSlotsApiTests {
 
   private static final String SECRET = "sk-secret";

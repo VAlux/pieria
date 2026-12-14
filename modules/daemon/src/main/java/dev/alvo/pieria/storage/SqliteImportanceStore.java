@@ -159,8 +159,9 @@ final class SqliteImportanceStore {
           + " AND m.profile_id IN (" + placeholders(chunk) + ")"
           + " AND NOT EXISTS (SELECT 1 FROM memory_assessments a WHERE a.memory_id = m.id AND a.classifier = ?)"
           + " ORDER BY m.profile_id, m.created_at DESC, m.id"
-          // A row already waiting as bulk work takes this re-assess's stamp; fresh rows are left alone.
-          + " ON CONFLICT (memory_id) DO UPDATE SET use_role = excluded.use_role"
+          // A row already waiting as bulk work takes this re-assess's stamp and starts its attempts
+          // again, since the failures it counted were another model's; fresh rows are left alone.
+          + " ON CONFLICT (memory_id) DO UPDATE SET use_role = excluded.use_role, attempts = 0"
           + " WHERE assessment_queue.priority = " + PRIORITY_BULK
           + " AND assessment_queue.use_role IS NOT excluded.use_role")
         .params(params)

@@ -952,7 +952,8 @@ public interface MemoryStore {
   /**
    * Queue every non-forgotten memory of {@code profileIds}, assessed or not, as bulk work stamped with
    * {@code use} (null: the slot chooses); returns how many rows were added or changed. A row already
-   * queued as bulk work takes the new stamp; a row queued ahead of bulk work is left as it is.
+   * queued as bulk work takes the new stamp and starts its attempts again; a row queued ahead of bulk
+   * work is left as it is.
    */
   default int requeueAssessments(Collection<String> profileIds, Instant at, SlotRole use) {
     throw new UnsupportedOperationException("requeueAssessments(...) not implemented");
