@@ -88,7 +88,7 @@ public class GlobalExceptionHandler {
 
   @ExceptionHandler(ModelUnavailableException.class)
   public ResponseEntity<ErrorResponse> handleModelUnavailable(ModelUnavailableException ex) {
-    String reason = ModelFailures.describe(ex);
+    String reason = ModelFailures.forUser(ex);
     LOGGER.warn("model_unavailable: {}", reason, ex);
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
       .body(new ErrorResponse("model_unavailable", reason));

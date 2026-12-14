@@ -120,6 +120,23 @@ class TaskRegistryTests {
   }
 
   @Test
+  void modelUnavailableKeepsAnAuthFailuresProviderTextOutOfTheTaskError() throws InterruptedException {
+    var unauthorized = com.openai.errors.UnauthorizedException.builder()
+      .headers(com.openai.core.http.Headers.builder().build())
+      .error(com.openai.models.ErrorObject.builder()
+        .message("Incorrect API key provided: sk-abc…wxyz. See https://platform.example.com/account")
+        .type("invalid_request_error").code("401").param((String) null).build())
+      .build();
+    UUID id = registry.submit("ingest", "p", progress -> {
+      throw new ModelUnavailableException("model extraction failed", unauthorized);
+    });
+
+    TaskSnapshot s = awaitTerminal(id);
+    assertThat(s.errorKind()).isEqualTo("model-unavailable");
+    assertThat(s.errorMessage()).isEqualTo("unauthorized (HTTP 401)");
+  }
+
+  @Test
   void stalledIngestRecordsItsLastProgressAndCanBeRetriedAfterStopping() throws Exception {
     AuditRecorder audit = mock(AuditRecorder.class);
     AuditRequestContext origin = new AuditRequestContext("p", "ingest.transcript.async", "trace-1",

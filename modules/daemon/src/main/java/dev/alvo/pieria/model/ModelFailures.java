@@ -7,6 +7,7 @@ import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.net.http.HttpTimeoutException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZonedDateTime;
@@ -16,15 +17,14 @@ import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Turns a model-call failure into a short, human-readable, <em>sanitized</em> reason suitable for
- * logs, API error bodies, and the CLI. The point is diagnosability: a bare "model provider
- * unavailable" hides whether the provider was unreachable, the deployment name was wrong, or the
- * API key lacked access — three very different fixes.
+ * Turns a model-call failure into a short, human-readable, <em>sanitized</em> reason. The point is
+ * diagnosability: a bare "model provider unavailable" hides whether the provider was unreachable, the
+ * deployment name was wrong, or the API key lacked access — three very different fixes.
  *
- * <p>Sanitization: HTTP failures echo the status code and the provider's own message (which carries
- * the offending model/deployment name — the user's own config, not a secret). Connection failures
- * are described generically without the host, since {@code ConnectException} messages embed it. The
- * API key lives only in request headers and never appears in these messages.
+ * <p>Three levels: {@link #describe} adds the provider's own message and suits the daemon log;
+ * {@link #summary} is only the kind and status; {@link #forUser} is what reaches API bodies, task
+ * errors and exception messages, and keeps the provider's text only where it names the model to fix.
+ * Connection failures are described without the host, since {@code ConnectException} messages embed it.
  */
 public final class ModelFailures {
 
@@ -63,6 +63,27 @@ public final class ModelFailures {
   }
 
   /**
+   * The reason for {@code t} that may reach a user: API error bodies, task errors, sleep runs and
+   * exception messages. The provider's own text appears only for HTTP 400, 404 and 422, where it
+   * names the model or deployment the user has to fix ({@link #describe}). Every other failure,
+   * 401/403 included, is only its kind and status ({@link #summary}), because an error body can carry
+   * a URL or an echo of the key. A {@link ModelUnavailableException} with no cause carries a message
+   * the daemon wrote itself, which is kept.
+   */
+  public static String forUser(Throwable t) {
+    OpenAIServiceException http = find(t, OpenAIServiceException.class);
+    if (http != null) {
+      int code = http.statusCode();
+      return code == 400 || code == 404 || code == 422 ? describe(t) : summary(t);
+    }
+    if (t instanceof ModelUnavailableException && t.getCause() == null
+      && t.getMessage() != null && !t.getMessage().isBlank()) {
+      return t.getMessage();
+    }
+    return summary(t);
+  }
+
+  /**
    * The kind of failure {@code t} (or its cause chain) is, with the HTTP status when there is one,
    * and never the provider's own text: error bodies can carry URLs and echoes of the key. For state
    * that outlives the call and reaches API responses, such as a slot's switch reason. Examples:
@@ -84,15 +105,32 @@ public final class ModelFailures {
       };
       return kind + " (HTTP " + code + ")";
     }
-    if (find(t, SocketTimeoutException.class) != null || find(t, TimeoutException.class) != null
-      || find(t, HttpTimeoutException.class) != null) {
+    if (timedOut(t)) {
       return "timed out";
     }
-    if (find(t, OpenAIIoException.class) != null || find(t, ConnectException.class) != null
-      || find(t, UnknownHostException.class) != null) {
+    if (connectionFailed(t)) {
       return "connection failed";
     }
     return "model call failed";
+  }
+
+  /**
+   * Whether {@code t} (or its cause chain) means the provider could not be reached: the connection
+   * failed, the host is unknown, or the call timed out, with no HTTP answer in the chain. Decided by
+   * the failure's type, never by its wording.
+   */
+  public static boolean isUnreachable(Throwable t) {
+    return find(t, OpenAIServiceException.class) == null && (timedOut(t) || connectionFailed(t));
+  }
+
+  private static boolean timedOut(Throwable t) {
+    return find(t, SocketTimeoutException.class) != null || find(t, TimeoutException.class) != null
+      || find(t, HttpTimeoutException.class) != null;
+  }
+
+  private static boolean connectionFailed(Throwable t) {
+    return find(t, OpenAIIoException.class) != null || find(t, ConnectException.class) != null
+      || find(t, UnknownHostException.class) != null;
   }
 
   /**
@@ -120,21 +158,21 @@ public final class ModelFailures {
 
   /**
    * How long the provider asked us to wait, from the {@code retry-after} header of the first HTTP
-   * failure in {@code t}'s cause chain: integer seconds, or an RFC 1123 date measured against now (a
-   * date already past is zero). Empty when there is no HTTP failure, no header, or the value is
+   * failure in {@code t}'s cause chain: integer seconds, or an RFC 1123 date measured against
+   * {@code clock}'s now (a date already past is zero), so the router's cooldown and its status agree. Empty when there is no HTTP failure, no header, or the value is
    * neither form.
    */
-  public static Optional<Duration> retryAfter(Throwable t) {
+  public static Optional<Duration> retryAfter(Throwable t, Clock clock) {
     OpenAIServiceException http = find(t, OpenAIServiceException.class);
     if (http == null) {
       return Optional.empty();
     }
     return http.headers().values("retry-after").stream()
       .findFirst()
-      .flatMap(ModelFailures::parseRetryAfter);
+      .flatMap(raw -> parseRetryAfter(raw, clock));
   }
 
-  private static Optional<Duration> parseRetryAfter(String raw) {
+  private static Optional<Duration> parseRetryAfter(String raw, Clock clock) {
     String value = raw.strip();
     if (value.matches("\\d+")) {
       try {
@@ -145,7 +183,7 @@ public final class ModelFailures {
     }
     try {
       Instant at = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-      Duration wait = Duration.between(Instant.now(), at);
+      Duration wait = Duration.between(clock.instant(), at);
       return Optional.of(wait.isNegative() ? Duration.ZERO : wait);
     } catch (DateTimeParseException e) {
       return Optional.empty();

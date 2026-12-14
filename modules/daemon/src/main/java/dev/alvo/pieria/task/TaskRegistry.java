@@ -193,7 +193,7 @@ public class TaskRegistry {
       } catch (ModelUnavailableException e) {
         // Classify and log the full cause chain: the bare wrapper message ("model extraction failed")
         // hid the real HTTP status / connection error that explains the failure.
-        String reason = ModelFailures.describe(e);
+        String reason = ModelFailures.forUser(e);
         if (!ref.getAndUpdate(s -> s.failed("model-unavailable", reason, Instant.now())).isTerminal()) {
           log.warn("task {} failed: model unavailable: {}", id, reason, e);
         }

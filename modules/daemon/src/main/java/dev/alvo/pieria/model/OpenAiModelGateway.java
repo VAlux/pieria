@@ -47,7 +47,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.net.HttpURLConnection;
 import java.net.URI;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -1515,7 +1514,7 @@ public class OpenAiModelGateway implements ModelGateway {
       reply = slots.call(Slot.EMBEDDING, "embed",
         member -> new SlotReply<>(member, member.embedding().embedForResponse(inputs)));
     } catch (RuntimeException e) {
-      throw new ModelUnavailableException("Model embedding failed: " + e.getMessage(), e);
+      throw new ModelUnavailableException("Model embedding failed: " + ModelFailures.forUser(e), e);
     }
     EmbeddingResponse response = reply.value();
     logEmbeddingUsage(reply.member(), response);
@@ -1646,10 +1645,7 @@ public class OpenAiModelGateway implements ModelGateway {
    * cooldown has not run out.
    */
   private boolean coolingDownOnFallback() {
-    Instant now = Instant.now();
-    return slots.states().stream()
-      .anyMatch(state -> state.slot() == Slot.SMALL && state.serving() == SlotRole.FALLBACK
-        && state.cooldownUntil() != null && now.isBefore(state.cooldownUntil()));
+    return slots.coolingDown(Slot.SMALL);
   }
 
   private static boolean usable(SlotMember member) {

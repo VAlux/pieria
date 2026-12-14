@@ -178,18 +178,44 @@ public class ModelSlots {
     return policy.execute(stage, () -> limiter.execute(() -> call.apply(member)));
   }
 
+  /**
+   * Move the slot to its fallback after a transient primary failure. A burst of calls that were all
+   * in flight on the primary fails one after another; only the first moves the slot. The others leave
+   * it as it is, except that a later end of the cooldown extends it: {@code since} and the switch
+   * reason stay those of the switch, and the cooldown is never shortened.
+   */
   private void switchToFallback(AtomicReference<Entry> ref, SlotSnapshot snap, RuntimeException failure) {
     Instant now = clock.instant();
-    Duration wait = ModelFailures.retryAfter(failure).orElse(cooldown);
+    Duration wait = ModelFailures.retryAfter(failure, clock).orElse(cooldown);
     if (wait.compareTo(MAX_COOLDOWN) > 0) {
       wait = MAX_COOLDOWN;
     }
+    Instant until = now.plus(wait);
     String reason = ModelFailures.summary(failure);
-    Entry next = new Entry(snap, SlotRole.FALLBACK, now, now.plus(wait), reason);
-    if (update(ref, snap, current -> next)) {
+    AtomicReference<Entry> before = new AtomicReference<>();
+    boolean changed = update(ref, snap, current -> {
+      before.set(current);
+      if (current.coolingDownAt(now)) {
+        return until.isAfter(current.cooldownUntil())
+          ? new Entry(snap, SlotRole.FALLBACK, current.since(), until, current.lastSwitchReason())
+          : current;
+      }
+      return new Entry(snap, SlotRole.FALLBACK, now, until, reason);
+    });
+    // Logged only when calls were going to the primary until now; extending a cooldown is not a switch.
+    if (changed && !before.get().coolingDownAt(now)) {
       LOGGER.warn("model slot={} switched from primary {} to fallback {} until {}: {}", snap.slot().wire(),
-        name(snap.primary()), name(snap.fallback()), next.cooldownUntil(), reason);
+        name(snap.primary()), name(snap.fallback()), until, reason);
     }
+  }
+
+  /**
+   * Whether {@code slot} sends its calls to its fallback right now: it switched and the cooldown has
+   * not run out on this router's clock. False when nothing is installed.
+   */
+  public boolean coolingDown(Slot slot) {
+    Entry entry = slots.get(slot).get();
+    return entry != null && entry.coolingDownAt(clock.instant());
   }
 
   private void returnToPrimary(AtomicReference<Entry> ref, SlotSnapshot snap) {

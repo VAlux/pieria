@@ -121,6 +121,63 @@ class ModelSlotsTests {
   }
 
   @Test
+  void aBurstOfTransientFailuresSwitchesOnceAndNeverShortensTheCooldown() throws Exception {
+    int burst = 3;
+    CountDownLatch allEntered = new CountDownLatch(burst);
+    List<CountDownLatch> gates = List.of(new CountDownLatch(1), new CountDownLatch(1), new CountDownLatch(1));
+    // Each in-flight primary call fails in turn, one second apart: a 429 asking for 30s, a 429 asking
+    // for 10s (would end earlier), then a 503 asking for 60s (ends later).
+    List<Supplier<RuntimeException>> failures = List.of(() -> rateLimited("30"), () -> rateLimited("10"),
+      () -> InternalServerException.builder().statusCode(503)
+        .headers(Headers.builder().put("retry-after", "60").build()).build());
+    AtomicInteger entered = new AtomicInteger();
+    ScriptedChatModel primary = new ScriptedChatModel(() -> {
+      int index = entered.getAndIncrement();
+      allEntered.countDown();
+      await(allEntered);
+      await(gates.get(index));
+      throw failures.get(index).get();
+    });
+    ScriptedChatModel fallback = new ScriptedChatModel(() -> "from fallback");
+    slots.install(snapshot(Slot.SMALL, primary, fallback));
+
+    ch.qos.logback.classic.Logger logger =
+      (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ModelSlots.class);
+    var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      List<CompletableFuture<String>> calls = new ArrayList<>();
+      for (int i = 0; i < burst; i++) {
+        calls.add(CompletableFuture.supplyAsync(() -> slots.call(Slot.SMALL, "extract", ASK), executor));
+      }
+      await(allEntered);
+      for (int i = 0; i < burst; i++) {
+        clock.advance(Duration.ofSeconds(1));
+        gates.get(i).countDown();
+        // The released call finishes on the fallback before the next one fails.
+        for (int wait = 0; fallback.calls() < i + 1 && wait < 500; wait++) {
+          sleep(10);
+        }
+        assertThat(fallback.calls()).isEqualTo(i + 1);
+      }
+      for (CompletableFuture<String> call : calls) {
+        assertThat(call.get(10, TimeUnit.SECONDS)).isEqualTo("from fallback");
+      }
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    assertThat(appender.list).filteredOn(e -> e.getFormattedMessage().contains("switched")).hasSize(1);
+    assertThat(slots.states().getFirst()).satisfies(state -> {
+      assertThat(state.serving()).isEqualTo(SlotRole.FALLBACK);
+      assertThat(state.since()).isEqualTo(T0.plusSeconds(1));
+      assertThat(state.cooldownUntil()).isEqualTo(T0.plusSeconds(3 + 60));
+      assertThat(state.lastSwitchReason()).isEqualTo("rate limited (HTTP 429)");
+    });
+  }
+
+  @Test
   void deterministicFailureNeverSwitches() {
     List<RuntimeException> failures = List.of(
       UnauthorizedException.builder().headers(NO_HEADERS).build(),

@@ -99,6 +99,31 @@ class OpenAiModelGatewayEmbedTests {
   }
 
   @Test
+  void anEmbeddingAuthFailureKeepsTheProviderTextOutOfTheMessage() {
+    var unauthorized = com.openai.errors.UnauthorizedException.builder()
+      .headers(com.openai.core.http.Headers.builder().build())
+      .error(com.openai.models.ErrorObject.builder()
+        .message("Incorrect API key provided: sk-abc…wxyz. See https://platform.example.com/account")
+        .type("invalid_request_error").code("401").param((String) null).build())
+      .build();
+    EmbeddingModel failing = new EmbeddingModel() {
+      @Override
+      public EmbeddingResponse call(EmbeddingRequest request) {
+        throw unauthorized;
+      }
+
+      @Override
+      public float[] embed(Document document) {
+        throw unauthorized;
+      }
+    };
+
+    assertThatThrownBy(() -> gateway(failing).embed("alpha"))
+      .isInstanceOf(ModelUnavailableException.class)
+      .hasMessage("Model embedding failed: unauthorized (HTTP 401)");
+  }
+
+  @Test
   void embedAllOfAnEmptyListMakesNoProviderCall() {
     CannedEmbeddingModel model = new CannedEmbeddingModel(List.of());
 

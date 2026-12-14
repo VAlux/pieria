@@ -266,6 +266,21 @@ class OpenAiModelGatewayReadinessTests {
     }
   }
 
+  @Test
+  void theCooldownIsJudgedOnTheRoutersClock() throws IOException {
+    HttpServer fallbackServer = modelServer(List.of("something-else"));
+    try {
+      // The router's clock is years behind the wall clock: its cooldown has not run out on it.
+      Gateway g = withFallback(fallbackServer,
+        java.time.Clock.fixed(java.time.Instant.parse("2020-01-01T00:00:00Z"), java.time.ZoneOffset.UTC));
+      g.slots().call(Slot.SMALL, "extract", member -> member.chat().prompt().user("q").call().content());
+
+      assertThat(g.gateway().isExtractionModelUsable()).as("still cooling down on the router's clock").isFalse();
+    } finally {
+      fallbackServer.stop(0);
+    }
+  }
+
   private record Gateway(OpenAiModelGateway gateway, ModelSlots slots) {
   }
 
@@ -275,6 +290,10 @@ class OpenAiModelGatewayReadinessTests {
    * attempt per member, so the first call moves the slot to its fallback.
    */
   private Gateway withFallback(HttpServer fallbackServer) {
+    return withFallback(fallbackServer, java.time.Clock.systemUTC());
+  }
+
+  private Gateway withFallback(HttpServer fallbackServer, java.time.Clock clock) {
     PieriaProperties properties = new PieriaProperties(null, null,
       new PieriaProperties.Model(null,
         new PieriaProperties.Model.Retry(1, 0, 0, 1.0, 0), null),
@@ -287,7 +306,7 @@ class OpenAiModelGatewayReadinessTests {
       throw RateLimitException.builder().headers(Headers.builder().build()).build();
     };
     ChatModel answering = prompt -> new ChatResponse(List.of(new Generation(new AssistantMessage("ok"))));
-    ModelSlots slots = TestSlots.slots(properties);
+    ModelSlots slots = new ModelSlots(properties, clock);
     slots.install(new SlotSnapshot(Slot.SMALL,
       TestSlots.member(Slot.SMALL, SlotRole.PRIMARY, primaryProvider, new OllamaModelProviderAdapter(), "small",
         "none", "", TestSlots.chat(rateLimited, "small"), null),

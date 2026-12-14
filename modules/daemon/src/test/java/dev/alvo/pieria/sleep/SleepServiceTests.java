@@ -49,6 +49,7 @@ class SleepServiceTests {
     volatile CountDownLatch graphEntered = new CountDownLatch(1);
     volatile Runnable onFirstGraph;
     volatile boolean failContradictions;
+    volatile RuntimeException contradictionFailure;
 
     @Override
     public List<GraphFragment> extractGraphAll(List<String> contents) {
@@ -71,6 +72,9 @@ class SleepServiceTests {
 
     @Override
     public List<ConflictDecision> classifyConflicts(String incoming, List<RevisionResponse> candidates) {
+      if (contradictionFailure != null) {
+        throw contradictionFailure;
+      }
       if (failContradictions) {
         throw new ModelUnavailableException("provider lost");
       }
@@ -304,6 +308,24 @@ class SleepServiceTests {
     assertThat(run.error()).isNotBlank();
     assertThat(run.finishedAt()).isNotNull();
     assertThat(store.countUnslept(pid, false)).isEqualTo(3);
+  }
+
+  @Test
+  void aFailedRunKeepsTheProviderTextOfAnAuthFailureOutOfItsError() throws Exception {
+    seed(3);
+    var unauthorized = com.openai.errors.UnauthorizedException.builder()
+      .headers(com.openai.core.http.Headers.builder().build())
+      .error(com.openai.models.ErrorObject.builder()
+        .message("Incorrect API key provided: sk-abc…wxyz. See https://platform.example.com/account")
+        .type("invalid_request_error").code("401").param((String) null).build())
+      .build();
+    model.contradictionFailure = new ModelUnavailableException("model classification failed", unauthorized);
+
+    TaskSnapshot task = awaitTerminal(service.start("p", MANUAL, null).taskId());
+
+    assertThat(task.errorMessage()).doesNotContain("sk-").doesNotContain("https://");
+    SleepRun run = awaitRunState("failed");
+    assertThat(run.error()).isEqualTo("unauthorized (HTTP 401)");
   }
 
   @Test

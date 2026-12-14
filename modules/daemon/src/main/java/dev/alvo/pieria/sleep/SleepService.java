@@ -230,7 +230,7 @@ public class SleepService {
       // The registry reads an interrupt as a cancel too, whatever the wrapper it surfaced as.
       boolean cancelled = Thread.currentThread().isInterrupted();
       abandon(runId, profileId, before, cancelled ? "cancelled" : "failed",
-        cancelled ? "cancelled" : ModelFailures.describe(e));
+        cancelled ? "cancelled" : ModelFailures.forUser(e));
       throw e;
     }
   }

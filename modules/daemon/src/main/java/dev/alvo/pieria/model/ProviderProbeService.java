@@ -125,7 +125,7 @@ public class ProviderProbeService {
         };
       }
     }
-    return ModelFailures.isTransient(e) || ModelFailures.describe(e).startsWith("cannot reach") ? "unreachable" : "error";
+    return ModelFailures.isUnreachable(e) ? "unreachable" : "error";
   }
 
   private static long millis(long start) {
