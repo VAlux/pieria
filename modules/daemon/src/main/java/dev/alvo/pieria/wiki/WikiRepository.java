@@ -22,7 +22,10 @@ public interface WikiRepository {
   List<String> candidateMemories(String profile, Source source, TemporalSnapshot snapshot, int limit);
   boolean distinctiveEntity(String profile, String entity, TemporalSnapshot snapshot);
   List<Page> pages(String profile, String after, int limit);
-  /** Active child pages of {@code parent}; with {@code generatedModel} set, only those whose current article that model wrote. */
+  /**
+   * Active child pages of {@code parent}. With {@code generatedModel} set, only the pages whose current
+   * article that model wrote and the directories with such a page somewhere below them.
+   */
   List<Page> directory(String profile, String parent, String after, int limit, String generatedModel);
   int evidenceCount(String profile, String page, TemporalSnapshot snapshot);
   Optional<Page> page(String profile, String id);

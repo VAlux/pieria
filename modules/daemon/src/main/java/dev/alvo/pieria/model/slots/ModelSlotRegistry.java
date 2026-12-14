@@ -299,7 +299,7 @@ public class ModelSlotRegistry {
       newPrimary = probedEmbedding(SlotRole.PRIMARY, primary);
       if (!sameIndex(newPrimary, runningPrimary)) {
         if (!acknowledgeReembed) {
-          throw new SlotValidationException(
+          throw SlotValidationException.reembedRequired(
             "changing the embedding model re-embeds every memory; acknowledge to continue");
         }
         primaryPending = true;

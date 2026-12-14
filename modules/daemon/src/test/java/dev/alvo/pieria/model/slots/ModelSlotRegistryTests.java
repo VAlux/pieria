@@ -257,7 +257,8 @@ class ModelSlotRegistryTests {
     assertThatThrownBy(() -> registry.updateSlot(Slot.EMBEDDING,
       assignment(Slot.EMBEDDING, SlotRole.PRIMARY, other, "nomic-embed-text"), null, false, false))
       .isInstanceOf(SlotValidationException.class)
-      .hasMessage("changing the embedding model re-embeds every memory; acknowledge to continue");
+      .hasMessage("changing the embedding model re-embeds every memory; acknowledge to continue")
+      .extracting(e -> ((SlotValidationException) e).code()).isEqualTo("reembed_required");
     assertThat(repo.assignments()).noneMatch(StoredAssignment::pending);
   }
 

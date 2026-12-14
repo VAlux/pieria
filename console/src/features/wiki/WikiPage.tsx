@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError, errorMessage } from '../../api/client';
 import { generatedByLabel, type SlotRole } from '../../api/models';
@@ -30,10 +30,15 @@ export function WikiPage() {
   const navigate = useNavigate();
   const { pageId } = useParams();
   const status = useQuery({ queryKey: qk.wikiStatus(profile), queryFn: ({ signal }) => wikiStatus(profile, signal), refetchInterval: 15_000 });
-  const roots = useQuery({ queryKey: qk.wikiDir(profile, null), queryFn: ({ signal }) => wikiDirectory(profile, null, null, signal) });
-  const enabled = roots.data?.state.enabled ?? status.data?.state.enabled;
   const [writtenBy, setWrittenBy] = useState('');
   const model = useSettledFilter(writtenBy);
+  // A filtered listing keeps the directories that lead to a matching article, so the whole tree filters.
+  const roots = useQuery({
+    queryKey: qk.wikiDir(profile, null, model),
+    queryFn: ({ signal }) => wikiDirectory(profile, null, null, signal, model),
+    placeholderData: keepPreviousData
+  });
+  const enabled = roots.data?.state.enabled ?? status.data?.state.enabled;
 
   if (roots.isError) return <Page><PageHeader crumb={<>{profile} / Knowledge</>} title="Wiki" /><ErrorBanner error={roots.error} /></Page>;
   if (enabled === false) {
@@ -85,7 +90,7 @@ function BuildBanner({ profile, status }: { profile: string; status: NonNullable
           <strong>The wiki is enabled for this profile but hasn't been built yet</strong>
           <span>
             Building writes an article for each of the {plural(status.pagesTotal, 'topic and entity page')} from its evidence —
-            one synthesis-model call per article, processed one at a time.
+            one big-model call per article, processed one at a time.
           </span>
         </div>
         <Button size="lg" variant="primary" disabled={build.isPending || build.isSuccess || status.pagesTotal === 0} onClick={() => setConfirming(true)}>
@@ -96,7 +101,7 @@ function BuildBanner({ profile, status }: { profile: string; status: NonNullable
             footer={<><Button onClick={() => setConfirming(false)}>Cancel</Button>
               <Button variant="primary" onClick={() => { setConfirming(false); build.mutate(); }}>Write {integer(status.articlesAbsent)} articles</Button></>}>
             <p className={styles.dialogCopy}>
-              This queues {plural(status.articlesAbsent, 'article')}, each one synthesis-model call. The daemon writes them one at a
+              This queues {plural(status.articlesAbsent, 'article')}, each one big-model call. The daemon writes them one at a
               time, so a wiki this size takes a long time and spends tokens on every page. You can cancel it from Background tasks;
               articles already written are kept.
             </p>
@@ -111,7 +116,7 @@ function BuildBanner({ profile, status }: { profile: string; status: NonNullable
         <div className={styles.progressMeta}>
           <span>Evidence projected <span className="mono">{integer(status.state.projectionWatermark)} / {integer(corpus)} · {pct}%</span></span>
           <span className={styles.grow} />
-          <span>{status.projectionLag > 0 ? 'The build waits for projection to finish, then writes articles · runs as a background task' : 'Runs as a background task · uses the synthesis model'}</span>
+          <span>{status.projectionLag > 0 ? 'The build waits for projection to finish, then writes articles · runs as a background task' : 'Runs as a background task · uses the big model'}</span>
         </div>
       </div>
     </section>
@@ -134,6 +139,7 @@ function PageTree({ profile, roots, loading, current, built, writtenBy, onWritte
     <nav aria-label="Wiki pages" className={styles.tree}>
       <WrittenByInput value={writtenBy} onChange={onWrittenBy} className={styles.filter} />
       {loading && <Skeleton height={160} />}
+      {!loading && model && roots.length === 0 && <span className={styles.emptyGroup}>No articles written by {model}</span>}
       {roots.map(root => <Directory key={root.id} profile={profile} root={root} current={current} built={built} model={model} />)}
       <div className={styles.legend}>
         <span><span aria-hidden="true" className={cx(styles.dot, styles.fresh)} />article fresh</span>
@@ -166,9 +172,7 @@ function Directory({ profile, root, current, built, model }: { profile: string; 
         </Link>
       ) : (
         <>
-          {children.isSuccess && pages.length === 0 && (
-            <span className={styles.emptyGroup}>{model ? `None written by ${model}` : built ? 'No pages' : 'Appears after projection'}</span>
-          )}
+          {children.isSuccess && pages.length === 0 && <span className={styles.emptyGroup}>{built ? 'No pages' : 'Appears after projection'}</span>}
           {shown.map(page => {
             if (page.kind === 'directory') return <SubDirectory key={page.id} profile={profile} dir={page} current={current} model={model} />;
             const f = freshnessOf(page);

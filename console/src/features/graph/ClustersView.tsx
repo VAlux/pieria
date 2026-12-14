@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '../../api/client';
 import {
@@ -35,7 +36,8 @@ export function ClustersView({ profile, inspector, onCloseInspector, onOpenInspe
   const model = useSettledFilter(writtenBy);
   const clusters = useQuery({
     queryKey: model ? qk.clusters(profile, 'any', model) : qk.clusters(profile, 'any'),
-    queryFn: ({ signal }) => listClusters(profile, undefined, signal, model)
+    queryFn: ({ signal }) => listClusters(profile, undefined, signal, model),
+    placeholderData: keepPreviousData
   });
   const list = clusters.data ?? [];
   const ids = useMemo(() => list.map(c => c.id), [list]);
@@ -50,20 +52,31 @@ export function ClustersView({ profile, inspector, onCloseInspector, onOpenInspe
   const selectedId = params.get('cluster') ?? list[0]?.id ?? null;
   const select = (id: string) => { setParams(p => { const n = new URLSearchParams(p); n.set('cluster', id); return n; }, { replace: true }); onOpenInspector(); };
 
-  if (clusters.isPending) return <div className={styles.emptyCanvas}><Skeleton height={200} width={400} /></div>;
-  if (clusters.isError) return <div className={styles.emptyCanvas}><ErrorBanner error={clusters.error} /></div>;
+  // One filter bar stays mounted through loading, empty and loaded states, so typing never loses focus.
+  const bar = (
+    <div className={styles.bottomBar}>
+      {list.length > 0 && <span>{plural(list.length, 'cluster')}{model ? ` written by ${model}` : ''} · line weight = shared entities</span>}
+      <span className={styles.grow} />
+      <WrittenByInput value={writtenBy} onChange={setWrittenBy} className={styles.writtenByFilter} />
+      {run.data && <span className={styles.muted}>last run {run.data.state} · {dayTime(run.data.updatedAt)}</span>}
+      {(list.length > 0 || model) && <Button size="sm" disabled={start.isPending} onClick={() => start.mutate()}>Run clustering again</Button>}
+    </div>
+  );
+  const frame = (canvas: ReactNode, side: ReactNode = null) => <>{canvas}{side}{bar}</>;
+
+  if (clusters.isPending) return frame(<div className={styles.emptyCanvas}><Skeleton height={200} width={400} /></div>);
+  if (clusters.isError) return frame(<div className={styles.emptyCanvas}><ErrorBanner error={clusters.error} /></div>);
   if (list.length === 0 && model) {
-    return (
+    return frame(
       <div className={styles.emptyCanvas}>
         <h2>No cluster claims written by {model}</h2>
-        <WrittenByInput value={writtenBy} onChange={setWrittenBy} className={styles.writtenByFilter} />
         <Button onClick={() => setWrittenBy('')}>Show every cluster</Button>
       </div>
     );
   }
   if (list.length === 0) {
     const r = run.data;
-    return (
+    return frame(
       <div className={styles.emptyCanvas}>
         <h2>No knowledge clusters yet</h2>
         <p>A clustering run groups related memories into clusters with reviewable claims, drawn here as hulls linked by the entities they share.</p>
@@ -83,49 +96,40 @@ export function ClustersView({ profile, inspector, onCloseInspector, onOpenInspe
   const maxSize = Math.max(...list.map(c => c.distinctOriginalCount), 1);
   const right = inspector ? 340 : 16;
 
-  return (
-    <>
-      <div className={styles.viewport} style={{ left: leftInset + 16, right, top: 16, bottom: 16 }}>
-        <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none" className={styles.edges}>
-          {(links.data ?? []).map(l => {
-            const a = pos.get(l.a); const b = pos.get(l.b);
-            if (!a || !b) return null;
-            const hot = l.a === selectedId || l.b === selectedId;
-            return <line key={`${l.a}-${l.b}`} x1={a.x * 1000} y1={a.y * 1000} x2={b.x * 1000} y2={b.y * 1000}
-              stroke={hot ? '#8E8A82' : '#34363C'} strokeWidth={Math.min(1 + l.sharedEntities * 0.35, 4)} strokeDasharray={hot ? undefined : '4 4'} vectorEffect="non-scaling-stroke" />;
-          })}
-        </svg>
+  return frame(
+    <div className={styles.viewport} style={{ left: leftInset + 16, right, top: 16, bottom: 16 }}>
+      <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none" className={styles.edges}>
         {(links.data ?? []).map(l => {
           const a = pos.get(l.a); const b = pos.get(l.b);
           if (!a || !b) return null;
           const hot = l.a === selectedId || l.b === selectedId;
-          return <span key={`label-${l.a}-${l.b}`} className={cx(styles.linkLabel, hot && styles.linkLabelHot)} title={l.topEntityNames.join(', ')}
-            style={{ left: `${((a.x + b.x) / 2) * 100}%`, top: `${((a.y + b.y) / 2) * 100}%` }}>{l.sharedEntities} shared</span>;
+          return <line key={`${l.a}-${l.b}`} x1={a.x * 1000} y1={a.y * 1000} x2={b.x * 1000} y2={b.y * 1000}
+            stroke={hot ? '#8E8A82' : '#34363C'} strokeWidth={Math.min(1 + l.sharedEntities * 0.35, 4)} strokeDasharray={hot ? undefined : '4 4'} vectorEffect="non-scaling-stroke" />;
         })}
-        {list.map(c => {
-          const p = pos.get(c.id)!;
-          const size = 140 + (c.distinctOriginalCount / maxSize) * 120;
-          const on = c.id === selectedId;
-          return (
-            <button key={c.id} type="button" aria-pressed={on} className={styles.hull} onClick={() => select(c.id)}
-              style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: size, height: size, ['--hue' as string]: p.hue }}>
-              <span className={styles.hullTitle}>{c.title}</span>
-              <span className={styles.hullMeta}>{plural(c.distinctOriginalCount, 'memory', 'memories')}</span>
-              {c.freshness !== 'current' && <span className={styles.hullMeta}>{c.freshness}</span>}
-            </button>
-          );
-        })}
-      </div>
-      {inspector && selectedId && <ClusterInspector key={selectedId} profile={profile} cluster={list.find(c => c.id === selectedId)!}
-        hue={pos.get(selectedId)?.hue ?? HUES[0]} onClose={onCloseInspector} />}
-      <div className={styles.bottomBar}>
-        <span>{plural(list.length, 'cluster')}{model ? ` written by ${model}` : ''} · line weight = shared entities</span>
-        <span className={styles.grow} />
-        <WrittenByInput value={writtenBy} onChange={setWrittenBy} className={styles.writtenByFilter} />
-        {run.data && <span className={styles.muted}>last run {run.data.state} · {dayTime(run.data.updatedAt)}</span>}
-        <Button size="sm" disabled={start.isPending} onClick={() => start.mutate()}>Run clustering again</Button>
-      </div>
-    </>
+      </svg>
+      {(links.data ?? []).map(l => {
+        const a = pos.get(l.a); const b = pos.get(l.b);
+        if (!a || !b) return null;
+        const hot = l.a === selectedId || l.b === selectedId;
+        return <span key={`label-${l.a}-${l.b}`} className={cx(styles.linkLabel, hot && styles.linkLabelHot)} title={l.topEntityNames.join(', ')}
+          style={{ left: `${((a.x + b.x) / 2) * 100}%`, top: `${((a.y + b.y) / 2) * 100}%` }}>{l.sharedEntities} shared</span>;
+      })}
+      {list.map(c => {
+        const p = pos.get(c.id)!;
+        const size = 140 + (c.distinctOriginalCount / maxSize) * 120;
+        const on = c.id === selectedId;
+        return (
+          <button key={c.id} type="button" aria-pressed={on} className={styles.hull} onClick={() => select(c.id)}
+            style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: size, height: size, ['--hue' as string]: p.hue }}>
+            <span className={styles.hullTitle}>{c.title}</span>
+            <span className={styles.hullMeta}>{plural(c.distinctOriginalCount, 'memory', 'memories')}</span>
+            {c.freshness !== 'current' && <span className={styles.hullMeta}>{c.freshness}</span>}
+          </button>
+        );
+      })}
+    </div>,
+    inspector && selectedId && <ClusterInspector key={selectedId} profile={profile} cluster={list.find(c => c.id === selectedId)!}
+      hue={pos.get(selectedId)?.hue ?? HUES[0]} onClose={onCloseInspector} />
   );
 }
 

@@ -129,4 +129,26 @@ describe('ModelsPage', () => {
     expect(alert).toHaveTextContent('small primary');
     expect(alert).toHaveTextContent('big primary');
   });
+
+  it('reembedRequiredFromTheDaemonOpensTheConfirmDialog', async () => {
+    // A provider-only change keeps the model name; the daemon's probe finds another width and asks.
+    const calls = show({
+      '/v1/models/slots/embedding': (_url: URL, init?: RequestInit) => (JSON.parse(String(init?.body)).acknowledgeReembed
+        ? { slot: slot('embedding', member('p1', 'local-ollama', 'mxbai-embed-large', { embeddingDimension: 1024 }), null), restartRequired: true }
+        : reply(400, { code: 'reembed_required', message: 'changing the embedding model re-embeds every memory; acknowledge to continue' }))
+    });
+
+    const embedding = await screen.findByRole('region', { name: 'Embedding slot' });
+    await userEvent.click(within(embedding).getByRole('button', { name: 'Edit primary' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Embedding primary' });
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Provider/), 'p2');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    const confirm = await screen.findByRole('dialog', { name: 'Re-embed every memory?' });
+    expect(calls.filter(c => c.init?.method === 'PUT')).toHaveLength(1);
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+
+    const form = await screen.findByRole('dialog', { name: 'Embedding primary' });
+    expect(within(form).queryByRole('alert')).toBeNull();
+  });
 });

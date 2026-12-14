@@ -63,4 +63,26 @@ describe('ClustersView', () => {
     expect(await screen.findByText('No cluster claims written by qwen3.5:9b-mlx')).toBeInTheDocument();
     expect(calls.some(c => c.url.searchParams.get('generatedModel') === 'qwen3.5:9b-mlx')).toBe(true);
   });
+
+  it('theWrittenByInputKeepsFocusWhileTheFilteredListLoads', async () => {
+    const calls = mockApi({
+      '/v1/profiles/p/clusters': (url: URL) => (url.searchParams.get('generatedModel') ? [] : [cluster]),
+      '/v1/profiles/p/clusters/c1/synthesis': null,
+      '/v1/profiles/p/clusters/c1/originals': [],
+      '/v1/profiles/p/clustering/runs': [],
+      '/v1/models/slots': { slots: [] }
+    });
+    renderAt('/p/:profile/graph', '/p/p/graph?view=clusters',
+      <ClustersView profile="p" inspector={false} onCloseInspector={() => undefined} onOpenInspector={() => undefined} leftInset={0} />);
+
+    const input = await screen.findByRole('combobox', { name: 'Written by' });
+    await userEvent.type(input, 'qwen');
+    await vi.waitFor(() => expect(calls.some(c => c.url.searchParams.get('generatedModel') === 'qwen')).toBe(true));
+    expect(await screen.findByText('No cluster claims written by qwen')).toBeInTheDocument();
+
+    expect(input.isConnected).toBe(true);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('qwen');
+    expect(screen.getAllByRole('combobox', { name: 'Written by' })).toEqual([input]);
+  });
 });

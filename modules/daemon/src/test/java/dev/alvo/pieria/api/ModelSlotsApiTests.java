@@ -195,7 +195,7 @@ class ModelSlotsApiTests {
     mvc.perform(json(put("/v1/models/slots/embedding"),
         new SlotUpdateRequest(assignment(stub, "stub-embed"), null, null, null)))
       .andExpect(status().isBadRequest())
-      .andExpect(jsonPath("$.code", is("invalid_slot")));
+      .andExpect(jsonPath("$.code", is("reembed_required")));
 
     mvc.perform(json(put("/v1/models/slots/embedding"),
         new SlotUpdateRequest(assignment(stub, "stub-embed"), null, null, true)))

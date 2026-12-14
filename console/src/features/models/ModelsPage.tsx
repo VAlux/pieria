@@ -394,7 +394,7 @@ function MemberDialog({ slot, role, providers, onClose }: { slot: SlotView; role
       onClose();
     },
     onError: e => {
-      if (e instanceof ApiError && e.status === 400 && /acknowledge/i.test(e.message)) setConfirming(true);
+      if (e instanceof ApiError && e.code === 'reembed_required') setConfirming(true);
     }
   });
   const reembeds = slot.slot === 'embedding' && role === 'primary' && model.trim() !== slot.primary.model;
@@ -404,11 +404,13 @@ function MemberDialog({ slot, role, providers, onClose }: { slot: SlotView; role
   };
   const valid = providerId && model.trim() && Number(inputPrice) >= 0 && Number(outputPrice) >= 0;
 
+  const cancelReembed = () => { setConfirming(false); save.reset(); };
+
   if (confirming) {
     return (
-      <Dialog title="Re-embed every memory?" onClose={() => setConfirming(false)}
+      <Dialog title="Re-embed every memory?" onClose={cancelReembed}
         footer={<>
-          <Button onClick={() => setConfirming(false)}>Cancel</Button>
+          <Button onClick={cancelReembed}>Cancel</Button>
           <Button variant="danger" disabled={save.isPending} onClick={() => { setConfirming(false); save.mutate(true); }}>Re-embed after restart</Button>
         </>}>
         <p className={styles.copy}>{REEMBED_COPY}</p>

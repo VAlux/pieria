@@ -104,16 +104,23 @@ final class SqliteWikiStore implements WikiRepository {
   @Override public List<Page> directory(String p,String parent,String after,int limit,String generatedModel) {
     Page cursor=after.isEmpty()?null:page(p,after).orElseThrow(()->new dev.alvo.pieria.wiki.WikiException(409,"cursor_expired"));
     if(cursor!=null && !Objects.equals(parent,cursor.parentId())) throw new dev.alvo.pieria.wiki.WikiException(409,"cursor_expired");
-    String where=parent==null?"parent_id IS NULL":"parent_id=?";
-    List<Object> params=new ArrayList<>();params.add(p);if(parent!=null)params.add(parent);
-    if(cursor!=null) {where+=" AND (lower(title),id)>(?,?)";params.add(cursor.title().toLowerCase(Locale.ROOT));params.add(after);}
+    String with="";String where=parent==null?"parent_id IS NULL":"parent_id=?";
+    List<Object> params=new ArrayList<>();
     if(generatedModel!=null) {
-      where+=" AND EXISTS(SELECT 1 FROM wiki_versions v WHERE v.profile_id=wiki_pages.profile_id AND v.id=wiki_pages.current_version"
-        +" AND v.suppressed=0 AND v.generated_model=?)";
-      params.add(generatedModel);
+      // A filtered tree keeps the pages the model wrote and every directory leading down to one, so
+      // a filter applied from the root still reaches articles nested under their group directories.
+      with="WITH RECURSIVE written(id,parent_id) AS ("
+        +"SELECT x.id,x.parent_id FROM wiki_pages x JOIN wiki_versions v ON v.profile_id=x.profile_id AND v.id=x.current_version"
+        +" WHERE x.profile_id=? AND x.suppressed=0 AND x.lifecycle='active' AND v.suppressed=0 AND v.generated_model=?"
+        +" UNION SELECT a.id,a.parent_id FROM wiki_pages a JOIN written w ON a.id=w.parent_id"
+        +" WHERE a.profile_id=? AND a.kind='directory' AND a.suppressed=0 AND a.lifecycle='active') ";
+      params.add(p);params.add(generatedModel);params.add(p);
+      where+=" AND id IN (SELECT id FROM written)";
     }
+    params.add(p);if(parent!=null)params.add(parent);
+    if(cursor!=null) {where+=" AND (lower(title),id)>(?,?)";params.add(cursor.title().toLowerCase(Locale.ROOT));params.add(after);}
     params.add(limit);
-    return db.sql("SELECT * FROM wiki_pages WHERE profile_id=? AND suppressed=0 AND lifecycle='active' AND "+where+" ORDER BY lower(title),id LIMIT ?")
+    return db.sql(with+"SELECT * FROM wiki_pages WHERE profile_id=? AND suppressed=0 AND lifecycle='active' AND "+where+" ORDER BY lower(title),id LIMIT ?")
       .params(params).query(this::mapPage).list();
   }
   @Override public int evidenceCount(String p,String page,TemporalSnapshot s) {

@@ -490,6 +490,20 @@ class WikiIntegrationTests {
     mvc.perform(get("/v1/profiles/wiki-test/wiki/search").param("q","garden").param("generatedModel","model-a")).andExpect(status().isOk())
       .andExpect(jsonPath("$.pages.length()").value(0));
   }
+  @Test void filteredDirectoryKeepsTheAncestorsOfMatchingPages() {
+    Page page=seed();source("The garden irrigation valve opens at dawn.","garden");source("The garden hose leaks near the tap.","garden");project();
+    publish(topic("storage"));
+    Page group=store.readWiki(w->w.page(profile,topic("storage").parentId()).orElseThrow());
+    Page gardenGroup=store.readWiki(w->w.page(profile,topic("garden").parentId()).orElseThrow());
+    String root=group.parentId();
+    assertNotNull(root);assertEquals(root,gardenGroup.parentId());assertEquals("directory",group.kind());
+    // Root › group › page: the root and the group lead to the page model-a wrote; the garden branch does not.
+    assertEquals(List.of(root),service.directory("wiki-test",null,null,30,"model-a").pages().stream().map(WikiResponse.Card::id).toList());
+    assertEquals(List.of(group.id()),service.directory("wiki-test",root,null,30,"model-a").pages().stream().map(WikiResponse.Card::id).toList());
+    assertEquals(List.of(page.id()),service.directory("wiki-test",group.id(),null,30,"model-a").pages().stream().map(WikiResponse.Card::id).toList());
+    assertTrue(service.directory("wiki-test",null,null,30,"model-x").pages().isEmpty());
+    assertTrue(service.directory("wiki-test",null,null,30,null).pages().size()>=1);
+  }
   @Test void midJobSwitchStampsServingMember() throws Exception {
     Page page=seed();failing.put("model-a",transientFailure());
     var job=generate(page,"initial",null);

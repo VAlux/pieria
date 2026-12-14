@@ -138,7 +138,7 @@ class ModelsCommandTests {
   void embeddingChangeWithoutAcknowledgeShowsServerMessage() {
     try (StubDaemon daemon = StubDaemon.start()) {
       daemon.stub("/providers", 200, PROVIDERS).stub("/slots", 200, SLOTS)
-        .stub("/slots/embedding", 400, "{\"code\":\"invalid_slot\",\"message\":\"changing the embedding model re-embeds"
+        .stub("/slots/embedding", 400, "{\"code\":\"reembed_required\",\"message\":\"changing the embedding model re-embeds"
           + " every memory; confirm with acknowledgeReembed\"}");
 
       Captured out = run(daemon, "", "slot", "set", "embedding", "--primary", "local/embed-c");

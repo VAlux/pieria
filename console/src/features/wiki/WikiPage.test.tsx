@@ -10,7 +10,7 @@ const state = { enabled: true, initialized: true, corpusWatermark: 10, projectio
 const fallbackWriter = { slot: 'big', role: 'fallback', provider: 'local-ollama', model: 'gemma4:12b-mlx' };
 
 const card = {
-  id: 'topic-1', title: 'Console', kind: 'topic', scope: null, parentId: 'dir-1', descriptorRevision: 2, evidenceCount: 2,
+  id: 'topic-1', title: 'Console', kind: 'topic', scope: null, parentId: 'group-1', descriptorRevision: 2, evidenceCount: 2,
   generation: 'ready', freshness: 'current', generatedBy: fallbackWriter, excerpt: null
 };
 
@@ -58,24 +58,39 @@ describe('WikiPage', () => {
   });
 
   it('filtersTheDirectoryByTheModelThatWroteIt', async () => {
+    // The projection's real shape: Topics (root) › Console group › article. With a filter the daemon
+    // keeps the directories leading to a matching article and drops everything else.
+    const root = { ...card, id: 'root-1', title: 'Topics', kind: 'directory', parentId: null, generatedBy: null };
+    const other = { ...root, id: 'root-2', title: 'Entities' };
+    const group = { ...card, id: 'group-1', title: 'Console group', kind: 'directory', parentId: 'root-1', generatedBy: null };
+    const unrelated = { ...card, id: 'topic-2', title: 'Storage', generatedBy: { ...fallbackWriter, model: 'gpt-x' } };
     const calls = mockApi({
       '/v1/profiles/p/wiki/status': {
-        state, projectionLag: 0, unassignedEvidence: 0, pagesTotal: 1, articlesReady: 1, articlesAbsent: 0,
+        state, projectionLag: 0, unassignedEvidence: 0, pagesTotal: 2, articlesReady: 2, articlesAbsent: 0,
         articlesStale: 0, jobsQueued: 0, jobsGenerating: 0, jobsFailed: 0
       },
-      '/v1/profiles/p/wiki': (url: URL) => url.searchParams.get('parent')
-        ? { state, pages: url.searchParams.get('generatedModel') === 'gemma4:12b-mlx' ? [card] : [], nextCursor: null }
-        : { state, pages: [{ ...card, id: 'dir-1', title: 'Topics', kind: 'directory', parentId: null, generatedBy: null }], nextCursor: null },
+      '/v1/profiles/p/wiki': (url: URL) => {
+        const filtered = url.searchParams.get('generatedModel') === 'gemma4:12b-mlx';
+        const parent = url.searchParams.get('parent');
+        const pages = parent === 'root-1' ? [group] : parent === 'group-1' ? (filtered ? [card] : [card, unrelated])
+          : parent ? [] : filtered ? [root] : [root, other];
+        return { state, pages, nextCursor: null };
+      },
       '/v1/models/slots': { slots: [] }
     });
     renderAt('/p/:profile/wiki', '/p/p/wiki', <WikiPage />);
+    expect(await screen.findByText('Entities')).toBeInTheDocument();
 
     await userEvent.type(await screen.findByRole('combobox', { name: 'Written by' }), 'gemma4:12b-mlx');
 
+    await vi.waitFor(() => expect(screen.queryByText('Entities')).toBeNull());
+    await userEvent.click(await screen.findByRole('button', { name: /Console group/ }));
     expect(await screen.findByRole('link', { name: /Console/ })).toBeInTheDocument();
-    const child = calls.filter(c => c.url.searchParams.get('parent') === 'dir-1').at(-1)!;
-    expect(child.url.searchParams.get('generatedModel')).toBe('gemma4:12b-mlx');
-    const root = calls.filter(c => c.url.pathname === '/v1/profiles/p/wiki' && !c.url.searchParams.get('parent'));
-    expect(root.every(c => !c.url.searchParams.has('generatedModel'))).toBe(true);
+    expect(screen.queryByRole('link', { name: /Storage/ })).toBeNull();
+    const filteredFor = (parent: string | null) => calls.some(c => c.url.pathname === '/v1/profiles/p/wiki'
+      && c.url.searchParams.get('parent') === parent && c.url.searchParams.get('generatedModel') === 'gemma4:12b-mlx');
+    expect(filteredFor(null)).toBe(true);
+    expect(filteredFor('root-1')).toBe(true);
+    expect(filteredFor('group-1')).toBe(true);
   });
 });
