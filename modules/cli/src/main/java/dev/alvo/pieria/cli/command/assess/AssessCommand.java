@@ -84,7 +84,7 @@ public final class AssessCommand implements Runnable {
 
     int daemonDown(String url) {
       log.error("Pieria daemon is not reachable at {}.", url);
-      log.error("Start it with 'pieria start' and re-run 'pieria assess {}'.", commandName());
+      log.error("Start it with 'docker compose up -d' and re-run 'pieria assess {}'.", commandName());
       return 3;
     }
 

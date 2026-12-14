@@ -8,7 +8,7 @@ import org.graalvm.nativeimage.hosted.RuntimeReflection;
  * {@code dev.alvo.pieria.api.request} / {@code .response} for reflective JSON (de)serialization,
  * so new DTOs need no hand-maintained native reflection config in any module.
  *
- * <p>Wired into each native binary (daemon, gateway, cli) via
+ * <p>Wired into the native CLI via
  * {@code --features=dev.alvo.pieria.api.ApiContractFeature}; {@link ApiContracts} does the discovery.
  * This single mechanism replaces the per-module Spring {@code RuntimeHintsRegistrar} entries (which
  * never ran for the non-Spring CLI) and the CLI's hand-written {@code reflect-config.json} entries.

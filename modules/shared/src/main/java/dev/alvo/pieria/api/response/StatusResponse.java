@@ -22,7 +22,8 @@ public record StatusResponse(String status,
                              int port,
                              int apiVersion,
                              String daemonVersion,
-                             Restart restart) {
+                             Restart restart,
+                             boolean dockerMode) {
 
   /**
    * Whether the console may restart the daemon: only when a service manager relaunches it after

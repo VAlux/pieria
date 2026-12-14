@@ -44,7 +44,7 @@ class GlobalConfigApiTests {
         configDir.toString(), configDir.toString()),
       new PieriaProperties(null, null, null, null, null, null));
     GlobalConfigService service = new GlobalConfigService(schema, environment, paths);
-    controller = new GlobalConfigController(service, schema, paths);
+    controller = new GlobalConfigController(service, schema, paths, new dev.alvo.pieria.config.DockerMode(false));
   }
 
   @Test

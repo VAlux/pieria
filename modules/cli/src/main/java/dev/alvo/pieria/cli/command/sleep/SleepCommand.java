@@ -175,7 +175,7 @@ public final class SleepCommand implements Callable<Integer> {
 
   private int daemonDown(String url) {
     log.error("Pieria daemon is not reachable at {}.", url);
-    log.error("Start it with 'pieria start' and re-run 'pieria sleep'.");
+    log.error("Start it with 'docker compose up -d' and re-run 'pieria sleep'.");
     return 3;
   }
 

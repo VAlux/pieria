@@ -70,7 +70,7 @@ class StatusServiceTests {
     ModelSlotsService models = new ModelSlotsService(registry, slots,
       new ProviderProbeService(new InMemoryProviderRepository()), clock);
     status = new StatusService(setup, new StorageProperties("sqlite"), pieria, new StubMemoryStore(),
-      new MockEnvironment(), new DaemonSupervisor(), models);
+      new MockEnvironment(), new DaemonSupervisor(), models, new dev.alvo.pieria.config.DockerMode(false));
   }
 
   @Test

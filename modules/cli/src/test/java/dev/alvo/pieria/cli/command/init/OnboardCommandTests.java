@@ -85,6 +85,37 @@ class OnboardCommandTests {
   }
 
   @Test
+  void mapsFilesystemTargetsWithTheMostSpecificRoot(@TempDir Path project) throws IOException {
+    Path docs = Files.createDirectory(project.resolve("docs"));
+    Path readme = Files.writeString(docs.resolve("guide.md"), "# Guide");
+    try (StubDaemon daemon = StubDaemon.start()) {
+      stubSuccess(daemon);
+      daemon.stub("/pieria-status", 200, "{\"dockerMode\":true}");
+      OnboardCommand cmd = command(project, daemon.baseUrl());
+      new CommandLine(cmd).parseArgs("--profile", "host-profile",
+        "--path-map", project.toString(), "/repositories/project",
+        "--path-map", docs.toString(), "/repositories/docs",
+        readme.toString(), "https://example.org/guide");
+
+      assertThat(run(cmd).code()).isZero();
+      assertThat(onboardBodies(daemon)).singleElement().asString()
+        .contains("/repositories/docs/guide.md", "https://example.org/guide")
+        .doesNotContain(jsonPath(project));
+      assertThat(daemon.lastRequestTo("/onboard/async").path()).contains("/host-profile/");
+    }
+  }
+
+  @Test
+  void requiresAMountForFilesystemOnboardingInDocker(@TempDir Path project) {
+    try (StubDaemon daemon = StubDaemon.start()) {
+      daemon.stub("/pieria-status", 200, "{\"dockerMode\":true}");
+
+      assertThat(run(command(project, daemon.baseUrl())).code()).isEqualTo(2);
+      assertThat(daemon.lastRequestTo("/onboard/async")).isNull();
+    }
+  }
+
+  @Test
   void helpDescribesIndependentLaneSelectors() {
     String usage = new CommandLine(new OnboardCommand()).getUsageMessage().replaceAll("\\s+", " ");
 

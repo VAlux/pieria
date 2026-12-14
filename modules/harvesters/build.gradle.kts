@@ -1,7 +1,7 @@
 plugins {
 	java
 	id("io.spring.dependency-management")
-	id("org.graalvm.buildtools.native")
+	id("org.springframework.boot")
 }
 
 dependencyManagement {
@@ -19,17 +19,7 @@ dependencies {
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-graalvmNative {
-	binaries {
-		named("main") {
-			imageName.set("pieria-harvest")
-			mainClass.set("dev.alvo.pieria.harvesters.PieriaHarvest")
-			buildArgs.addAll(
-				"--enable-url-protocols=http,https",
-				"-H:+ReportExceptionStackTraces",
-				// Real sites use more than the charsets a native image includes by default.
-				"-H:+AddAllCharsets"
-			)
-		}
-	}
+tasks.bootJar {
+	archiveFileName.set("pieria-harvest.jar")
+	mainClass.set("dev.alvo.pieria.harvesters.PieriaHarvest")
 }

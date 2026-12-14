@@ -3,6 +3,7 @@ package dev.alvo.pieria.api.controller;
 import dev.alvo.pieria.api.request.OnboardPlanRequest;
 import dev.alvo.pieria.api.response.TaskSubmitResponse;
 import dev.alvo.pieria.onboarding.OnboardingPlanService;
+import dev.alvo.pieria.config.DockerMode;
 import dev.alvo.pieria.task.TaskRegistry;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -30,11 +31,14 @@ public class OnboardController {
   private final OnboardingPlanService onboarding;
   private final TaskRegistry tasks;
   private final ObjectMapper objectMapper;
+  private final DockerMode docker;
 
-  public OnboardController(OnboardingPlanService onboarding, TaskRegistry tasks, ObjectMapper objectMapper) {
+  public OnboardController(OnboardingPlanService onboarding, TaskRegistry tasks, ObjectMapper objectMapper,
+                           DockerMode docker) {
     this.onboarding = onboarding;
     this.tasks = tasks;
     this.objectMapper = objectMapper;
+    this.docker = docker;
   }
 
   /**
@@ -47,6 +51,9 @@ public class OnboardController {
   public TaskSubmitResponse onboardAsync(@PathVariable String name,
                                          @RequestParam(name = "label", required = false) String label,
                                          @Valid @RequestBody OnboardPlanRequest request) {
+    if (docker.enabled()) {
+      onboarding.validateDockerPaths(request);
+    }
     String kind = label == null || label.isBlank() ? "onboard" : label;
     UUID taskId = tasks.submit(kind, name, progress ->
       objectMapper.valueToTree(onboarding.ingest(name, request, progress)));

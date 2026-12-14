@@ -44,6 +44,10 @@ public final class HealthClient {
     }
   }
 
+  public StatusResponse status() {
+    return transport.parse(transport.get("/pieria-status", TIMEOUT), StatusResponse.class);
+  }
+
   public HealthStatusSnapshot snapshot() {
     int status = transport.probe(PIERIA_HEALTH_PATH, TIMEOUT);
     String body;
@@ -56,7 +60,7 @@ public final class HealthClient {
     StatusResponse detail = null;
 
     try {
-      detail = transport.parse(transport.get("/pieria-status", TIMEOUT), StatusResponse.class);
+      detail = status();
     } catch (DaemonClientException ignored) {
     }
 

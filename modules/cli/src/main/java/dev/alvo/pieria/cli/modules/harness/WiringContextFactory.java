@@ -23,7 +23,6 @@ public final class WiringContextFactory {
       scope,
       projectDir.toAbsolutePath().normalize(),
       paths.userHome(),
-      paths.gatewayCommand(),
       paths.cliCommand(),
       profile,
       resolvedDaemon,

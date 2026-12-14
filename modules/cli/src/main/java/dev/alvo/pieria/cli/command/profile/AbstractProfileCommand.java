@@ -37,7 +37,7 @@ abstract class AbstractProfileCommand implements Callable<Integer> {
       return run(client);
     } catch (DaemonUnavailableException e) {
       log.error("Pieria daemon is not reachable at {}.", url);
-      log.error("Start it with 'pieria start'.");
+      log.error("Start it with 'docker compose up -d'.");
       return 3;
     } catch (DaemonNotFoundException e) {
       String detail = e.daemonMessage();

@@ -97,6 +97,24 @@ public class OnboardingPlanService {
     };
   }
 
+  /** Checks container-side paths before queuing work so mount mistakes fail at submission. */
+  public void validateDockerPaths(OnboardPlanRequest request) {
+    try {
+      for (SourceSpec spec : request.sources()) {
+        switch (spec) {
+          case SourceSpec.Markdown m -> Roots.requireFileOrDirectory(m.root());
+          case SourceSpec.Text t -> Roots.requireFileOrDirectory(t.root());
+          case SourceSpec.Pdf p -> Roots.requireFileOrDirectory(p.root());
+          case SourceSpec.SourceCode c -> Roots.require(c.root());
+          case SourceSpec.Web ignored -> { }
+        }
+      }
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException(e.getMessage()
+        + " in the daemon container. Check the read-only Compose mount and --path-map <host-root> <container-root>.", e);
+    }
+  }
+
   public OnboardPlanResult ingest(String profile, OnboardPlanRequest request,
                                   TaskProgress progress) {
     List<SourceSpec> specs = request.sources();

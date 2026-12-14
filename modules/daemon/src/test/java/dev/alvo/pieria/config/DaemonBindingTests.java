@@ -42,7 +42,7 @@ class DaemonBindingTests {
   @Test
   void rejectsNonLoopbackServerAddressOverrides() {
     var factory = new TomcatServletWebServerFactory();
-    var binding = new LocalDaemonBinding();
+    var binding = new LocalDaemonBinding(new DockerMode(false));
     factory.setAddress(InetAddress.ofLiteral("0.0.0.0"));
     assertThatThrownBy(() -> binding.customize(factory))
       .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("server.address");

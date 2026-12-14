@@ -5,7 +5,7 @@
 # Two jobs need it and must not drift apart:
 #   * `test` — :daemon:embedVecExtensions stages packaging/native/* onto the test classpath, and the
 #     vector tests fail (rather than skip) when vec0 is absent. Without this the whole suite is red.
-#   * `native-image` (daemon) — the same staged file is what gets embedded into the shipped binary.
+#   * daemon image build — the extension is embedded in the shipped JAR.
 #
 # The per-platform binaries are git-ignored (see packaging/native/README.md), so every runner starts
 # without them.

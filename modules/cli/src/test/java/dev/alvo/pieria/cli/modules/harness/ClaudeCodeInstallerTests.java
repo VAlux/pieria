@@ -23,7 +23,6 @@ class ClaudeCodeInstallerTests {
       Scope.PROJECT,
       tmp.resolve("proj"),
       tmp.resolve("user"),
-      "/opt/pieria/bin/pieria-gateway",
       "/opt/pieria/bin/pieria",
       profile,
       "http://127.0.0.1:8077",
@@ -39,7 +38,8 @@ class ClaudeCodeInstallerTests {
 
     ObjectNode mcp = json.load(installer.mcpFile(ctx));
     JsonNode server = mcp.path("mcpServers").path("pieria");
-    assertThat(server.path("command").asString()).isEqualTo("/opt/pieria/bin/pieria-gateway");
+    assertThat(server.path("args").get(0).asString()).isEqualTo("mcp");
+    assertThat(server.path("command").asString()).isEqualTo("/opt/pieria/bin/pieria");
     assertThat(server.path("env").path("PIERIA_DAEMON_URL").asString()).isEqualTo("http://127.0.0.1:8077");
     assertThat(server.path("env").path("PIERIA_PROFILE").asString()).isEqualTo("myproj");
 
@@ -61,7 +61,6 @@ class ClaudeCodeInstallerTests {
   void quotesTheExecutableWhenTheInstallPathHasSpaces(@TempDir Path tmp) throws IOException {
     WiringContext ctx = new WiringContext(
       Scope.PROJECT, tmp.resolve("proj"), tmp.resolve("user"),
-      "C:\\Program Files\\Pieria\\bin\\pieria-gateway.exe",
       "C:\\Program Files\\Pieria\\bin\\pieria.exe",
       "myproj", "http://127.0.0.1:8077", false, new Logger());
 
@@ -76,7 +75,6 @@ class ClaudeCodeInstallerTests {
   void quotesTheBinaryInSlashCommandTemplatesToo(@TempDir Path tmp) throws IOException {
     WiringContext ctx = new WiringContext(
       Scope.PROJECT, tmp.resolve("proj"), tmp.resolve("user"),
-      "C:\\Program Files\\Pieria\\bin\\pieria-gateway.exe",
       "C:\\Program Files\\Pieria\\bin\\pieria.exe",
       "myproj", "http://127.0.0.1:8077", false, new Logger());
 

@@ -82,25 +82,6 @@ class ServiceScriptTests {
 		assertThat(execStart).doesNotContain("pieria-gateway");
 	}
 
-	/**
-	 * Windows has no service script: {@code install.ps1} registers a logon Scheduled Task, and the
-	 * CLI drives it directly through {@code schtasks} (see {@code DaemonProcessController}). The task
-	 * name is the contract between the two, so pin it here — a rename on either side would otherwise
-	 * silently strand the installer's daemon.
-	 */
-	@Test
-	void installerRegistersTheScheduledTaskTheCliDrives() throws IOException {
-		String installer = Files.readString(
-			repoRoot().resolve("packaging/install.ps1"), StandardCharsets.UTF_8);
-		String controller = Files.readString(
-			repoRoot().resolve("modules/cli/src/main/java/dev/alvo/pieria/cli/modules/daemon/DaemonProcessController.java"),
-			StandardCharsets.UTF_8);
-
-		assertThat(installer).contains("[string]$TaskName = \"PieriaDaemon\"");
-		assertThat(installer).contains("Register-ScheduledTask -TaskName $TaskName");
-		assertThat(controller).contains("SCHEDULED_TASK = \"PieriaDaemon\"");
-	}
-
 	private static String runScript(String relativePath, List<String> arguments) throws IOException, InterruptedException {
 		Path script = repoRoot().resolve(relativePath);
 		ProcessBuilder processBuilder = new ProcessBuilder();

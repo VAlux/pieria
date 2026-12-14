@@ -1,0 +1,32 @@
+name: pieria
+services:
+  daemon:
+    image: ghcr.io/valux/pieria-daemon:${PIERIA_VERSION:-dev}
+    init: true
+    stop_grace_period: 45s
+    restart: unless-stopped
+    command:
+      - --pieria.daemon.docker-mode=true
+      - --server.port=8077
+      - --pieria.storage.backend=sqlite
+      - --pieria.db.path=/var/lib/pieria/pieria.db
+      - --pieria.app-data.root=/var/lib/pieria
+      - --pieria.app-data.config-dir=/var/lib/pieria/config
+      - --pieria.app-data.logs-dir=/var/lib/pieria/logs
+      - --pieria.app-data.runtime-dir=/var/lib/pieria/run
+      - --pieria.harvest.root=/var/lib/pieria/harvesters
+      - --pieria.harvest.bundled-bin=/opt/pieria
+      - --pieria.model.seed-ollama-url=${PIERIA_OLLAMA_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - data:/var/lib/pieria
+  console:
+    image: ghcr.io/valux/pieria-console:${PIERIA_VERSION:-dev}
+    restart: unless-stopped
+    depends_on:
+      - daemon
+    ports:
+      - '127.0.0.1:8077:8080'
+volumes:
+  data:

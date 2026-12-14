@@ -60,7 +60,7 @@ class ReleaseSourceTests {
     ReleaseSource latest = new ReleaseSource(platform, "latest", env(Map.of()), fetcher(null));
     assertThat(latest.describe())
       .contains("releases/latest/download")
-      .contains("pieria-test-arch.tar.gz");
+      .contains("pieria-cli-test-arch.tar.gz");
 
     ReleaseSource tagged = new ReleaseSource(platform, "v1.2.3", env(Map.of()), fetcher(null));
     assertThat(tagged.describe()).contains("releases/download/v1.2.3");
@@ -73,12 +73,12 @@ class ReleaseSourceTests {
 
     ReleaseSource base = new ReleaseSource(platform, "latest",
       env(Map.of("PIERIA_BASE_URL", "https://mirror.example/dl/")), fetcher(null));
-    assertThat(base.describe()).contains("https://mirror.example/dl/pieria-test-arch.tar.gz");
+    assertThat(base.describe()).contains("https://mirror.example/dl/pieria-cli-test-arch.tar.gz");
   }
 
   @Test
   void resolvesAndExtractsWhenChecksumMatches() throws Exception {
-    String checksums = sha256(TARBALL) + "  pieria-test-arch.tar.gz\n";
+    String checksums = sha256(TARBALL) + "  pieria-cli-test-arch.tar.gz\n";
     StagedDist dist = new ReleaseSource(platform, "latest", env(Map.of()), fetcher(checksums)).resolve();
     try (dist) {
       assertThat(platform.extracted).hasSize(1);
@@ -88,16 +88,15 @@ class ReleaseSourceTests {
   }
 
   @Test
-  void resolvesWhenNoChecksumsPublished() {
-    try (StagedDist dist = new ReleaseSource(platform, "latest", env(Map.of()), fetcher(null)).resolve()) {
-      assertThat(dist.root()).exists();
-      assertThat(platform.extracted).hasSize(1);
-    }
+  void rejectsReleaseWithoutChecksums() {
+    var source = new ReleaseSource(platform, "latest", env(Map.of()), fetcher(null));
+    assertThatThrownBy(source::resolve).isInstanceOf(UpdateException.class)
+      .hasMessageContaining("could not download checksums.txt");
   }
 
   @Test
   void failsOnChecksumMismatch() {
-    String checksums = "deadbeef  pieria-test-arch.tar.gz\n";
+    String checksums = "deadbeef  pieria-cli-test-arch.tar.gz\n";
     assertThatThrownBy(() -> new ReleaseSource(platform, "latest", env(Map.of()), fetcher(checksums)).resolve())
       .isInstanceOf(UpdateException.class)
       .hasMessageContaining("checksum mismatch");
@@ -116,7 +115,7 @@ class ReleaseSourceTests {
   void usesThePlatformsArchiveExtension() {
     Platform windows = new WindowsPlatform("x86_64");
     assertThat(new ReleaseSource(windows, "latest", env(Map.of()), fetcher(null)).describe())
-      .contains("pieria-windows-x86_64.zip");
+      .contains("pieria-cli-windows-x86_64.zip");
   }
 
   @Test

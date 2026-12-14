@@ -1,6 +1,5 @@
 package dev.alvo.pieria.cli.modules.update;
 
-import dev.alvo.pieria.cli.log.Logger;
 import dev.alvo.pieria.tools.Hash;
 import dev.alvo.pieria.tools.io.FileOps;
 import java.io.IOException;
@@ -21,8 +20,6 @@ import java.util.function.UnaryOperator;
  * installer.
  */
 public final class ReleaseSource implements BinarySource {
-
-  private static final Logger log = new Logger();
 
   static final String DEFAULT_REPO = "VAlux/pieria";
 
@@ -55,9 +52,9 @@ public final class ReleaseSource implements BinarySource {
     return "release " + version + " (" + releaseBase() + "/" + assetName() + ")";
   }
 
-  /** Published release asset for the host platform, e.g. {@code pieria-windows-x86_64.zip}. */
+  /** Published release asset for the host platform, e.g. {@code pieria-cli-windows-x86_64.zip}. */
   private String assetName() {
-    return "pieria-" + platform.slug() + "." + platform.archiveExtension();
+    return "pieria-cli-" + platform.slug() + "." + platform.archiveExtension();
   }
 
   /**
@@ -74,7 +71,7 @@ public final class ReleaseSource implements BinarySource {
     throw new UpdateException("no release build for '" + platform.slug() + "'."
       + "\nPublished platforms: " + String.join(", ", PlatformSupport.PUBLISHED_PLATFORMS) + "."
       + "\nBuild from source and install that instead:"
-      + "\n  ./gradlew :daemon:nativeDist && pieria update --from-build");
+      + "\n  ./gradlew :cli:cliDist && pieria update --from-build");
   }
 
   @Override
@@ -113,21 +110,15 @@ public final class ReleaseSource implements BinarySource {
     }
   }
 
-  /**
-   * Optional integrity check: verify only when {@code checksums.txt} is published and has an entry
-   * for our asset, matching {@code install.sh}'s tolerant behavior.
-   */
   private void verifyChecksum(String base, String asset, Path archive, Path work) {
     Path checksums = work.resolve("checksums.txt");
     int status = fetcher.fetch(base + "/checksums.txt", checksums);
     if (status < 200 || status >= 300 || !Files.isRegularFile(checksums)) {
-      log.error("warning: no checksums.txt published; skipping integrity verification.");
-      return;
+      throw new UpdateException("could not download checksums.txt from " + base + " (HTTP " + status + ").");
     }
     String expected = lookup(checksums, asset);
     if (expected == null) {
-      log.error("warning: no checksum entry for {}; skipping verification.", asset);
-      return;
+      throw new UpdateException("no checksum entry for " + asset + ".");
     }
     String actual = sha256(archive);
     if (!actual.equalsIgnoreCase(expected)) {

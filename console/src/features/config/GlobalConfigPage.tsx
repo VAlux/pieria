@@ -56,7 +56,9 @@ export function GlobalConfigPage() {
 
   const pending = entries.filter(e => e['restart-pending']).length;
   const restartSupported = status.data?.restart?.supported ?? false;
-  const restartHint = `Restart with \`${config.data?.restartCommand ?? 'pieria daemon restart'}\` — this daemon is not running under launchd or systemd, so it cannot restart itself.`;
+  const restartHint = status.data?.dockerMode
+    ? 'Save your changes, then run `docker compose restart daemon` from the Compose directory.'
+    : `Run ${config.data?.restartCommand ?? 'pieria daemon restart'} from a terminal to apply the changes.`;
 
   const restart = useMutation({
     mutationFn: async () => {

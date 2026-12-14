@@ -4,24 +4,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this project is
 
-**Pieria** is a local-first persistent memory layer for AI agents. It runs as a background daemon, exposes a REST API on localhost, and lets AI coding tools (Claude Code, OpenCode, Codex, etc.) share a single memory store via MCP. See `docs/SPEC.md` for the full specification and `docs/PLAN.md` for the phased implementation plan.
+**Pieria** is a local-first persistent memory layer for AI agents. It runs as a background daemon, exposes a REST API through a loopback console proxy, and lets AI coding tools (Claude Code, OpenCode, Codex, etc.) share a single memory store via MCP. See `docs/phases/` for implementation phases and `docs/roadmap/README.md` for the project roadmap.
 
-The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio gateway, evaluation harness, and shared DTOs split across Gradle modules under `modules/`. Implementation follows a six-phase plan; always check `docs/PLAN.md` for the current phase's scope before adding code.
+The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio gateway, evaluation harness, and shared DTOs split across Gradle modules under `modules/`. Check the relevant phase and roadmap before adding code.
 
 ## Build and test commands
 
 ```bash
 ./gradlew test                    # run the full test suite (required before any commit)
 ./gradlew build                   # compile + test + assemble
-./gradlew :daemon:nativeCompile   # GraalVM daemon executable (requires GraalVM 25+)
-./gradlew :gateway:nativeCompile  # GraalVM gateway executable (requires GraalVM 25+)
-./gradlew :cli:nativeCompile      # GraalVM CLI executable (requires GraalVM 25+)
-./gradlew :harvesters:nativeCompile  # GraalVM first-party harvester executable (requires GraalVM 25+)
-./gradlew :daemon:nativeDist      # assemble full native distribution (daemon + gateway + cli + harvesters + harness)
-./gradlew :daemon:deployLocal     # build native dist and sync into $PIERIA_HOME
+./gradlew :daemon:bootJar         # JVM daemon
+./gradlew :harvesters:bootJar     # JVM bundled harvesters
+./gradlew :cli:cliDist            # CLI-only release layout (requires GraalVM 25+)
+./gradlew :cli:deployLocal        # copy the CLI into $PIERIA_HOME
 ```
 
-**Never run `nativeCompile`, `nativeDist`, or `deployLocal` on your own.** They are slow and `deployLocal` overwrites the user's installed binaries. Always ask the user to run them, or for explicit permission first. Verify code changes with `./gradlew test` and plain `compileJava` instead.
+**Never run `nativeCompile`, `cliDist`, or `deployLocal` on your own.** They are slow and `deployLocal` overwrites the user's installed binaries. Always ask the user to run them, or for explicit permission first. Verify code changes with `./gradlew test` and plain `compileJava` instead.
 
 ## Stack
 
@@ -192,4 +190,4 @@ file I/O, retry/backoff, time formatting) belongs in `shared`, not reimplemented
 
 ## Configuration
 
-The daemon binds to `127.0.0.1` by default and must never bind a public interface in local mode. While bound to loopback, `LoopbackRequestFilter` refuses any request whose `Host` or `Origin` isn't loopback, so a web page can't reach the API. Key properties to add in `application.properties` as implementation progresses: database path, daemon host/port, Ollama base URL, chat model name, embedding model name, and embedding dimension (fixes the `FLOAT[n]` column width — decide this once and avoid re-embedding later).
+The daemon binds to `127.0.0.1` by default. Explicit Docker mode binds on the Compose bridge, with only the console published on host loopback. `LoopbackRequestFilter` checks `Host` and `Origin` in both modes. Key properties to add in `application.properties` as implementation progresses: database path, daemon host/port, Ollama base URL, chat model name, embedding model name, and embedding dimension (fixes the `FLOAT[n]` column width — decide this once and avoid re-embedding later).

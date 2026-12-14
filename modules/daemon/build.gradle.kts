@@ -4,7 +4,6 @@ plugins {
 	java
 	id("org.springframework.boot")
 	id("io.spring.dependency-management")
-	id("org.graalvm.buildtools.native")
 }
 
 dependencyManagement {
@@ -42,7 +41,8 @@ dependencies {
 }
 
 tasks.bootJar {
-	enabled = false
+	archiveFileName.set("pieria-daemon.jar")
+	manifest.attributes["Implementation-Version"] = project.version.toString()
 }
 
 // jtreesitter makes FFM/Panama downcalls into the bundled Tree-sitter libraries; grant native access
@@ -56,64 +56,10 @@ tasks.jar {
 	enabled = true
 }
 
-// Opt-in memory tuning for native-image on a memory-constrained machine, set by the macOS leg of
-// .github/workflows/release.yml. That runner gives the builder only ~5.7GB of a 3-core/7.5GB
-// machine, where "Building universe" spends 52-85% of its time in GC until the deadlock watchdog
-// sees no activity and aborts the build (exit status 30). Gated rather than unconditional because
-// capping parallelism materially slows the roomier Linux/Windows runners and local builds.
-val constrainedNativeBuild = providers.environmentVariable("PIERIA_CONSTRAINED_NATIVE_BUILD")
-	.map { it.equals("true", ignoreCase = true) }
-	.getOrElse(false)
-
-graalvmNative {
-	binaries {
-		named("main") {
-			imageName.set("pieria-daemon")
-			mainClass.set("dev.alvo.pieria.PieriaApplication")
-			if (constrainedNativeBuild) {
-				buildArgs.addAll(
-					// Default is ~75% of system memory; the extra headroom directly reduces GC churn.
-					"-J-XX:MaxRAMPercentage=85",
-					// Fewer concurrent analysis threads means a smaller peak working set.
-					"--parallelism=2",
-					// Don't abort a build that is progressing slowly rather than deadlocked.
-					"-H:DeadlockWatchdogInterval=0",
-					// "Compiling methods" is where this leg died: 6719s at 87% GC, then OOM. -Os keeps
-					// the optimizing compiler but drops the size-expensive inlining, shrinking the peak
-					// working set of that stage. Preferred over -Ob (quick build), which relieves more
-					// memory but would ship macOS users a materially slower binary than the other
-					// platforms get. Escalate to -Ob only if -Os still cannot finish.
-					"-Os",
-					// The builder is a batch job on 3 cores; Parallel GC gives better throughput here
-					// than G1, whose concurrent threads compete with --parallelism for the same cores.
-					"-J-XX:+UseParallelGC"
-				)
-			}
-			buildArgs.addAll(
-				"--enable-url-protocols=http,https",
-				"-H:+ReportExceptionStackTraces",
-				// Auto-register api.request/response DTOs for reflection (see :shared ApiContractFeature).
-				"--features=dev.alvo.pieria.api.ApiContractFeature",
-				// jtreesitter (Tree-sitter code parser) makes FFM downcalls into the bundled native libs.
-				// FFM is on by default in GraalVM 25; this grants the unnamed module native access. The
-				// downcall descriptors are registered via META-INF/native-image/.../reachability-metadata.json
-				// (generated with the native-image tracing agent).
-				"--enable-native-access=ALL-UNNAMED",
-				// jtreesitter's Parser and the parse path use Arena.ofShared (so a parse tree is usable
-				// across threads); native-image gates shared arenas behind this flag.
-				"-H:+UnlockExperimentalVMOptions",
-				"-H:+SharedArenaSupport"
-			)
-		}
-	}
-}
-
 // --- Embedded sqlite-vec extension ---
-// The xerial driver loads its own SQLite engine at runtime, so sqlite-vec cannot be statically
-// linked into the GraalVM image. Instead we embed the platform `vec0` loadable extension(s) as
-// classpath resources under native/; at startup VecExtensionResolver extracts the host-platform one
-// to the runtime dir and DataSourceConfig loads it by absolute path. This yields a single-file
-// native binary / self-contained jar with no sidecar. Binaries come from packaging/native/<platform>
+// The xerial driver loads its own SQLite engine at runtime. Embed the platform `vec0` loadable
+// extensions under native/. VecExtensionResolver extracts the host-platform library to the runtime
+// directory and DataSourceConfig loads it by absolute path. Libraries come from packaging/native/<platform>
 // (git-ignored, fetched per platform — see packaging/native/README.md). When none are present the
 // build still succeeds and the daemon degrades to FTS + keyed lookup; a release build must supply them.
 val embedVecExtensions by tasks.registering(Sync::class) {
@@ -138,14 +84,14 @@ val embedVecExtensions by tasks.registering(Sync::class) {
 	}
 }
 
-// Adding the task as a resource srcDir wires processResources (and nativeCompile) to depend on it.
+// Adding the task as a resource srcDir wires processResources to depend on it.
 sourceSets["main"].resources.srcDir(embedVecExtensions)
 
 // --- Embedded Tree-sitter native libraries ---
 // jtreesitter is an FFM binding; the core libtree-sitter + per-language grammar shared libs are
 // dlopen'd at runtime (cannot be static-linked, like sqlite-vec). Embed them as classpath resources
 // under native/<os>-<arch>/; at startup TreeSitterLibraryResolver extracts the host-platform ones to
-// the runtime dir and TreeSitterEngine loads them by absolute path. Native distributions compile the
+// the runtime dir and TreeSitterEngine loads them by absolute path. Container builds compile the
 // pinned core and every grammar through buildTreeSitterLibraries before resources are staged. Plain
 // JVM/test builds stay offline and may reuse prebuilt binaries from packaging/native/<platform>.
 val treeSitterCoreVersion = "0.25.10"
@@ -442,71 +388,12 @@ val embedTreeSitterLibraries by tasks.registering(Sync::class) {
 
 sourceSets["main"].resources.srcDir(embedTreeSitterLibraries)
 
-// Only native distribution/image builds fetch and compile grammar sources. Because processResources
+// Container and CI builds explicitly request grammar compilation. Because processResources
 // also serves ordinary offline JVM tests, ordering is conditional: mustRunAfter applies only when the
-// native task has brought buildTreeSitterLibraries into the same task graph.
+// requested tasks include buildTreeSitterLibraries.
 embedTreeSitterLibraries.configure { mustRunAfter(buildTreeSitterLibraries) }
 tasks.processResources { mustRunAfter(buildTreeSitterLibraries) }
-tasks.named("nativeCompile") { dependsOn(buildTreeSitterLibraries) }
-
-// Version stamp shipped next to the native binaries (bin/version.txt) for version reporting.
-val generateVersionStamp by tasks.registering {
-	description = "Write the project version to bin/version.txt for the distributions."
-	val outDir = layout.buildDirectory.dir("generated/version")
-	val projectVersion = project.version.toString()
-	inputs.property("version", projectVersion)
-	outputs.dir(outDir)
-	doLast {
-		outDir.get().file("version.txt").asFile.apply {
-			parentFile.mkdirs()
-			writeText(projectVersion)
-		}
-	}
-}
-
-// GraalVM emits "linker-signed" ad-hoc Mach-O binaries (flags=0x20002); macOS AMFI SIGKILLs such a
-// binary on its first exec after the file is replaced (the kernel signature cache is stale), which is
-// the `Killed: 9` seen right after a deploy. Re-signing with a plain ad-hoc signature (flags=0x2)
-// refreshes it so the binary launches. No-op off macOS (no codesign / not affected). ProcessBuilder
-// keeps this off Gradle's exec API, so it is configuration-cache safe.
-fun reSignAdhocMacOs(binDir: File, log: org.gradle.api.logging.Logger) {
-	if (!providers.systemProperty("os.name").orElse("").get().lowercase().contains("mac")) {
-		return
-	}
-	listOf("pieria", "pieria-daemon", "pieria-gateway", "pieria-harvest")
-		.map { binDir.resolve(it) }
-		.filter { it.isFile }
-		.forEach { bin ->
-			val proc = ProcessBuilder("codesign", "--force", "--sign", "-", bin.absolutePath)
-				.redirectErrorStream(true)
-				.start()
-			val output = proc.inputStream.bufferedReader().readText()
-			if (proc.waitFor() != 0) {
-				throw GradleException("codesign failed for ${bin.name}: $output")
-			}
-			log.lifecycle("pieria: re-signed ${bin.name} ad-hoc (macOS AMFI)")
-		}
-}
-
-// The release workflow compiles the native images on separate runners so each one gets a
-// whole machine (the macOS runner is a 3-core/7.5GB box that cannot hold two builders). The packaging
-// job then downloads the binaries into one directory and points this task at it with
-// -PprebuiltNativeBins=<dir, relative to the repo root>, so the release archive is laid out by the
-// same task `deployLocal` uses locally and the two cannot drift.
-val prebuiltNativeBins = providers.gradleProperty("prebuiltNativeBins")
-
-val npmCommand = if (System.getProperty("os.name", "").lowercase().contains("win")) "npm.cmd" else "npm"
-val installConsoleDependencies by tasks.registering(Exec::class) {
-	workingDir(rootProject.file("console"))
-	commandLine(npmCommand, "ci", "--no-audit", "--no-fund")
-}
-val buildConsole by tasks.registering(Exec::class) {
-	dependsOn(installConsoleDependencies)
-	workingDir(rootProject.file("console"))
-	commandLine(npmCommand, "run", "build")
-}
-
-// Bundled harvesters' manifests are built into the daemon, so an install needs nothing beside the binary.
+// Bundled harvester manifests are packaged into the daemon JAR.
 val stageBundledHarvesters by tasks.registering(Sync::class) {
 	description = "Stage the bundled harvester manifests as classpath resources (bundled-harvesters/...)."
 	into(layout.buildDirectory.dir("generated/bundled-harvesters"))
@@ -516,79 +403,3 @@ val stageBundledHarvesters by tasks.registering(Sync::class) {
 }
 
 sourceSets["main"].resources.srcDir(stageBundledHarvesters)
-
-val nativeDist by tasks.registering(Sync::class) {
-	group = "distribution"
-	description = "Assemble a native-image distribution: self-contained daemon + gateway + cli + harvester binaries and harness assets."
-
-	into(layout.buildDirectory.dir("distributions/pieria-native"))
-	if (prebuiltNativeBins.isPresent) {
-		from(rootProject.layout.projectDirectory.dir(prebuiltNativeBins.get())) {
-			into("bin")
-			include(
-				"pieria", "pieria.exe",
-				"pieria-daemon", "pieria-daemon.exe",
-				"pieria-gateway", "pieria-gateway.exe",
-				"pieria-harvest", "pieria-harvest.exe"
-			)
-		}
-	} else {
-		dependsOn(
-			buildTreeSitterLibraries,
-			tasks.named("nativeCompile"),
-			project(":gateway").tasks.named("nativeCompile"),
-			project(":cli").tasks.named("nativeCompile"),
-			project(":harvesters").tasks.named("nativeCompile")
-		)
-		// The sqlite-vec extension is embedded in the binary; nothing extra rides alongside it.
-		from(tasks.named("nativeCompile")) {
-			into("bin")
-			include("pieria-daemon", "pieria-daemon.exe")
-		}
-		from(project(":gateway").tasks.named("nativeCompile")) {
-			into("bin")
-			include("pieria-gateway", "pieria-gateway.exe")
-		}
-		from(project(":cli").tasks.named("nativeCompile")) {
-			into("bin")
-			include("pieria", "pieria.exe")
-		}
-		from(project(":harvesters").tasks.named("nativeCompile")) {
-			into("bin")
-			include("pieria-harvest", "pieria-harvest.exe")
-		}
-	}
-	from(rootProject.layout.projectDirectory.dir("packaging/harness")) {
-		into("harness")
-	}
-	from(rootProject.layout.projectDirectory.dir("harness")) {
-		into("harness/examples")
-	}
-	from(generateVersionStamp) {
-		into("bin")
-	}
-	dependsOn(buildConsole)
-	from(rootProject.layout.projectDirectory.dir("console/dist")) {
-		into("console")
-	}
-	// Re-sign the freshly assembled binaries so the dist (and release archives) ship plain ad-hoc.
-	doLast {
-		reSignAdhocMacOs(layout.buildDirectory.dir("distributions/pieria-native/bin").get().asFile, logger)
-	}
-}
-
-// Build the native dist and copy it into the local install directory in one step.
-val deployLocal by tasks.registering(Sync::class) {
-	group = "distribution"
-	description = "Build the native distribution and sync it into ~/.local/share/pieria."
-	dependsOn(nativeDist)
-	from(layout.buildDirectory.dir("distributions/pieria-native"))
-	into(providers.environmentVariable("PIERIA_HOME").orElse(
-		providers.systemProperty("user.home").map { "$it/.local/share/pieria" }
-	))
-	// Re-sign in place after install: replacing the installed binary invalidates AMFI's cache for that
-	// path, so sign the final files so `pieria restart` works immediately without a manual step.
-	doLast {
-		reSignAdhocMacOs(destinationDir.resolve("bin"), logger)
-	}
-}

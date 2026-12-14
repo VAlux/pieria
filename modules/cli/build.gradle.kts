@@ -16,6 +16,7 @@ val picocliVersion = "4.7.6"
 
 dependencies {
 	implementation(project(":shared"))
+	implementation(project(":gateway"))
 	implementation("info.picocli:picocli:$picocliVersion")
 	// Generates META-INF/native-image reflect-config for the @Command tree at compile time.
 	annotationProcessor("info.picocli:picocli-codegen:$picocliVersion")
@@ -87,33 +88,30 @@ graalvmNative {
 				"-H:+ReportExceptionStackTraces",
 				// Auto-register api.request/response DTOs for reflection (see :shared ApiContractFeature).
 				// Replaces the hand-maintained api.* entries that used to live in reflect-config.json.
-				"--features=dev.alvo.pieria.api.ApiContractFeature"
+				"--features=dev.alvo.pieria.api.ApiContractFeature,dev.alvo.pieria.mcp.McpNativeFeature"
 			)
 		}
 	}
 }
 
-// Fast CLI-only redeploy: native-compile just the `pieria` binary and drop it into the installed
-// bin/ without rebuilding the daemon and gateway. Uses Copy (not Sync) so it never deletes the
-// sibling daemon/gateway binaries, version stamp, or harness assets already in PIERIA_HOME. For a
-// full, consistent distribution (all three binaries + harness) use :daemon:deployLocal instead.
+// Copy the CLI into an existing install without clearing its other files.
 val deployLocal by tasks.registering(Copy::class) {
 	group = "distribution"
 	description = "Native-compile only the CLI and copy the pieria binary into ~/.local/share/pieria/bin."
-	dependsOn(tasks.named("nativeCompile"))
-	from(tasks.named("nativeCompile")) {
-		include("pieria", "pieria.exe")
+	dependsOn("cliDist")
+	from(layout.buildDirectory.dir("distributions/pieria-cli")) {
+		include("bin/pieria", "bin/pieria.exe", "bin/version.txt")
 	}
 	val home = providers.environmentVariable("PIERIA_HOME").orElse(
 		providers.systemProperty("user.home").map { "$it/.local/share/pieria" }
 	)
-	into(home.map { "$it/bin" })
+	into(home)
 	// Replacing the installed binary invalidates AMFI's signature cache for that path, so macOS SIGKILLs
 	// the next exec (`Killed: 9`). Re-sign the fresh `pieria` ad-hoc so it launches without a manual
-	// codesign step. Mirrors :daemon reSignAdhocMacOs; ProcessBuilder keeps it configuration-cache safe.
+	// codesign step.
 	doLast {
 		if (providers.systemProperty("os.name").orElse("").get().lowercase().contains("mac")) {
-			val bin = destinationDir.resolve("pieria")
+			val bin = destinationDir.resolve("bin/pieria")
 			if (bin.isFile) {
 				val proc = ProcessBuilder("codesign", "--force", "--sign", "-", bin.absolutePath)
 					.redirectErrorStream(true)
@@ -125,5 +123,19 @@ val deployLocal by tasks.registering(Copy::class) {
 				logger.lifecycle("pieria: re-signed ${bin.name} ad-hoc (macOS AMFI)")
 			}
 		}
+	}
+}
+
+// Local and release archives use the same CLI-only layout.
+val cliDist by tasks.registering(Sync::class) {
+	group = "distribution"
+	description = "Stage the native Pieria CLI and its version stamp."
+	into(layout.buildDirectory.dir("distributions/pieria-cli"))
+	from(tasks.named("nativeCompile")) {
+		into("bin")
+		include("pieria", "pieria.exe")
+	}
+	from(stageVersion) {
+		into("bin")
 	}
 }

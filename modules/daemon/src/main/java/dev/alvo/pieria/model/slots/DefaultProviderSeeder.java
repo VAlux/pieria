@@ -2,6 +2,7 @@ package dev.alvo.pieria.model.slots;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -9,8 +10,7 @@ import java.util.UUID;
 
 /**
  * Creates the shipped local Ollama provider and the three slot primaries on a first start, when no
- * provider has been saved yet. It reads no configuration: provider settings left in an old config
- * file are not imported.
+ * provider has been saved yet. The seed URL can be set for a fresh deployment.
  */
 @Component
 public class DefaultProviderSeeder {
@@ -30,9 +30,12 @@ public class DefaultProviderSeeder {
   private static final Logger LOGGER = LoggerFactory.getLogger(DefaultProviderSeeder.class);
 
   private final ProviderRepository repo;
+  private final String baseUrl;
 
-  public DefaultProviderSeeder(ProviderRepository repo) {
+  public DefaultProviderSeeder(ProviderRepository repo,
+                               @Value("${pieria.model.seed-ollama-url:" + BASE_URL + "}") String baseUrl) {
     this.repo = repo;
+    this.baseUrl = baseUrl;
   }
 
   private static ModelAssignment primary(Slot slot, String providerId, String model, Integer dimension) {
@@ -48,13 +51,13 @@ public class DefaultProviderSeeder {
       return;
     }
     String id = UUID.randomUUID().toString();
-    ProviderConnection provider = new ProviderConnection(id, NAME, ProviderDialect.OPENAI, BASE_URL, API_KEY,
+    ProviderConnection provider = new ProviderConnection(id, NAME, ProviderDialect.OPENAI, baseUrl, API_KEY,
       API_VERSION, MAX_CONCURRENT_CALLS);
     repo.seed(provider, List.of(
       primary(Slot.SMALL, id, SMALL_MODEL, null),
       primary(Slot.BIG, id, BIG_MODEL, null),
       primary(Slot.EMBEDDING, id, EMBEDDING_MODEL, EMBEDDING_DIMENSION)));
     LOGGER.info("created the default model provider '{}' at {}: small={}, big={}, embedding={} ({} dimensions)",
-      NAME, BASE_URL, SMALL_MODEL, BIG_MODEL, EMBEDDING_MODEL, EMBEDDING_DIMENSION);
+      NAME, baseUrl, SMALL_MODEL, BIG_MODEL, EMBEDDING_MODEL, EMBEDDING_DIMENSION);
   }
 }

@@ -34,6 +34,7 @@ export interface StatusResponse {
   port?: number;
   apiVersion?: number;
   daemonVersion?: string;
+  dockerMode?: boolean;
   restart?: { supported: boolean; mechanism: string | null };
 }
 

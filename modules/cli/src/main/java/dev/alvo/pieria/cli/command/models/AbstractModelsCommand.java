@@ -44,7 +44,7 @@ abstract class AbstractModelsCommand implements Callable<Integer> {
       return run(new ModelsClient(url, BuildInfo.clientIdentity()));
     } catch (DaemonUnavailableException e) {
       log.error("Pieria daemon is not reachable at {}.", url);
-      log.error("Start it with 'pieria start'.");
+      log.error("Start it with 'docker compose up -d'.");
       return 3;
     } catch (DaemonNotFoundException e) {
       log.error(message(e, "Not found."));

@@ -21,7 +21,6 @@ class OpenCodeInstallerTests {
       Scope.PROJECT,
       tmp.resolve("proj"),
       tmp.resolve("user"),
-      "/opt/pieria/bin/pieria-gateway",
       "/opt/pieria/bin/pieria",
       profile,
       "http://127.0.0.1:8077",
@@ -40,7 +39,8 @@ class OpenCodeInstallerTests {
     // MCP server as a local command array.
     var server = config.path("mcp").path("pieria");
     assertThat(server.path("type").asString()).isEqualTo("local");
-    assertThat(server.path("command").get(0).asString()).isEqualTo("/opt/pieria/bin/pieria-gateway");
+    assertThat(server.path("command").get(1).asString()).isEqualTo("mcp");
+    assertThat(server.path("command").get(0).asString()).isEqualTo("/opt/pieria/bin/pieria");
     assertThat(server.path("env").path("PIERIA_DAEMON_URL").asString()).isEqualTo("http://127.0.0.1:8077");
     assertThat(server.path("env").path("PIERIA_PROFILE").asString()).isEqualTo("myproj");
 

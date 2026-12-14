@@ -4,9 +4,7 @@ import java.nio.file.Path;
 
 /**
  * The per-OS seam for {@code pieria update}. Adding an OS means implementing this interface and
- * registering it in {@link PlatformSupport#detect()} — no caller changes. Service start/stop is
- * intentionally not here: it is already abstracted by {@code DaemonProcessController}
- * (launchd / systemd / Scheduled Task / spawn).
+ * registering it in {@link PlatformSupport#detect()}.
  */
 public interface Platform {
 

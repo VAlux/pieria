@@ -128,7 +128,7 @@ class StatusControllerTests {
       return new StatusService(setupService, storage, pieria, store,
         new org.springframework.mock.env.MockEnvironment(), new dev.alvo.pieria.daemon.DaemonSupervisor(),
         new ModelSlotsService(registry, slots, new ProviderProbeService(new InMemoryProviderRepository()),
-          Clock.systemUTC()));
+          Clock.systemUTC()), new dev.alvo.pieria.config.DockerMode(false));
     }
 
     private static Path createTempRoot() {

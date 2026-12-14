@@ -63,7 +63,7 @@ public final class TestRegistry {
 
   private static ModelSlotRegistry started(ProviderRepository repo, ModelSlots slots) {
     ModelSlotRegistry registry = new ModelSlotRegistry(repo, new SlotMemberFactory(WikiProperties.DEFAULT), slots,
-      new DefaultProviderSeeder(repo), new ProviderProbeService(repo));
+      new DefaultProviderSeeder(repo, DefaultProviderSeeder.BASE_URL), new ProviderProbeService(repo));
     registry.start();
     return registry;
   }

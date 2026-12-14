@@ -1,15 +1,10 @@
 # Embedded sqlite-vec extension
 
 The Pieria daemon performs vector search through the [`sqlite-vec`](https://github.com/asg017/sqlite-vec)
-loadable extension. Because the xerial `sqlite-jdbc` driver loads its **own** SQLite engine as a
-runtime JNI library, sqlite-vec cannot be statically linked into the GraalVM native image — it must
-be a loadable `vec0` extension that the daemon loads by absolute path at startup.
-
-To keep the distribution a single self-contained artifact, the build **embeds** the platform
-extensions as classpath resources (`native/<os>-<arch>/vec0.<suffix>`) into both the native image
-and the boot jar. At startup `VecExtensionResolver` extracts the binary matching the host OS+arch to
-the app-data runtime directory and `DataSourceConfig` loads it. No sidecar file ships next to the
-binary.
+loadable extension. The xerial `sqlite-jdbc` driver loads its SQLite engine as a runtime JNI
+library. The daemon JAR embeds the platform extensions in `native/<os>-<arch>/vec0.<suffix>`.
+At startup `VecExtensionResolver` extracts the extension for the running platform into the
+runtime directory and `DataSourceConfig` loads it by absolute path.
 
 ## Layout
 
@@ -37,7 +32,7 @@ curl -sL https://github.com/asg017/sqlite-vec/releases/download/v0.1.9/sqlite-ve
   | tar -xz -C packaging/native/macos-aarch64 vec0.dylib
 ```
 
-A native image only needs the host OS+arch; the boot jar can carry several so one jar runs anywhere.
+The daemon image includes the extension for its target architecture. A local JAR can carry several platforms.
 If a build supplies no extension for the host platform, it still succeeds and the daemon degrades to
 FTS + keyed lookup at runtime (with a warning).
 
@@ -60,7 +55,7 @@ classpath resources
 (`native/<os>-<arch>/{libtree-sitter,tree-sitter-*}.<suffix>`). At startup `TreeSitterLibraryResolver`
 extracts the host-platform ones to the runtime dir and `TreeSitterEngine` loads them by absolute path.
 
-Native distribution builds use pinned reproducible sources:
+The daemon image builds Tree-sitter from pinned sources:
 
 - Tree-sitter core 0.25.10
 - Java grammar 0.23.5
@@ -95,10 +90,9 @@ Outputs are written to
 on macOS/Linux or `cl.exe` on Windows; set `CC` to select another compatible compiler. External
 scanners are included where required, and TypeScript plus TSX are linked into one library.
 
-`nativeCompile`, `nativeDist`, and `deployLocal` depend on this task and stage its outputs ahead of
-any prebuilt fallback under `packaging/native/`. The release workflow invokes the same task, runs all
-real grammar fixtures against its outputs, and then builds the distribution, ensuring local installs
-and release artifacts carry the same pack set.
+The daemon image builds the libraries for its target architecture before it packages the JAR.
+Both CI and image builds use the same Gradle task. Offline development can use prebuilt libraries
+under `packaging/native/<os>-<arch>/`.
 
 The language packs cover every extension in `DiscoveryConfig.DEFAULT_SOURCE_EXTENSIONS`: Java,
 Kotlin, Scala, JavaScript/JSX, TypeScript/TSX, SCSS, Python, Go, Rust, Ruby, PHP, C#, C, C++, and

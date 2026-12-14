@@ -52,7 +52,7 @@ abstract class AbstractHarvestCommand implements Callable<Integer> {
       return run(new HarvestClient(url, BuildInfo.clientIdentity()));
     } catch (DaemonUnavailableException e) {
       log.error("Pieria daemon is not reachable at {}.", url);
-      log.error("Start it with 'pieria start'.");
+      log.error("Start it with 'docker compose up -d'.");
       return 3;
     } catch (DaemonNotFoundException e) {
       String detail = e.daemonMessage();

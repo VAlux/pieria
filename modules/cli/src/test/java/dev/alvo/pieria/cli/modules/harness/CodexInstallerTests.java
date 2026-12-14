@@ -24,7 +24,6 @@ class CodexInstallerTests {
       Scope.PROJECT,
       tmp.resolve("proj"),
       tmp.resolve("user"),
-      "/opt/pieria/bin/pieria-gateway",
       "/opt/pieria/bin/pieria",
       profile,
       "http://127.0.0.1:8077",
@@ -40,7 +39,8 @@ class CodexInstallerTests {
 
     ObjectNode config = toml.load(installer.configFile(ctx));
     assertThat(config.path("mcp_servers").path("pieria").path("command").asString())
-      .isEqualTo("/opt/pieria/bin/pieria-gateway");
+      .isEqualTo("/opt/pieria/bin/pieria");
+    assertThat(config.path("mcp_servers").path("pieria").path("args").get(0).asString()).isEqualTo("mcp");
     assertThat(config.path("mcp_servers").path("pieria").path("env").path("PIERIA_DAEMON_URL").asString())
       .isEqualTo("http://127.0.0.1:8077");
     assertThat(config.has("hooks")).isFalse();

@@ -51,7 +51,7 @@ public final class DaemonStatusCommand implements Callable<Integer> {
       return 5;
     } catch (DaemonUnavailableException e) {
       log.error("Pieria daemon is not reachable at {}.", url);
-      log.error("Start it with 'pieria start'.");
+      log.error("From the directory containing compose.yaml, run `docker compose up -d`.");
       return 3;
     }
   }

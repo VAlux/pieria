@@ -129,7 +129,7 @@ class NowCommandTests {
 
     assertThat(out.code).isEqualTo(3);
     assertThat(out.stderr).contains("Pieria daemon is not reachable at")
-      .contains("Start it with 'pieria start' and re-run 'pieria now'.");
+      .contains("Start it with 'docker compose up -d' and re-run 'pieria now'.");
   }
 
   private Captured run(StubDaemon daemon, String... args) {

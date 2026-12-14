@@ -48,6 +48,7 @@ public final class StubDaemon implements AutoCloseable {
     try {
       HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
       StubDaemon stub = new StubDaemon(server);
+      stub.stub("/pieria-status", 200, "{}");
       server.createContext("/", stub::handle);
       server.start();
       return stub;

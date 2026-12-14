@@ -1,6 +1,7 @@
 package dev.alvo.pieria.api.controller;
 
 import dev.alvo.pieria.config.AppDataPathResolver;
+import dev.alvo.pieria.config.DockerMode;
 import dev.alvo.pieria.config.GlobalConfigService;
 import dev.alvo.pieria.config.schema.ConfigSchemaService;
 import dev.alvo.pieria.config.toml.ConfigCodec;
@@ -38,13 +39,15 @@ public class GlobalConfigController {
   private final GlobalConfigService configService;
   private final ConfigSchemaService schemaService;
   private final AppDataPathResolver pathResolver;
+  private final DockerMode docker;
 
   public GlobalConfigController(GlobalConfigService configService,
                                 ConfigSchemaService schemaService,
-                                AppDataPathResolver pathResolver) {
+                                AppDataPathResolver pathResolver, DockerMode docker) {
     this.configService = configService;
     this.schemaService = schemaService;
     this.pathResolver = pathResolver;
+    this.docker = docker;
   }
 
   /**
@@ -63,7 +66,7 @@ public class GlobalConfigController {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("entries", configService.effective());
     body.put("configFile", pathResolver.resolve().configDir().resolve(PROPERTIES_FILE).toString());
-    body.put("restartCommand", RESTART_COMMAND);
+    body.put("restartCommand", docker.enabled() ? DockerMode.RESTART_COMMAND : RESTART_COMMAND);
     return ConfigCodec.toNode(body);
   }
 

@@ -2,6 +2,7 @@ package dev.alvo.pieria.status;
 
 import dev.alvo.pieria.api.ApiVersion;
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.config.DockerMode;
 import dev.alvo.pieria.config.StorageProperties;
 import dev.alvo.pieria.daemon.DaemonSupervisor;
 import dev.alvo.pieria.model.slots.ModelSlotsService;
@@ -33,6 +34,7 @@ public class StatusService {
   private final DaemonSupervisor supervisor;
   private final ModelSlotsService models;
   private final String daemonVersion;
+  private final DockerMode docker;
 
   public StatusService(BootstrapService setupService,
                        StorageProperties storage,
@@ -40,7 +42,7 @@ public class StatusService {
                        MemoryStore store,
                        Environment environment,
                        DaemonSupervisor supervisor,
-                       ModelSlotsService models) {
+                       ModelSlotsService models, DockerMode docker) {
     this.setupService = setupService;
     this.storage = storage;
     this.pieria = pieria;
@@ -48,6 +50,7 @@ public class StatusService {
     this.environment = environment;
     this.supervisor = supervisor;
     this.models = models;
+    this.docker = docker;
     String version = StatusService.class.getPackage().getImplementationVersion();
     this.daemonVersion = version == null || version.isBlank() ? "dev" : version;
   }
@@ -64,11 +67,12 @@ public class StatusService {
       models.slots(),
       outboxDepth.isPresent() ? outboxDepth.getAsLong() : null,
       state,
-      pieria.daemon().host(),
+      docker.enabled() ? DockerMode.BIND_ADDRESS : pieria.daemon().host(),
       boundPort(),
       ApiVersion.CURRENT,
       daemonVersion,
-      supervisor.mechanism());
+      docker.enabled() ? null : supervisor.mechanism(),
+      docker.enabled());
   }
 
   /** The port actually listened on; differs from the configured one when it was set to 0. */
@@ -97,6 +101,7 @@ public class StatusService {
     int port,
     int apiVersion,
     String daemonVersion,
-    String restartMechanism) {
+    String restartMechanism,
+    boolean dockerMode) {
   }
 }

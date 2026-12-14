@@ -3,14 +3,12 @@ set -euo pipefail
 
 # End-to-end smoke test for packaging/install.sh without a real GitHub release.
 #
-# Builds a stand-in release (dummy daemon/gateway binaries + tarball + checksums),
-# serves it over a local HTTP server, runs the installer into throwaway dirs with
-# --no-service, and asserts the binaries and PATH symlinks landed. Also exercises
-# the --dry-run path. Nothing touches your real ~/.local or any OS service.
+# Serves a stand-in CLI archive and checksum over loopback, then exercises
+# installation and dry-run behavior in a temporary directory.
 #
 # Usage: bash packaging/test-install.sh
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 INSTALLER="$SCRIPT_DIR/install.sh"
 
 [[ -f "$INSTALLER" ]] || { echo "error: cannot find install.sh next to this script" >&2; exit 1; }
@@ -28,14 +26,14 @@ case "$(uname -m)" in
 	*) echo "error: unsupported arch $(uname -m)" >&2; exit 1 ;;
 esac
 PLATFORM="$OS-$ARCH"
-TARBALL="pieria-$PLATFORM.tar.gz"
+TARBALL="pieria-cli-$PLATFORM.tar.gz"
 
 # The installer refuses platforms with no published release build. This tester
 # serves its own stand-in archive, so on such a host it opts back in explicitly.
 # Single word or empty, so it can be passed unquoted below.
 EXTRA_FLAG=""
-case " macos-aarch64 linux-x86_64 " in
-	*" $PLATFORM "*) ;;
+case "$PLATFORM" in
+	macos-aarch64|linux-x86_64) ;;
 	*) EXTRA_FLAG="--allow-unsupported" ;;
 esac
 
@@ -65,13 +63,11 @@ check() {  # check <description> <test-expression...>
 
 # --- build the stand-in release ---------------------------------------------
 echo "==> building stand-in release for $PLATFORM"
-mkdir -p "$REL" "$WORK/stage/bin" "$WORK/stage/console"
-printf '#!/bin/sh\necho "pieria stub $*"\n'         > "$WORK/stage/bin/pieria"
-printf '#!/bin/sh\necho "pieria-daemon stub $*"\n'  > "$WORK/stage/bin/pieria-daemon"
-printf '#!/bin/sh\necho "pieria-gateway stub $*"\n' > "$WORK/stage/bin/pieria-gateway"
-chmod +x "$WORK/stage/bin/"*
-printf '<!doctype html><title>Pieria Console</title>\n' > "$WORK/stage/console/index.html"
-tar -czf "$REL/$TARBALL" -C "$WORK/stage" bin console
+mkdir -p "$REL" "$WORK/stage/bin"
+printf '#!/bin/sh\necho "pieria stub $*"\n' > "$WORK/stage/bin/pieria"
+printf 'v-test\n' > "$WORK/stage/bin/version.txt"
+chmod +x "$WORK/stage/bin/pieria"
+tar -czf "$REL/$TARBALL" -C "$WORK/stage" bin
 if command -v shasum >/dev/null 2>&1; then
 	( cd "$REL" && shasum -a 256 "$TARBALL" > checksums.txt )
 else
@@ -96,21 +92,16 @@ echo "==> serving $REL at $BASE (pid $SERVER_PID)"
 echo "==> dry-run"
 DRY_OUT="$(PIERIA_BASE_URL="$BASE" bash "$INSTALLER" --home "$HOME_DIR" --bin-dir "$BIN_DIR" --no-service $EXTRA_FLAG --dry-run)"
 check "dry-run resolves the platform tarball" grep -q "$TARBALL" <<<"$DRY_OUT"
-check "dry-run wrote nothing to home" bash -c "[[ ! -e '$HOME_DIR/bin/pieria-daemon' ]]"
+check "dry-run wrote nothing to the install root" test ! -e "$HOME_DIR/bin/pieria"
 
 # --- real install (no service) -----------------------------------------------
 echo "==> install"
 INSTALL_OUT="$(PIERIA_BASE_URL="$BASE" bash "$INSTALLER" --home "$HOME_DIR" --bin-dir "$BIN_DIR" --no-service $EXTRA_FLAG)"
 check "checksum verified line printed"   grep -q "checksum verified" <<<"$INSTALL_OUT"
+check "legacy daemon absent" test ! -e "$HOME_DIR/bin/pieria-daemon"
+check "legacy gateway absent" test ! -e "$HOME_DIR/bin/pieria-gateway"
 check "cli binary installed"             test -x "$HOME_DIR/bin/pieria"
-check "daemon binary installed"          test -x "$HOME_DIR/bin/pieria-daemon"
-check "gateway binary installed"         test -x "$HOME_DIR/bin/pieria-gateway"
-check "console installed"                test -f "$HOME_DIR/console/index.html"
 check "cli symlinked onto PATH dir"      test -L "$BIN_DIR/pieria"
-check "daemon symlinked onto PATH dir"   test -L "$BIN_DIR/pieria-daemon"
-check "gateway symlinked onto PATH dir"  test -L "$BIN_DIR/pieria-gateway"
-check "gateway symlink resolves"         test -x "$BIN_DIR/pieria-gateway"
-check "next-steps shows harness install" grep -q "pieria harness install" <<<"$INSTALL_OUT"
 check "installed binary runs"            bash -c "'$BIN_DIR/pieria' --version | grep -q 'pieria stub'"
 
 # --- idempotency -------------------------------------------------------------
@@ -153,7 +144,7 @@ echo "==> --allow-unsupported proceeds and reports a missing asset clearly"
 FORCED_OUT="$(PATH="$WORK/fakebin:$PATH" PIERIA_BASE_URL="$BASE" bash "$INSTALLER" \
 	--home "$WORK/home4" --bin-dir "$WORK/bin4" --no-service --allow-unsupported 2>&1)" || true
 check "--allow-unsupported warns and continues" grep -q "continuing because --allow-unsupported" <<<"$FORCED_OUT"
-check "missing asset names the archive"         grep -q "could not download pieria-macos-x86_64.tar.gz" <<<"$FORCED_OUT"
+check "missing asset names the archive"         grep -q "could not download pieria-cli-macos-x86_64.tar.gz" <<<"$FORCED_OUT"
 
 # The flag's value is used in an arithmetic test, which re-evaluates a word like
 # "true" as a variable name and would abort under `set -u` if left unnormalized.

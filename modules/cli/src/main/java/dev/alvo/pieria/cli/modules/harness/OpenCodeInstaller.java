@@ -147,7 +147,8 @@ public final class OpenCodeInstaller implements HarnessInstaller {
     ObjectNode server = json.newObject();
     server.put("type", "local");
     ArrayNode command = json.newArray();
-    command.add(ctx.gatewayCommand());
+    command.add(ctx.cliCommand());
+    command.add("mcp");
     server.set("command", command);
     ObjectNode env = json.newObject();
     env.put("PIERIA_DAEMON_URL", ctx.daemonUrl());

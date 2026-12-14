@@ -21,16 +21,14 @@ class LocalDistSourceTests {
 
   @Test
   void resolvesValidNativeDist(@TempDir Path tmp) throws IOException {
-    for (String name : BinarySource.BINARIES) {
-      touch(tmp.resolve("bin").resolve(name));
-    }
+    touch(tmp.resolve("bin/pieria"));
     StagedDist dist = new LocalDistSource(tmp, platform).resolve();
     assertThat(dist.binDir()).isEqualTo(tmp.resolve("bin"));
   }
 
   @Test
   void rejectsMissingBinary(@TempDir Path tmp) throws IOException {
-    touch(tmp.resolve("bin").resolve("pieria"));
+    touch(tmp.resolve("bin/pieria-daemon"));
     assertThatThrownBy(() -> new LocalDistSource(tmp, platform).resolve())
       .isInstanceOf(UpdateException.class)
       .hasMessageContaining("missing");

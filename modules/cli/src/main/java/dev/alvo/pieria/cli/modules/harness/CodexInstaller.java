@@ -178,7 +178,8 @@ public final class CodexInstaller implements HarnessInstaller {
 
   private ObjectNode mcpServerNode(WiringContext ctx) {
     ObjectNode server = toml.newObject();
-    server.put("command", ctx.gatewayCommand());
+    server.put("command", ctx.cliCommand());
+    server.putArray("args").add("mcp");
     ObjectNode env = toml.newObject();
     env.put("PIERIA_DAEMON_URL", ctx.daemonUrl());
     env.put("PIERIA_HARNESS", "codex");

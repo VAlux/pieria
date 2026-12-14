@@ -1,0 +1,11 @@
+services:
+  daemon:
+    build:
+      context: .
+      dockerfile: packaging/docker/daemon.Dockerfile
+      args:
+        PIERIA_VERSION: ${PIERIA_VERSION:-dev}
+  console:
+    build:
+      context: .
+      dockerfile: packaging/docker/console.Dockerfile

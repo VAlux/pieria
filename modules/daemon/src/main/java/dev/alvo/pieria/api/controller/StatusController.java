@@ -47,6 +47,6 @@ public class StatusController {
       status.port(),
       status.apiVersion(),
       status.daemonVersion(),
-      new StatusResponse.Restart(status.restartMechanism() != null, status.restartMechanism()));
+      new StatusResponse.Restart(status.restartMechanism() != null, status.restartMechanism()), status.dockerMode());
   }
 }

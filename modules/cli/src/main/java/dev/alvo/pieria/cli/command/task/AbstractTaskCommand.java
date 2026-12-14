@@ -33,7 +33,7 @@ abstract class AbstractTaskCommand implements Callable<Integer> {
       return run(client);
     } catch (DaemonUnavailableException e) {
       log.error("Pieria daemon is not reachable at {}.", url);
-      log.error("Start it with 'pieria start'.");
+      log.error("Start it with 'docker compose up -d'.");
       return 3;
     } catch (DaemonNotFoundException e) {
       log.error("No such task. It may have finished and been evicted, or the daemon was restarted.");

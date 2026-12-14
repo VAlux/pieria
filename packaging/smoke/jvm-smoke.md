@@ -1,22 +1,12 @@
-# JVM Packaging Smoke
+# Packaging smoke tests
 
-Build the packaged JVM artifacts and assemble the local distribution:
+The release workflow tests both Compose images on Linux AMD64 and ARM64. It also installs and updates each native CLI archive and opens an MCP session with the resulting executable.
 
-```sh
-./gradlew :daemon:jvmDist
-```
-
-Start the daemon against a temporary database:
+To build the images from the checkout and inspect the daemon:
 
 ```sh
-TMPDIR=$(mktemp -d)
-PIERIA_JAVA_OPTS="-Dpieria.db.path=$TMPDIR/pieria.db -Dpieria.app-data.root=$TMPDIR/data -Dpieria.app-data.config-dir=$TMPDIR/config -Dpieria.app-data.logs-dir=$TMPDIR/logs -Dpieria.app-data.runtime-dir=$TMPDIR/run -Dpieria.first-run.check-models=false" \
-  daemon/build/distributions/pieria-jvm/bin/pieria-daemon
+docker compose -f compose.yaml -f packaging/docker/build.compose.yaml up --build -d
+curl http://127.0.0.1:8077/pieria-status
 ```
 
-In another shell, check health and run the gateway command shape:
-
-```sh
-curl -fsS http://127.0.0.1:8077/pieria-health
-PIERIA_DAEMON_URL=http://127.0.0.1:8077 daemon/build/distributions/pieria-jvm/bin/pieria-gateway
-```
+For an isolated smoke test with a fake model provider, see `.github/scripts/smoke-compose.sh` and the inputs supplied by the release workflow.

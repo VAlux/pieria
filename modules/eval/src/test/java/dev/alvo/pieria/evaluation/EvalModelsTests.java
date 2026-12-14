@@ -63,7 +63,7 @@ class EvalModelsTests {
     ModelSlots slots = new ModelSlots(new PieriaProperties(null, null, null, null, null, null), Clock.systemUTC());
     ProviderProbeService probe = new ProviderProbeService(repo);
     registry = new ModelSlotRegistry(repo, new SlotMemberFactory(WikiProperties.DEFAULT), slots,
-      new DefaultProviderSeeder(repo), probe);
+      new DefaultProviderSeeder(repo, stubUrl), probe);
     registry.start();
     service = new ModelSlotsService(registry, slots, probe, Clock.systemUTC());
   }

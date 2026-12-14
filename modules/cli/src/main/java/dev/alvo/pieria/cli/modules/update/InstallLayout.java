@@ -73,7 +73,4 @@ public final class InstallLayout {
     return binDir;
   }
 
-  public Path consoleDir() {
-    return binDir.getParent().resolve("console");
-  }
 }

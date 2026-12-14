@@ -7,8 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Locates the Pieria install root ({@code PIERIA_HOME}) and the {@code pieria-gateway}/{@code pieria}
- * executables. Resolution mirrors the packaging conventions in {@code packaging/install.sh}:
+ * Locates the Pieria install root ({@code PIERIA_HOME}) and the {@code pieria} executable. Resolution mirrors the packaging conventions in {@code packaging/install.sh}:
  *
  * <ol>
  *   <li>{@code PIERIA_HOME} environment variable, if set;</li>
@@ -62,17 +61,7 @@ public final class PathResolver {
     return InstallHome.defaultHome(env, userHome, windows);
   }
 
-  /**
-   * Absolute path to the {@code pieria-gateway} executable for the MCP {@code command}.
-   */
-  public String gatewayCommand() {
-    return resolveExecutable(windows ? "pieria-gateway.exe" : "pieria-gateway");
-  }
-
-  /**
-   * Absolute path to the {@code pieria} CLI executable — the command a harness invokes for hooks.
-   * Mirrors {@link #gatewayCommand()}.
-   */
+  /** Absolute path to the CLI executable used by MCP and lifecycle hooks. */
   public String cliCommand() {
     return resolveExecutable(windows ? "pieria.exe" : "pieria");
   }

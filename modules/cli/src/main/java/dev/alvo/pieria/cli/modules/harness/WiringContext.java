@@ -9,7 +9,6 @@ import java.nio.file.Path;
  * @param scope          project- vs user-level config target
  * @param projectDir     the project/repo directory (used for project scope)
  * @param userHome       the user home directory (used for user scope)
- * @param gatewayCommand absolute path to the {@code pieria-gateway} executable for the MCP command
  * @param cliCommand     absolute path to the {@code pieria} executable, invoked by lifecycle hooks
  * @param profile        explicit profile slug, or null/blank to leave empty for auto-derivation
  * @param daemonUrl      daemon base URL injected into the MCP server env
@@ -20,7 +19,6 @@ public record WiringContext(
   Scope scope,
   Path projectDir,
   Path userHome,
-  String gatewayCommand,
   String cliCommand,
   String profile,
   String daemonUrl,

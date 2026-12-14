@@ -15,7 +15,7 @@ class DefaultProviderSeederTests {
   void freshInstallSeedsShippedDefaults() {
     InMemoryProviderRepository repo = new InMemoryProviderRepository();
 
-    new DefaultProviderSeeder(repo).seedIfEmpty();
+    new DefaultProviderSeeder(repo, DefaultProviderSeeder.BASE_URL).seedIfEmpty();
 
     assertThat(repo.providers()).hasSize(1);
     ProviderConnection provider = repo.providers().getFirst();
@@ -53,7 +53,7 @@ class DefaultProviderSeederTests {
     repo.insertProvider(new ProviderConnection(null, "mine", ProviderDialect.OPENAI, "https://api.example.com",
       "k", "", 4));
 
-    new DefaultProviderSeeder(repo).seedIfEmpty();
+    new DefaultProviderSeeder(repo, DefaultProviderSeeder.BASE_URL).seedIfEmpty();
 
     assertThat(repo.providers()).extracting(ProviderConnection::name).containsExactly("mine");
     assertThat(repo.assignments()).isEmpty();

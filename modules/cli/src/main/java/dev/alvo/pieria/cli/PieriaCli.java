@@ -11,6 +11,7 @@ import dev.alvo.pieria.cli.command.daemon.DaemonStopCommand;
 import dev.alvo.pieria.cli.command.harness.HarnessCommand;
 import dev.alvo.pieria.cli.command.hook.HookCommand;
 import dev.alvo.pieria.cli.command.init.OnboardCommand;
+import dev.alvo.pieria.cli.command.mcp.McpCommand;
 import dev.alvo.pieria.cli.command.models.ModelsCommand;
 import dev.alvo.pieria.cli.command.profile.ProfileCommand;
 import dev.alvo.pieria.cli.command.now.NowCommand;
@@ -21,8 +22,8 @@ import picocli.CommandLine;
 import picocli.CommandLine.Command;
 
 /**
- * {@code pieria} — the user-facing front door to Pieria. A short-lived, human-invoked CLI, distinct
- * from the long-lived daemon and the per-session MCP gateway. Most commands are grouped as
+ * Host entry point for Pieria commands, harness hooks, and the stdio MCP server.
+ * Most commands are grouped as
  * {@code pieria <noun> <verb>}; daemon lifecycle verbs ({@code status}, {@code start}, {@code stop},
  * {@code restart}, {@code logs}) sit at the root for quick access.
  */
@@ -33,6 +34,7 @@ import picocli.CommandLine.Command;
   description = "Persistent memory layer for AI agents.",
   subcommands = {
     HarnessCommand.class,
+    McpCommand.class,
     ProfileCommand.class,
     ClusterCommand.class,
     OnboardCommand.class,
@@ -57,7 +59,10 @@ public final class PieriaCli implements Runnable {
 
   static void main(String[] args) {
     int exitCode = new CommandLine(new PieriaCli()).execute(args);
-    System.exit(exitCode);
+    // On success the MCP SDK keeps its stdio threads alive until the client closes stdin.
+    if (exitCode != 0) {
+      System.exit(exitCode);
+    }
   }
 
   @Override

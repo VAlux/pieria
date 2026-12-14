@@ -82,6 +82,10 @@ public final class OnboardCommand implements Callable<Integer> {
   @Option(names = "--config-dir", description = "Directory holding the global config.toml (default: $PIERIA_CONFIG_DIR or the OS config dir).")
   Path configDir;
 
+  @Option(names = "--path-map", arity = "2", paramLabel = "ROOT",
+    description = "Map a host root to its absolute Linux container mount point (HOST_ROOT CONTAINER_ROOT, repeatable).")
+  List<String> pathMappings = new ArrayList<>();
+
   @Option(names = "--dry-run", description = "List the sources that would be sent, without contacting the daemon.")
   boolean dryRun;
 
@@ -146,6 +150,16 @@ public final class OnboardCommand implements Callable<Integer> {
       return 2;
     }
 
+    try {
+      if (!pathMappings.isEmpty()) {
+        List<OnboardPathMap> mappings = OnboardPathMap.parse(pathMappings);
+        sources = sources.stream().map(source -> source.mapPaths(mappings)).toList();
+      }
+    } catch (IllegalArgumentException e) {
+      log.error("{}", e.getMessage());
+      return 2;
+    }
+
     if (dryRun) {
       log.info("Would seed profile '{}' at {} from {} source(s):", resolvedProfile, url, sources.size());
       for (Source source : sources) {
@@ -154,8 +168,25 @@ public final class OnboardCommand implements Callable<Integer> {
       return 0;
     }
 
-    if (!new HealthClient(url, BuildInfo.clientIdentity()).reachable()) {
+    HealthClient health = new HealthClient(url, BuildInfo.clientIdentity());
+    if (!health.reachable()) {
       return daemonDown(url);
+    }
+    if (pathMappings.isEmpty() && sources.stream().anyMatch(source -> !(source.spec() instanceof SourceSpec.Web))) {
+      try {
+        if (health.status().dockerMode()) {
+          log.error("Mount the repository read-only in Compose and pass --path-map <host-root> <container-root>.");
+          return 2;
+        }
+      } catch (DaemonHttpException e) {
+        if (e.status() != 404) {
+          log.error("Could not check daemon deployment mode: {}", e.getMessage());
+          return 1;
+        }
+      } catch (DaemonClientException e) {
+        log.error("Could not check daemon deployment mode: {}", e.getMessage());
+        return 1;
+      }
     }
     OnboardingClient onboarding = new OnboardingClient(url, BuildInfo.clientIdentity());
     TaskClient tasks = new TaskClient(url, BuildInfo.clientIdentity());
@@ -483,7 +514,7 @@ public final class OnboardCommand implements Callable<Integer> {
 
   private int daemonDown(String url) {
     log.error("Pieria daemon is not reachable at {}.", url);
-    log.error("Start it with 'pieria start' and re-run 'pieria onboard'.");
+    log.error("Start it with 'docker compose up -d' and re-run 'pieria onboard'.");
     return 3;
   }
 
@@ -538,6 +569,20 @@ public final class OnboardCommand implements Callable<Integer> {
 
   /** A source to seed: a human label (for logs) and the wire spec sent to the daemon. */
   private record Source(String label, SourceSpec spec) {
+
+    Source mapPaths(List<OnboardPathMap> mappings) {
+      return new Source(label, switch (spec) {
+        case SourceSpec.Markdown m -> new SourceSpec.Markdown(OnboardPathMap.translate(m.root(), mappings),
+          m.includeAgentDocs(), m.extractionSamples(), m.refresh());
+        case SourceSpec.Text t -> new SourceSpec.Text(OnboardPathMap.translate(t.root(), mappings),
+          t.extractionSamples(), t.refresh());
+        case SourceSpec.Pdf p -> new SourceSpec.Pdf(OnboardPathMap.translate(p.root(), mappings),
+          p.extractionSamples(), p.refresh());
+        case SourceSpec.SourceCode c -> new SourceSpec.SourceCode(OnboardPathMap.translate(c.root(), mappings),
+          c.reindex(), c.summarize(), c.discovery());
+        case SourceSpec.Web w -> w;
+      });
+    }
     String describe() {
       if (spec == null) {
         return label;

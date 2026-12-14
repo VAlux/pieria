@@ -176,7 +176,8 @@ public final class ClaudeCodeInstaller implements HarnessInstaller {
 
   private ObjectNode mcpServerNode(WiringContext ctx) {
     ObjectNode server = json.newObject();
-    server.put("command", ctx.gatewayCommand());
+    server.put("command", ctx.cliCommand());
+    server.putArray("args").add("mcp");
     ObjectNode env = json.newObject();
     env.put("PIERIA_DAEMON_URL", ctx.daemonUrl());
     env.put("PIERIA_HARNESS", "claude-code");

@@ -7,7 +7,7 @@ plugins {
 
 allprojects {
 	group = "dev.alvo"
-	version = "0.2.0.2"
+	version = providers.gradleProperty("pieriaVersion").filter { it.isNotBlank() }.getOrElse("0.2.0.2")
 
 	repositories {
 		mavenCentral()

@@ -76,7 +76,7 @@ class ModelSlotRegistryTests {
 
   private ModelSlotRegistry registry(ModelSlots target) {
     return new ModelSlotRegistry(repo, new SlotMemberFactory(WikiProperties.DEFAULT), target,
-      new DefaultProviderSeeder(repo), new ProviderProbeService(repo));
+      new DefaultProviderSeeder(repo, DefaultProviderSeeder.BASE_URL), new ProviderProbeService(repo));
   }
 
   private static String embeddingBody(int width) {
@@ -408,7 +408,7 @@ class ModelSlotRegistryTests {
     };
     ModelSlotRegistry broken = new ModelSlotRegistry(failing, new SlotMemberFactory(WikiProperties.DEFAULT),
       new ModelSlots(new PieriaProperties(null, null, null, null, null, null), Clock.systemUTC()),
-      new DefaultProviderSeeder(failing), new ProviderProbeService(failing));
+      new DefaultProviderSeeder(failing, DefaultProviderSeeder.BASE_URL), new ProviderProbeService(failing));
 
     assertThatThrownBy(broken::start)
       .isInstanceOf(IllegalStateException.class)

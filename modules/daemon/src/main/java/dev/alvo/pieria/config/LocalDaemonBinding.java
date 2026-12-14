@@ -11,6 +11,12 @@ import java.net.InetAddress;
 @Component
 public class LocalDaemonBinding implements WebServerFactoryCustomizer<AbstractConfigurableWebServerFactory>, Ordered {
 
+  private final DockerMode docker;
+
+  public LocalDaemonBinding(DockerMode docker) {
+    this.docker = docker;
+  }
+
   @Override
   public int getOrder() {
     return LOWEST_PRECEDENCE;
@@ -18,6 +24,10 @@ public class LocalDaemonBinding implements WebServerFactoryCustomizer<AbstractCo
 
   @Override
   public void customize(AbstractConfigurableWebServerFactory factory) {
+    if (docker.enabled()) {
+      factory.setAddress(InetAddress.ofLiteral(DockerMode.BIND_ADDRESS));
+      return;
+    }
     InetAddress address = factory.getAddress();
     if (address == null || !address.isLoopbackAddress()) {
       throw new IllegalArgumentException("'server.address' must be a loopback address in local mode");

@@ -130,20 +130,12 @@ For Azure, model names are your **deployment names**, not model IDs. `pieria mod
 
 ## Building and running
 
+See the [Compose guide](../../docs/DOCKER.md) for deployment. For local JVM development:
+
 ```bash
-# Run locally (requires Ollama on localhost:11434)
 ./gradlew :daemon:bootRun
-
-# Build the executable jar
-./gradlew :daemon:bootJar
-# → modules/daemon/build/libs/pieria.jar
-
-# Build a GraalVM native executable (requires GraalVM 25+)
-./gradlew :daemon:nativeCompile
-# → modules/daemon/build/native/nativeCompile/pieria-daemon
-
-# Run the jar directly
-java -jar modules/daemon/build/libs/pieria.jar
+./gradlew :daemon:bootJar :harvesters:bootJar
+java --enable-native-access=ALL-UNNAMED -jar modules/daemon/build/libs/pieria-daemon.jar
 ```
 
 ## Testing

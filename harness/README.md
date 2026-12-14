@@ -2,7 +2,7 @@
 
 Pieria wires itself into an AI coding harness through two surfaces:
 
-1. **The MCP gateway** — `pieria-gateway`, registered as an MCP server, giving the model the
+1. **The MCP gateway** — `pieria mcp`, registered as an MCP server, giving the model the
    `recall`, `remember`, `list`, and `forget` tools.
 2. **Lifecycle hooks** — the harness invokes `pieria hook <harness> <event>` at session boundaries.
 

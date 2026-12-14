@@ -9,7 +9,7 @@
 > knowledge and memory.
 
 Pieria gives your AI coding tools a shared, long-lived memory. You install it once, it
-runs as a background daemon on `localhost`, and every MCP-capable agent on your machine —
+runs the daemon and console in Docker Compose, and every MCP-capable agent on your machine —
 Claude Code, OpenCode, Codex, and others — reads and writes the same memory store. What
 one tool learns, the next one already knows.
 
@@ -218,7 +218,7 @@ call via the `mode` field.
 - **SQLite + sqlite-vec + FTS5** embedded backend (default); **PostgreSQL + pgvector** for server mode
 - **tree-sitter** for the source-code symbol and call-graph index
 - **picocli** for the CLI, **Flyway** migrations, **JUnit 5** tests, **GraalVM native-image**
-  packaging (JVM fallback)
+  for the host CLI
 
 The repository is split into Gradle modules under `modules/`:
 
@@ -236,54 +236,29 @@ The repository is split into Gradle modules under `modules/`:
 
 ### Quick install
 
-The installer downloads the native `pieria`, `pieria-daemon`, `pieria-gateway`, and
-`pieria-harvest` binaries for your platform, puts them on your `PATH`, and registers the daemon to run per-user
-(launchd on macOS, systemd on Linux, a logon Scheduled Task on Windows). Re-running is safe
-— every step is idempotent.
+Download the matching `compose.yaml` and `checksums.txt` from the [release page](https://github.com/VAlux/pieria/releases). Follow the [Compose setup guide](docs/DOCKER.md) to verify the download, start Pieria and connect Ollama. The console is at [127.0.0.1:8077/console/](http://127.0.0.1:8077/console/).
 
-**macOS / Linux:**
+Install the CLI for MCP, harness hooks and terminal commands.
+
+**macOS ARM64 and Linux x86-64**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/VAlux/pieria/main/packaging/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/VAlux/pieria/main/packaging/install.sh -o install.sh
+bash install.sh --version vX.Y.Z
 ```
 
-**Windows** (PowerShell):
+**Windows x86-64**
 
 ```powershell
-irm https://raw.githubusercontent.com/VAlux/pieria/main/packaging/install.ps1 | iex
+Invoke-WebRequest https://raw.githubusercontent.com/VAlux/pieria/main/packaging/install.ps1 -OutFile install.ps1
+.\install.ps1 -Version vX.Y.Z
 ```
 
-> Inspect any script before piping it to a shell. Both installers take a dry-run flag —
-> `bash install.sh --dry-run` or `.\install.ps1 -DryRun` — which prints every step and
-> resolved URL without changing anything.
-
-Useful flags (the PowerShell equivalents are `-NoService`, `-Version`, `-DryRun`):
-
-```bash
-bash install.sh --no-service     # install binaries only, skip OS service registration
-bash install.sh --version vX.Y.Z # pin a specific release tag
-bash install.sh --help           # full option list
-```
-
-Releases are published for `macos-aarch64`, `linux-x86_64`, and `windows-x86_64`. On any
-other platform the installer stops before downloading and points you at a source build;
-pass `--allow-unsupported`/`-AllowUnsupported` (with `PIERIA_BASE_URL` set to your own
-archive host) to override.
-
-Once installed, the daemon listens on `http://127.0.0.1:8077`. On first start it
-initializes the embedded database, runs migrations, and prints guidance for pulling the
-default Ollama models if they are absent.
-
-The web console is served from `http://127.0.0.1:8077/console/` out of the
-release's `console/` directory. The browser needs no Node.js installation or external asset host.
-
-For console development, run `npm ci` and `npm run dev` in `console/`; Vite
-proxies `/v1`, `/pieria-health`, and `/pieria-status` to the local daemon. Run
-`npm run build` to typecheck and produce the static `console/dist/` artifact.
+Replace `vX.Y.Z` with the Compose release tag. The installers verify the CLI archive checksum and add the executable to your PATH. Use `--dry-run` or `-DryRun` to preview the installation. If you already ran Pieria as a native service, follow the [migration instructions](docs/DOCKER.md#move-an-existing-native-installation).
 
 ### Wire a harness
 
-From inside a project, register the MCP gateway and lifecycle hooks for your tool:
+From inside a project, register `pieria mcp` and the lifecycle hooks for your tool:
 
 ```bash
 pieria harness install claude-code        # or: codex, opencode
@@ -298,8 +273,8 @@ pieria harness list                            # see what's wired
 pieria harness uninstall claude-code           # undo
 ```
 
-Installing wires three things: the MCP gateway server, the lifecycle hooks (session-start
-memory pointer, PreCompact/Stop ingest), and the `/pieria-remember` slash command. The hooks
+Installing wires `pieria mcp`, the lifecycle hooks (session-start memory pointer and
+PreCompact/Stop ingest), and the `/pieria-remember` slash command. The hooks
 fail closed — if the daemon or the model provider is unreachable they silently no-op rather
 than blocking your session.
 
@@ -315,10 +290,11 @@ memory across tools.
 
 A fresh profile starts empty, so `recall` returns nothing until a few sessions have
 accumulated. `pieria onboard` solves this cold start by seeding the profile from sources you
-already have:
+already have. [Mount the repository and map its path](docs/DOCKER.md#mount-a-repository-for-onboarding)
+when the daemon runs in Compose. Pass the same `--path-map` for each local onboarding example below.
 
 ```bash
-pieria onboard                         # content + source-code lanes (the default), run concurrently
+pieria onboard --path-map "$PWD" /repositories/project  # both lanes, run concurrently
 pieria onboard --content               # content lane only: markdown, text, PDF, and web
 pieria onboard --source-code           # code lane only: tree-sitter symbol and call-graph index
 pieria onboard --content --source-code # explicit equivalent of the default
@@ -331,8 +307,7 @@ parsed. After upgrading Pieria to a release with new or updated language packs, 
 `pieria onboard --source-code --reindex` once so previously indexed files are rebuilt with the
 installed grammars.
 
-Local native installations built with `./gradlew :daemon:deployLocal` compile and bundle the same
-pinned grammar set used by release artifacts; no manual grammar installation is required.
+The daemon image includes the pinned grammar set.
 
 With no positional argument it scans the project directory. Give it **targets** and it
 onboards only those, dispatching each by type:
@@ -488,56 +463,26 @@ Each chat becomes one item per day, in `timeZone` (default UTC). `--mode raw` ke
 
 The console's Sources page, at `/console/p/<profile>/sources`, does the same from the browser: add a source from a form built from the harvester's settings, dry-run or run it, sign it in, replace a credential, and read its run history. Installing a harvester stays `pieria harvester install`. To write your own, see [docs/HARVESTERS.md](docs/HARVESTERS.md) and the sample in [harvest-examples/notes](harvest-examples/notes).
 
-Harvesters run with your user's permissions and are not sandboxed, so install only ones you trust. If a source's text would go to a remote model provider, `source add` says so. Harvested memories appear in recall labelled as untrusted. See `pieria source --help` for the other commands.
+Harvesters run with the daemon container’s permissions. Install only ones you trust. If a source's text would go to a remote model provider, `source add` says so. Harvested memories appear in recall labelled as untrusted. See `pieria source --help` for the other commands.
 
 ### Update
 
-One command replaces the installed binaries and console files, then restarts the daemon — no manual
-copying, service juggling, or Gatekeeper workarounds:
-
 ```bash
-pieria update                 # download the latest release for this platform, swap, restart
-pieria update --version vX.Y.Z   # pin a release tag
-pieria update --dry-run       # show exactly what would happen, change nothing
+pieria update --version vX.Y.Z
 ```
 
-It acquires the new distribution first (so a failed download never leaves you serviceless), stops
-the daemon, swaps the console directory and binaries with rollback on failure, restarts the daemon,
-and waits for it to come healthy. The React console is then available at `/console/`.
-
-For the first upgrade from a release whose CLI only swaps binaries, run `pieria update` a second
-time. The first run installs the new CLI and daemon; the second sees the missing console files and
-installs them even though the release version already matches. Alternatively, rerun the platform
-installer for a one-step migration. Later updates install both parts in one run.
-
-A daemon restart is transparent to a running Claude Code session (the gateway reconnects over HTTP)
-— the lifecycle hooks live inside the `pieria` binary itself, so swapping it updates them
-automatically; you only need to relaunch the harness if the **gateway binary** changed.
-
-Two per-platform details it handles for you: on macOS it clears the quarantine attribute and
-ad-hoc-signs the binaries so Gatekeeper doesn't block them; on Windows, where the OS locks a running
-executable, it renames the old binaries aside instead of overwriting them and sweeps the leftovers
-on the next run.
+The updater verifies the matching archive and replaces the CLI. Restart your harness to load the new MCP executable. To update the containers, download the desired release's pinned Compose file, then run `docker compose pull` and `docker compose up -d` from the Compose directory.
 
 ### Build from source
 
-Requires JDK 25 (and GraalVM 25+ for native images).
-
 ```bash
-./gradlew build                 # compile + test + assemble
-./gradlew test                  # run the full test suite
-./gradlew :daemon:bootRun       # run the daemon locally
-./gradlew :daemon:bootJar       # → modules/daemon/build/libs/pieria.jar
-./gradlew :gateway:bootJar      # → modules/gateway/build/libs/pieria-gateway.jar
-./gradlew :daemon:nativeCompile # GraalVM daemon executable
-./gradlew :gateway:nativeCompile
-./gradlew :cli:nativeCompile
-./gradlew :daemon:nativeDist    # assemble the full native distribution
+./gradlew test
+./gradlew :daemon:bootJar :harvesters:bootJar       # JDK 25
+./gradlew :cli:cliDist                             # GraalVM 25
+docker compose -f compose.yaml -f packaging/docker/build.compose.yaml up --build -d
 ```
 
-For the local dev loop, `./gradlew :daemon:deployLocal` builds the native distribution and syncs it
-into `$PIERIA_HOME`, updating your installed Pieria in one step. It is slow and overwrites the
-installed binaries — `./gradlew test` is the fast way to check a change.
+For console development, run `npm ci` and `npm run dev` from `console/`. Vite proxies `/v1`, `/pieria-health`, and `/pieria-status` to the local API endpoint. Use `npm test` and `npm run build` to verify console changes.
 
 ---
 
@@ -545,7 +490,7 @@ installed binaries — `./gradlew test` is the fast way to check a change.
 
 ### MCP tools
 
-Harnesses interact through four model-facing MCP tools:
+Harnesses use these MCP tools:
 
 | MCP tool   | Purpose                                                              |
 |------------|----------------------------------------------------------------------|
@@ -553,6 +498,8 @@ Harnesses interact through four model-facing MCP tools:
 | `remember` | Store a single memory explicitly (bypasses the model pipeline).      |
 | `list`     | List memories (filter by type/session).                              |
 | `forget`   | Mark a memory as no longer valid.                                    |
+| `revisions` | Read assertion revision history and knowledge intervals. |
+| `revise` | Correct assertion content or validity bounds. |
 
 `ingest` is deliberately **not** a tool. Bulk ingestion is driven by harness lifecycle hooks
 (at compaction, on stop, at session end), so the primary agent never burns context designing
@@ -561,7 +508,9 @@ storage queries.
 ### Command line
 
 ```bash
-pieria status | start | stop | restart | logs      # daemon lifecycle
+pieria status                                     # daemon health
+pieria start | stop | restart | logs               # show Compose commands
+pieria mcp                                         # MCP stdio server
 pieria harness install | uninstall | list          # wire an agent harness
 pieria onboard [TARGET...]                         # seed a profile from docs / PDFs / URLs / code
 pieria sleep                                        # consolidate never-slept memories
@@ -570,7 +519,7 @@ pieria assess status | reassess [--wait]           # importance assessment progr
 pieria task [<id>] | task list | task kill <id>    # inspect and control daemon tasks
 pieria config show | config sync                   # inspect / push layered configuration
 pieria models list | provider add|update|remove | slot set|clear-fallback | test   # providers and model slots
-pieria update                                      # self-update binaries and restart
+pieria update                                      # self-update the CLI
 ```
 
 Profiles can nest like folders. Each agent keeps writing to its own profile, and a recall on a
