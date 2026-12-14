@@ -24,6 +24,6 @@ public final class NowResponseConverter implements Converter<NowView, NowRespons
     return new NowResponse.Item(item.memoryId(), item.content(), item.type(), item.profile(), item.sourceLabel(),
       item.importance().wire(), item.importanceSetBy(), AttentionService.anchorView(item.anchor(), item.anchorSetBy()),
       item.urgency(), item.urgent(), item.days(), item.reason(), item.pinned(), item.dismissed(),
-      item.statedOn() == null ? null : item.statedOn().toString(), item.citation());
+      item.statedOn() == null ? null : item.statedOn().toString(), item.citation(), item.generatedBy());
   }
 }

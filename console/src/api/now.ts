@@ -1,4 +1,5 @@
 import type { Citation } from './documents';
+import type { GeneratedBy } from './models';
 import { profilePath, query, request } from './client';
 
 export type Importance = 'high' | 'normal' | 'low';
@@ -33,6 +34,8 @@ export interface NowItem {
   dismissed: boolean;
   statedAt: string | null;
   citation?: Citation | null;
+  /** The model that assessed the memory; null when a rule did or none has yet. */
+  generatedBy?: GeneratedBy | null;
 }
 
 export interface NowGroup {

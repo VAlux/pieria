@@ -38,11 +38,12 @@ public record NowResponse(String asOf, boolean multiSpace, long waiting, long fa
    * @param reason          why the model judged it so; null when no model did
    * @param statedAt        the day the memory was stated (ISO date)
    * @param citation        the document the memory came from; omitted when it came from none
+   * @param generatedBy     the model that assessed the memory; null when a rule did or none has yet
    */
   public record Item(String memoryId, String content, String type, String profile, String sourceLabel,
                      String importance, String importanceSetBy, AnchorView anchor, String urgency, boolean urgent,
                      Integer days, String reason, boolean pinned, boolean dismissed, String statedAt,
-                     @JsonInclude(JsonInclude.Include.NON_NULL) Citation citation) {
+                     @JsonInclude(JsonInclude.Include.NON_NULL) Citation citation, GeneratedBy generatedBy) {
   }
 
   /**

@@ -137,6 +137,22 @@ class NowApiTests {
   }
 
   @Test
+  void anItemNamesTheModelThatAssessedItAndARuleNamesNone() throws Exception {
+    fx.assess(p, fx.fact(p, "tax return"), Importance.HIGH, deadline("2030-06-16"));
+    fx.store.saveAssessment(new dev.alvo.pieria.domain.importance.Assessment(fx.fact(p, "tea is nice"), p.id(),
+      Importance.LOW, Anchor.NONE, null, "rule", null, null, null, null, java.time.Instant.parse("2030-06-01T00:00:00Z")));
+
+    mvc.perform(get("/v1/profiles/x/now").param("asOf", AS_OF))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.groups[0].items[0].generatedBy.slot", is("small")))
+      .andExpect(jsonPath("$.groups[0].items[0].generatedBy.role", is("primary")))
+      .andExpect(jsonPath("$.groups[0].items[0].generatedBy.provider", is("ollama")))
+      .andExpect(jsonPath("$.groups[0].items[0].generatedBy.model", is("qwen")))
+      .andExpect(jsonPath("$.groups[3].items[0].content", is("tea is nice")))
+      .andExpect(jsonPath("$.groups[3].items[0].generatedBy", nullValue()));
+  }
+
+  @Test
   void anItemWithoutADateHasNoAnchor() throws Exception {
     fx.assess(p, fx.fact(p, "tea is nice"), Importance.NORMAL, Anchor.NONE);
 

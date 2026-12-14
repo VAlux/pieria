@@ -83,6 +83,19 @@ describe('NowPage', () => {
     expect(screen.getByText('pinned')).toBeInTheDocument();
   });
 
+  it('namesTheModelThatJudgedARow', async () => {
+    show({
+      '/v1/profiles/p/now': response([{
+        items: [item('a', 'Pay kindergarten fee', {
+          reason: 'legal deadline',
+          generatedBy: { slot: 'small', role: 'fallback', provider: 'remote', model: 'gpt-x' }
+        })]
+      }])
+    });
+    expect(await screen.findByText('why: legal deadline')).toBeInTheDocument();
+    expect(screen.getByText('· judged by remote · gpt-x (fallback)')).toBeInTheDocument();
+  });
+
   it('aCorrectionUpdatesTheRow', async () => {
     let pinned = false;
     const calls = show({

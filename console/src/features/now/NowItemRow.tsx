@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useDocumentFormats } from '../../api/queries';
 import { CitationChip } from '../documents/CitationChip';
 import type { AttentionPatch, Importance, NowItem } from '../../api/now';
+import { generatedByLabel } from '../../api/models';
 import { profileUrl } from '../../lib/routes';
 import { Button, Segmented, Select, TextInput, cx } from '../../ui/controls';
 import { Badge } from '../../ui/display';
@@ -33,7 +34,8 @@ export function NowItemRow({ item, profile, multiSpace, busy, onCorrect }: RowPr
         {multiSpace && <Badge tone="neutral" sans>{item.profile}</Badge>}
         {item.pinned && <Badge tone="info" sans>pinned</Badge>}
         {item.dismissed && <Badge tone="neutral" sans>dismissed</Badge>}
-        {item.reason && <span className={styles.reason}>why: {item.reason}</span>}
+        {item.reason && <span className={styles.reason}>why: {item.reason}
+          {item.generatedBy && <span> · judged by {generatedByLabel(item.generatedBy)}</span>}</span>}
       </button>
       {item.citation && <div className={styles.citation}><CitationChip citation={item.citation} profile={item.profile || profile} formats={formats.data} /></div>}
       {open && <Corrections item={item} profile={profile} busy={busy} onCorrect={onCorrect} />}

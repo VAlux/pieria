@@ -1,5 +1,6 @@
 package dev.alvo.pieria.importance;
 
+import dev.alvo.pieria.api.response.GeneratedBy;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.config.ImportanceProperties;
@@ -18,6 +19,9 @@ import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.importance.Urgency.Effective;
 import dev.alvo.pieria.importance.Urgency.Placement;
 import dev.alvo.pieria.importance.Urgency.Ranked;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.stereotype.Service;
 
@@ -148,7 +152,16 @@ public class NowService {
       multiSpace ? row.profileName() : null, sourceLabel, effective.importance(), effective.importanceSetBy(),
       effective.anchor(), effective.anchorSetBy(), placement.label(), placement.urgent(), placement.days(),
       placed.assessment().reason(), effective.pinned(), effective.dismissedAt() != null, placed.statedOn(),
-      MemoryCitations.parse(memory.payload()).orElse(null));
+      MemoryCitations.parse(memory.payload()).orElse(null), generatedBy(placed.assessment()));
+  }
+
+  /** The small slot's member that judged {@code assessment}; null for a rule or a placeholder. */
+  private static GeneratedBy generatedBy(Assessment assessment) {
+    if (assessment.generatedRole() == null) {
+      return null;
+    }
+    return new ServedBy(Slot.SMALL, SlotRole.fromWire(assessment.generatedRole()), assessment.generatedProvider(),
+      assessment.model()).toGeneratedBy();
   }
 
   private static int parseCursor(String cursor) {
