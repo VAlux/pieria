@@ -139,11 +139,12 @@ class CodeControllerTests {
   }
 
   @Test
-  void forcingAFallbackTheSlotDoesNotHaveIsABadRequest() throws Exception {
+  void forcingAFallbackTheSlotDoesNotHaveIsTheSharedNoFallbackConflict() throws Exception {
     mvc.perform(post("/v1/profiles/code/code/async").contentType("application/json")
         .content("{\"use\":\"fallback\",\"summarize\":true," + FILES + "}"))
-      .andExpect(status().isBadRequest())
-      .andExpect(jsonPath("$.message", is("the big slot has no fallback to summarize with")));
+      .andExpect(status().isConflict())
+      .andExpect(jsonPath("$.code", is("no_fallback")))
+      .andExpect(jsonPath("$.message", is("The big slot has no fallback")));
   }
 
   @Test

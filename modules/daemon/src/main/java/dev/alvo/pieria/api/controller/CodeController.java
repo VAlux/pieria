@@ -10,6 +10,7 @@ import dev.alvo.pieria.code.CodeIndexingService.SourceFile;
 import dev.alvo.pieria.code.CodeSummarizationService;
 import dev.alvo.pieria.code.CodeSummarizationService.SummarizationResult;
 import dev.alvo.pieria.config.CodeSummarizationProperties;
+import dev.alvo.pieria.domain.error.NoFallbackException;
 import dev.alvo.pieria.model.slots.ModelSlots;
 import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.slots.SlotRole;
@@ -68,8 +69,8 @@ public class CodeController {
 
   /**
    * The role {@code use} forces on the big slot, or {@code null} when it is absent. Anything but
-   * {@code primary} or {@code fallback} is a 400, and so is {@code fallback} on a slot that has none:
-   * the caller finds out now, not from a task that fails later.
+   * {@code primary} or {@code fallback} is a 400; {@code fallback} on a slot that has none is the shared
+   * 409 {@code no_fallback}, so the caller finds out now, not from a task that fails later.
    */
   private SlotRole forcedRole(String use, boolean summarize) {
     if (use == null) {
@@ -82,7 +83,7 @@ public class CodeController {
       throw new IllegalArgumentException("use must be \"primary\" or \"fallback\", was: " + use);
     }
     if (role == SlotRole.FALLBACK && summarize && modelSlots.snapshot(Slot.BIG).fallback() == null) {
-      throw new IllegalArgumentException("the big slot has no fallback to summarize with");
+      throw new NoFallbackException(Slot.BIG.wire());
     }
     return role;
   }

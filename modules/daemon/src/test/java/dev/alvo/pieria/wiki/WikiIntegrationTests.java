@@ -65,7 +65,7 @@ class WikiIntegrationTests {
     };
     slots=TestSlots.of(null,null,null);bigSlot(member(SlotRole.PRIMARY,"model-a"),member(SlotRole.FALLBACK,"model-f"));
     service=new WikiService(store,resolver,model,props,slots);projection=new WikiProjectionService(store);
-    profile=store.getOrCreateProfile("wiki-test").id();mvc=MockMvcBuilders.standaloneSetup(new WikiController(service)).build();
+    profile=store.getOrCreateProfile("wiki-test").id();mvc=MockMvcBuilders.standaloneSetup(new WikiController(service)).setControllerAdvice(new dev.alvo.pieria.api.error.GlobalExceptionHandler()).build();
   }
   @AfterEach void close() {ds.close();}
   Memory source(String text,String key) {return store.insertMemory(profile,Memory.of(MemoryType.EVENT,text,"wiki-fixture",key,null));}
@@ -440,11 +440,12 @@ class WikiIntegrationTests {
   }
   @Test void useFallbackWithoutFallbackIs409() throws Exception {
     Page page=seed();bigSlot(member(SlotRole.PRIMARY,"model-a"),null);
-    var e=assertThrows(WikiException.class,()->service.evaluate("wiki-test",page.id(),new WikiEvaluateRequest(page.revision(),null,"initial","fallback")));
-    assertEquals(409,e.status());assertEquals("no_fallback",e.getMessage());
+    assertThrows(dev.alvo.pieria.domain.error.NoFallbackException.class,()->service.evaluate("wiki-test",page.id(),new WikiEvaluateRequest(page.revision(),null,"initial","fallback")));
     mvc.perform(post("/v1/profiles/wiki-test/wiki/pages/"+page.id()+"/evaluate").contentType("application/json")
       .content("{\"expectedDescriptorRevision\":"+page.revision()+",\"intent\":\"initial\",\"use\":\"fallback\"}"))
-      .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("no_fallback"));
+      .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("no_fallback"))
+      .andExpect(jsonPath("$.message").value("The big slot has no fallback"))
+      .andExpect(header().doesNotExist("Retry-After"));
     assertEquals(0,jdbc.sql("SELECT COUNT(*) FROM wiki_jobs").query(Integer.class).single());
     assertEquals(400,assertThrows(WikiException.class,()->service.evaluate("wiki-test",page.id(),new WikiEvaluateRequest(page.revision(),null,"initial","sideways"))).status());
   }

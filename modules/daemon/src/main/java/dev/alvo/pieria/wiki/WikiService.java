@@ -8,6 +8,7 @@ import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.WikiProperties;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.domain.error.NoFallbackException;
 import dev.alvo.pieria.model.slots.ModelSlots;
 import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.slots.SlotRole;
@@ -144,7 +145,7 @@ public class WikiService {
         || request.use()!=null && !List.of("primary","fallback").contains(request.use()))
       throw new WikiException(400,"invalid_evaluation");
     SlotRole use=request.use()==null?null:SlotRole.fromWire(request.use());
-    if(use==SlotRole.FALLBACK && !fallbackConfigured()) throw new WikiException(409,"no_fallback");
+    if(use==SlotRole.FALLBACK && !fallbackConfigured()) throw new NoFallbackException(Slot.BIG.wire());
     return store.writeWiki(w->{
       Page page=require(w,p,w.canonical(p,id));
       if(page.revision()!=request.expectedDescriptorRevision() || !Objects.equals(w.version(p,page.currentVersion()).map(Version::id).orElse(null),request.expectedVersionId())) throw new WikiException(409,"page_changed");

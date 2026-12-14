@@ -4,6 +4,7 @@ import dev.alvo.pieria.api.response.ReassessResult;
 import dev.alvo.pieria.config.ProfileConfigChanged;
 import dev.alvo.pieria.config.model.DaemonOverrides;
 import dev.alvo.pieria.domain.error.NoFallbackException;
+import dev.alvo.pieria.domain.error.ReassessRunningException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.importance.AssessmentCounts;
 import dev.alvo.pieria.model.ModelGateway;
@@ -67,8 +68,14 @@ public class AssessmentService {
    */
   private static final class Claim {
     volatile UUID taskId;
+    /** The role the re-assess judges with; null when the slot chooses. */
+    final SlotRole use;
     /** Set once the task's work runs; a task cancelled before that never releases its claim itself. */
     final AtomicBoolean entered = new AtomicBoolean();
+
+    Claim(SlotRole use) {
+      this.use = use;
+    }
   }
 
   private final MemoryStore store;
@@ -100,13 +107,14 @@ public class AssessmentService {
   }
 
   /**
-   * Starts a re-assess of the space and its descendants, or returns the one already running. With
-   * {@code use} set, the small slot's member of that role judges every memory it re-queues and never
-   * falls over to the other.
+   * Starts a re-assess of the space and its descendants, or returns the one already running when it
+   * judges with the same {@code use}. With {@code use} set, the small slot's member of that role judges
+   * every memory it re-queues and never falls over to the other.
    *
    * @param use the role to judge with, or null to let the slot choose
    * @throws NotFoundException   the space does not exist
    * @throws NoFallbackException {@code use} is the fallback and the small slot has none
+   * @throws ReassessRunningException a re-assess with another {@code use} is already running
    */
   public ReassessStart reassess(String profileName, SlotRole use) {
     String profileId = profileId(profileName);
@@ -119,13 +127,16 @@ public class AssessmentService {
       if (current != null && !stale(current)) {
         return current;
       }
-      Claim fresh = new Claim();
+      Claim fresh = new Claim(use);
       started[0] = true;
       fresh.taskId = tasks.submit(KIND, profileName, progress -> reassess(profileId, progress, queued, fresh, use));
       return fresh;
     });
     UUID taskId = claim.taskId;
     if (!started[0]) {
+      if (claim.use != use) {
+        throw new ReassessRunningException(claim.use == null ? null : claim.use.wire());
+      }
       return new ReassessStart(taskId, true, 0);
     }
     // The task re-queues as it starts; a task that fails or is cancelled first never does.

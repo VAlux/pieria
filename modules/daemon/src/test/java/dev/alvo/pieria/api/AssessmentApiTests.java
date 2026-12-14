@@ -102,6 +102,24 @@ class AssessmentApiTests {
   }
 
   @Test
+  void reassessWithAnotherUseWhileOneRunsIs409AndTheSameUseJoinsIt() throws Exception {
+    fx.assess(p, fx.fact(p, "assessed"), Importance.HIGH, Anchor.NONE);
+    mvc.perform(post("/v1/profiles/x/assessment/reassess").contentType("application/json")
+        .content("{\"use\":\"primary\"}"))
+      .andExpect(status().isAccepted())
+      .andExpect(jsonPath("$.alreadyRunning", is(false)));
+
+    mvc.perform(post("/v1/profiles/x/assessment/reassess"))
+      .andExpect(status().isConflict())
+      .andExpect(jsonPath("$.code", is("reassess_running")))
+      .andExpect(jsonPath("$.message", org.hamcrest.Matchers.containsString("primary")));
+    mvc.perform(post("/v1/profiles/x/assessment/reassess").contentType("application/json")
+        .content("{\"use\":\"primary\"}"))
+      .andExpect(status().isAccepted())
+      .andExpect(jsonPath("$.alreadyRunning", is(true)));
+  }
+
+  @Test
   void unknownProfileIs404() throws Exception {
     mvc.perform(get("/v1/profiles/nobody/assessment/status")).andExpect(status().isNotFound());
     mvc.perform(post("/v1/profiles/nobody/assessment/reassess")).andExpect(status().isNotFound());

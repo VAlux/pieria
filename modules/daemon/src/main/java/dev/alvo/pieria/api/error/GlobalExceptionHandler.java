@@ -6,6 +6,7 @@ import dev.alvo.pieria.documents.read.UnsupportedFormatException;
 import dev.alvo.pieria.domain.error.NoFallbackException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.error.PayloadTooLargeException;
+import dev.alvo.pieria.domain.error.ReassessRunningException;
 import dev.alvo.pieria.domain.error.TooManyFilesException;
 import dev.alvo.pieria.model.ModelFailures;
 import dev.alvo.pieria.model.ModelUnavailableException;
@@ -84,6 +85,12 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(NoFallbackException.class)
   public ResponseEntity<Map<String, String>> handleNoFallback(NoFallbackException ex) {
     return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("code", "no_fallback", "message", ex.getMessage()));
+  }
+
+  @ExceptionHandler(ReassessRunningException.class)
+  public ResponseEntity<Map<String, String>> handleReassessRunning(ReassessRunningException ex) {
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+      .body(Map.of("code", "reassess_running", "message", ex.getMessage()));
   }
 
   @ExceptionHandler(ModelUnavailableException.class)

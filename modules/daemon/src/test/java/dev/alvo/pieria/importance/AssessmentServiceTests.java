@@ -195,6 +195,21 @@ class AssessmentServiceTests {
   }
 
   @Test
+  void aReassessWithAnotherUseWhileOneRunsIsRefusedNamingTheRunningRole() throws Exception {
+    assessedFact(parent, "parent fact");
+
+    AssessmentService.ReassessStart first = service.reassess("parent", dev.alvo.pieria.model.slots.SlotRole.PRIMARY);
+
+    assertThatThrownBy(() -> service.reassess("parent", null))
+      .isInstanceOf(dev.alvo.pieria.domain.error.ReassessRunningException.class)
+      .hasMessageContaining("primary");
+    AssessmentService.ReassessStart same = service.reassess("parent", dev.alvo.pieria.model.slots.SlotRole.PRIMARY);
+    assertThat(same.alreadyRunning()).isTrue();
+    assertThat(same.taskId()).isEqualTo(first.taskId());
+    drainUntilDone(first.taskId());
+  }
+
+  @Test
   void secondReassessWhileRunningSharesTheTask() throws Exception {
     assessedFact(parent, "parent fact");
 
