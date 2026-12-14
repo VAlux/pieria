@@ -1,5 +1,6 @@
 package dev.alvo.pieria.storage;
 
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.domain.importance.Anchor;
 import dev.alvo.pieria.domain.importance.AnchorKind;
 import dev.alvo.pieria.domain.importance.AnchorPrecision;
@@ -109,9 +110,11 @@ final class SqliteImportanceStore {
     if (limit <= 0) {
       return List.of();
     }
-    return jdbc.sql("SELECT memory_id, attempts FROM assessment_queue ORDER BY priority, enqueued_at, rowid LIMIT ?")
+    return jdbc.sql("SELECT memory_id, attempts, use_role FROM assessment_queue"
+        + " ORDER BY priority, enqueued_at, rowid LIMIT ?")
       .param(limit)
-      .query((rs, _) -> new AssessmentQueueEntry(rs.getString("memory_id"), rs.getInt("attempts")))
+      .query((rs, _) -> new AssessmentQueueEntry(rs.getString("memory_id"), rs.getInt("attempts"),
+        rs.getString("use_role") == null ? null : SlotRole.fromWire(rs.getString("use_role"))))
       .list();
   }
 
@@ -143,18 +146,23 @@ final class SqliteImportanceStore {
    * Queues, as bulk work, every non-forgotten memory of the profiles, by space, newest first. A
    * memory judged by a rule is skipped: its row cannot change on a re-assess.
    */
-  int requeueAssessments(Collection<String> profileIds, Instant at) {
+  int requeueAssessments(Collection<String> profileIds, Instant at, SlotRole use) {
     int added = 0;
     for (List<String> chunk : chunks(profileIds)) {
       List<Object> params = new ArrayList<>();
       params.add(timestamp(at));
+      params.add(use == null ? null : use.wire());
       params.addAll(chunk);
       params.add(RuleAssessments.CLASSIFIER);
-      added += jdbc.sql("INSERT OR IGNORE INTO assessment_queue (memory_id, enqueued_at, attempts, priority)"
-          + " SELECT m.id, ?, 0, " + PRIORITY_BULK + " FROM memories m WHERE m.forgotten = 0"
+      added += jdbc.sql("INSERT INTO assessment_queue (memory_id, enqueued_at, attempts, priority, use_role)"
+          + " SELECT m.id, ?, 0, " + PRIORITY_BULK + ", ? FROM memories m WHERE m.forgotten = 0"
           + " AND m.profile_id IN (" + placeholders(chunk) + ")"
           + " AND NOT EXISTS (SELECT 1 FROM memory_assessments a WHERE a.memory_id = m.id AND a.classifier = ?)"
-          + " ORDER BY m.profile_id, m.created_at DESC, m.id")
+          + " ORDER BY m.profile_id, m.created_at DESC, m.id"
+          // A row already waiting as bulk work takes this re-assess's stamp; fresh rows are left alone.
+          + " ON CONFLICT (memory_id) DO UPDATE SET use_role = excluded.use_role"
+          + " WHERE assessment_queue.priority = " + PRIORITY_BULK
+          + " AND assessment_queue.use_role IS NOT excluded.use_role")
         .params(params)
         .update();
     }

@@ -446,6 +446,7 @@ class SqliteClusterStoreTests {
     };
   }
 
+  final java.util.concurrent.atomic.AtomicInteger synthCalls=new java.util.concurrent.atomic.AtomicInteger();
   static dev.alvo.pieria.model.slots.ServedBy served(dev.alvo.pieria.model.slots.SlotRole role,String model) {
     return new dev.alvo.pieria.model.slots.ServedBy(dev.alvo.pieria.model.slots.Slot.BIG,role,"fake-"+role.wire(),model);
   }
@@ -462,6 +463,7 @@ class SqliteClusterStoreTests {
       @Override public boolean validateClusterClaim(String claim,List<String> originals) {return true;}
       @Override public boolean validateClusterCoverage(String original,String claim) {return true;}
       @Override public ClusterModelInput.Draft synthesizeCluster(ClusterModelInput input) {
+        synthCalls.incrementAndGet();
         var forced=dev.alvo.pieria.model.slots.ModelRoleOverride.current();
         var role=forced==null?ordinary:forced;
         var draft=delegate.synthesizeCluster(input);
@@ -494,6 +496,8 @@ class SqliteClusterStoreTests {
     assertEquals("primary",synthesis.generatedBy().role());
     assertEquals("fake-primary",synthesis.generatedBy().provider());
     assertEquals("big-primary",synthesis.generatedBy().model());
+    assertEquals(new dev.alvo.pieria.model.slots.ServedBy(dev.alvo.pieria.model.slots.Slot.BIG,
+      dev.alvo.pieria.model.slots.SlotRole.PRIMARY,"fake-primary","big-primary").toGeneratedBy(),synthesis.generatedBy());
     assertEquals("primary/fake-primary/big-primary",jdbc.sql(
       "SELECT generated_role||'/'||generated_provider||'/'||generated_model FROM cluster_syntheses WHERE cluster_id=?")
       .param(group.id()).query(String.class).single());
@@ -510,7 +514,7 @@ class SqliteClusterStoreTests {
       repo->repo.synthesis(profile,group.id(),null).orElseThrow()).generatedBy());
   }
 
-  @Test void regenerateWithFallbackUsesFallbackOnly() throws Exception {
+  @Test void regenerateWithFallbackStampsTheFallbackAndRunsItOnce() throws Exception {
     Member a=memory("first");Member b=memory("second");Member c=memory("third");
     var group=create("Group",a,b,c);
     var models=java.util.Map.of(dev.alvo.pieria.model.slots.SlotRole.PRIMARY,"big-primary",
@@ -530,6 +534,32 @@ class SqliteClusterStoreTests {
       .content("{\"expectedRevision\":1}")).andExpect(status().isAccepted());
     assertNull(jdbc.sql("SELECT use_role FROM cluster_work_items WHERE id=(SELECT id FROM cluster_work_items ORDER BY rowid DESC LIMIT 1)")
       .query(String.class).optional().orElse(null));
+  }
+
+  @Test void identicalRegenerateRestampsWithoutError() throws Exception {
+    Member a=memory("first");Member b=memory("second");Member c=memory("third");
+    var group=create("Group",a,b,c);
+    var models=java.util.Map.of(dev.alvo.pieria.model.slots.SlotRole.PRIMARY,"big-primary",
+      dev.alvo.pieria.model.slots.SlotRole.FALLBACK,"big-fallback");
+    var generator=new ClusterGenerationService(store,servingModel(dev.alvo.pieria.model.slots.SlotRole.PRIMARY,models));
+    var first=generator.generate("graph",group.id(),1);
+    assertEquals("primary",first.generatedBy().role());
+    assertEquals(1,synthCalls.get());
+    mvc(true).perform(post("/v1/profiles/graph/clusters/"+group.id()+"/regenerate").contentType("application/json")
+      .content("{\"expectedRevision\":1,\"use\":\"fallback\"}")).andExpect(status().isAccepted());
+    new ClusterWorker(store,generator).tick();
+    // One more model call, not three retries, and the item published.
+    assertEquals(2,synthCalls.get());
+    assertEquals("published",jdbc.sql("SELECT status FROM cluster_work_items WHERE subject_id=?")
+      .param(group.id()).query(String.class).single());
+    var synthesis=store.<ClusterRepository.Synthesis>readClusters(repo->repo.synthesis(profile,group.id(),null).orElseThrow());
+    assertEquals(first.id(),synthesis.id());
+    assertEquals("fallback",synthesis.generatedBy().role());
+    assertEquals("big-fallback",synthesis.generatedBy().model());
+    assertEquals(1,jdbc.sql("SELECT COUNT(*) FROM cluster_syntheses WHERE cluster_id=?").param(group.id()).query(Integer.class).single());
+    assertEquals(1,store.listMemories(profile,MemoryType.CLUSTER,null).size());
+    assertEquals(synthesis.claims().size(),jdbc.sql("SELECT COUNT(*) FROM cluster_claims WHERE synthesis_id=?")
+      .param(synthesis.id()).query(Integer.class).single());
   }
 
   @Test void regenerateWithFallbackNeedsAFallbackAfterTheClusterIsFound() throws Exception {

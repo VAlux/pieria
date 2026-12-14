@@ -163,7 +163,7 @@ class SqliteImportanceStoreTests {
     store.recordAssessmentFailure(first);
 
     assertThat(store.drainAssessmentQueue(10)).containsExactly(
-      new AssessmentQueueEntry(first, 2), new AssessmentQueueEntry(second, 0));
+      new AssessmentQueueEntry(first, 2, null), new AssessmentQueueEntry(second, 0, null));
     store.dropAssessmentQueueRow(first);
     assertThat(queued()).containsExactly(second);
   }
@@ -436,7 +436,7 @@ class SqliteImportanceStoreTests {
     String modelAssessed = put(p, MemoryType.FACT, "Rent is due on the 5th", null);
     store.saveAssessment(assessment(modelAssessed, Importance.HIGH));
 
-    assertThat(store.requeueAssessments(List.of(p.id()), T0)).isEqualTo(1);
+    assertThat(store.requeueAssessments(List.of(p.id()), T0, null)).isEqualTo(1);
 
     assertThat(queued()).containsExactly(modelAssessed);
     assertThat(store.assessments(List.of(code, cluster)).values())
@@ -454,12 +454,12 @@ class SqliteImportanceStoreTests {
     store.saveAssessment(assessment(assessed, Importance.HIGH));
     clearQueue();
 
-    int requeued = store.requeueAssessments(List.of(p.id()), T0);
+    int requeued = store.requeueAssessments(List.of(p.id()), T0, null);
 
     assertThat(requeued).isEqualTo(2);
     assertThat(queued()).containsExactlyInAnyOrder(assessed, unassessed);
-    assertThat(store.requeueAssessments(List.of(p.id()), T0)).isZero();
-    assertThat(store.requeueAssessments(List.of(), T0)).isZero();
+    assertThat(store.requeueAssessments(List.of(p.id()), T0, null)).isZero();
+    assertThat(store.requeueAssessments(List.of(), T0, null)).isZero();
 
     int removed = store.unqueueAssessed(List.of(p.id(), other.id()));
 

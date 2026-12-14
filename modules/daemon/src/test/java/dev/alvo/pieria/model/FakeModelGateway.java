@@ -61,6 +61,7 @@ public class FakeModelGateway implements ModelGateway {
   private boolean extractionModelMissing;
   private boolean failSummaries;
   private dev.alvo.pieria.model.slots.SlotRole servingRole;
+  private dev.alvo.pieria.model.slots.SlotRole failingRole;
 
   /**
    * Every {@link #summarizeCode} input, in call order — lets tests count model calls (skip
@@ -175,6 +176,11 @@ public class FakeModelGateway implements ModelGateway {
    */
   public void setServingRole(dev.alvo.pieria.model.slots.SlotRole role) {
     this.servingRole = role;
+  }
+
+  /** Make an importance assessment forced to {@code role} report no answer, as a failing member would. */
+  public void setFailingRole(dev.alvo.pieria.model.slots.SlotRole role) {
+    this.failingRole = role;
   }
 
   private void recordServed(dev.alvo.pieria.model.slots.Slot slot) {
@@ -302,6 +308,10 @@ public class FakeModelGateway implements ModelGateway {
   public List<ModelJudgement> assessImportance(List<String> priorities, List<AssessmentItem> items) {
     assessBatchSizes.add(items == null ? 0 : items.size());
     failIfUnavailable();
+    if (failingRole != null && failingRole == dev.alvo.pieria.model.slots.ModelRoleOverride.current()) {
+      // The real gateway reports a failed assessment call as no answer.
+      return List.of();
+    }
     recordServed(dev.alvo.pieria.model.slots.Slot.SMALL);
     if (importanceReply != null) {
       List<ModelJudgement> reply = importanceReply;

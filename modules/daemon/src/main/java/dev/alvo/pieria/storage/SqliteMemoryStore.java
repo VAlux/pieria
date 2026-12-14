@@ -2107,8 +2107,8 @@ public class SqliteMemoryStore implements MemoryStore {
 
   @Override
   @Transactional
-  public int requeueAssessments(Collection<String> profileIds, Instant at) {
-    return new SqliteImportanceStore(jdbc).requeueAssessments(profileIds, at);
+  public int requeueAssessments(Collection<String> profileIds, Instant at, SlotRole use) {
+    return new SqliteImportanceStore(jdbc).requeueAssessments(profileIds, at, use);
   }
 
   @Override

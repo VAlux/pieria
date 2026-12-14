@@ -49,16 +49,14 @@ public class AssessmentWorker {
   private final ModelGateway modelGateway;
   private final PrioritiesChain priorities;
   private final ImportanceProperties properties;
-  private final ReassessRoles roles;
 
   public AssessmentWorker(MemoryStore store, ImportanceClassifier classifier, ModelGateway modelGateway,
-                          PrioritiesChain priorities, ImportanceProperties properties, ReassessRoles roles) {
+                          PrioritiesChain priorities, ImportanceProperties properties) {
     this.store = store;
     this.classifier = classifier;
     this.modelGateway = modelGateway;
     this.priorities = priorities;
     this.properties = properties;
-    this.roles = roles;
   }
 
   /**
@@ -91,25 +89,34 @@ public class AssessmentWorker {
     return written;
   }
 
+  /** Rows that need the same space and the same member of the small slot form one batch. */
+  private record BatchKey(String profileId, SlotRole use) {
+  }
+
   private int assessWithModel(List<Pending> modelWork, Instant now) {
-    if (!modelGateway.isExtractionModelUsable()) {
-      log.debug("importance assessment waiting: extraction model is not usable, {} memories stay queued",
-        modelWork.size());
-      return 0;
-    }
-    Map<String, List<Pending>> bySpace = new LinkedHashMap<>();
+    Map<BatchKey, List<Pending>> batches = new LinkedHashMap<>();
     for (Pending pending : modelWork) {
-      bySpace.computeIfAbsent(pending.profileId(), _ -> new ArrayList<>()).add(pending);
+      SlotRole use = pending.entry().use();
+      batches.computeIfAbsent(new BatchKey(pending.profileId(), use), _ -> new ArrayList<>()).add(pending);
     }
+    boolean slotUsable = modelGateway.isExtractionModelUsable();
     int written = 0;
-    for (Map.Entry<String, List<Pending>> space : bySpace.entrySet()) {
-      SpaceOutcome outcome = assessSpace(space.getKey(), space.getValue(), now);
+    boolean slotFailed = false;
+    for (Map.Entry<BatchKey, List<Pending>> batch : batches.entrySet()) {
+      SlotRole use = batch.getKey().use();
+      if (use == null && (slotFailed || !slotUsable)) {
+        // Rows that leave the choice to the slot wait together; a forced row still goes to its member.
+        log.debug("importance assessment waiting: extraction model is not usable or gave no answer, {} memories stay queued",
+          batch.getValue().size());
+        continue;
+      }
+      SpaceOutcome outcome = assessSpace(batch.getKey().profileId(), batch.getValue(), use, now);
       written += outcome.written();
-      if (outcome.callFailed()) {
+      if (outcome.callFailed() && use == null) {
         // A failed call (often a timeout) would fail again for every row behind it, each costing a
         // full timeout on the shared scheduler thread; leave the rest queued for the next tick.
         log.warn("importance assessment model call gave no answer; the remaining memories stay queued for the next pass");
-        break;
+        slotFailed = true;
       }
     }
     return written;
@@ -148,17 +155,21 @@ public class AssessmentWorker {
    * One space's batch. An empty (or null) reply is a failed call: no attempt is charged and nothing
    * is retried. A reply of the wrong size, and each line it left unanswered, is retried one memory at
    * a time; a retry that fails the same way stops further calls and leaves its memory queued, while a
-   * retry that answers nothing usable charges the memory an attempt.
+   * retry that answers nothing usable charges the memory an attempt. A batch forced to one member is
+   * different: a failed call charges every memory it covers an attempt, so those rows end failed
+   * after {@code maxAttempts} instead of standing at the head of the queue.
    */
-  private SpaceOutcome assessSpace(String profileId, List<Pending> space, Instant now) {
+  private SpaceOutcome assessSpace(String profileId, List<Pending> space, SlotRole forced, Instant now) {
     List<String> chain = priorities.forProfile(profileId);
     String hash = PrioritiesChain.hash(chain);
     List<AssessmentItem> items = space.stream().map(AssessmentWorker::item).toList();
 
-    SlotRole forced = roles.forProfile(profileId);
     Answer batch = classify(chain, items, forced);
     List<ModelJudgement> reply = batch.judgements();
     if (noAnswer(reply)) {
+      if (forced != null) {
+        space.forEach(pending -> store.recordAssessmentFailure(pending.memory().id()));
+      }
       return new SpaceOutcome(0, true);
     }
     boolean aligned = reply.size() == items.size();
@@ -170,12 +181,18 @@ public class AssessmentWorker {
       ServedBy servedBy = batch.servedBy();
       if (judgement == null) {
         if (callFailed) {
-          continue; // a call has failed this tick: leave the memory queued, uncharged
+          if (forced != null) {
+            store.recordAssessmentFailure(memory.id());
+          }
+          continue; // a call has failed this tick: leave the memory queued, uncharged unless forced
         }
         Answer retry = classify(chain, List.of(items.get(i)), forced);
         List<ModelJudgement> one = retry.judgements();
         if (noAnswer(one)) {
           callFailed = true;
+          if (forced != null) {
+            store.recordAssessmentFailure(memory.id());
+          }
           continue;
         }
         judgement = one.size() == 1 ? one.getFirst() : null;

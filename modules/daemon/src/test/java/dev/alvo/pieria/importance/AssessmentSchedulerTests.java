@@ -49,7 +49,7 @@ class AssessmentSchedulerTests {
     EffectiveConfigResolver resolver = new EffectiveConfigResolver(
       new PieriaProperties(null, null, null, null, null, null), store);
     AssessmentWorker worker = new AssessmentWorker(store, new LocalImportanceClassifier(gateway), gateway,
-      new PrioritiesChain(store, resolver), props, new ReassessRoles());
+      new PrioritiesChain(store, resolver), props);
     scheduler = new AssessmentScheduler(worker, store);
   }
 
@@ -84,7 +84,7 @@ class AssessmentSchedulerTests {
 
     scheduler.backfill();
 
-    assertThat(store.drainAssessmentQueue(10)).containsExactly(new AssessmentQueueEntry(id, 0));
+    assertThat(store.drainAssessmentQueue(10)).containsExactly(new AssessmentQueueEntry(id, 0, null));
   }
 
   @Test

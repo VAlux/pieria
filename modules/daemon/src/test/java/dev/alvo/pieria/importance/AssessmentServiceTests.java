@@ -23,6 +23,7 @@ import dev.alvo.pieria.model.slots.TestSlots;
 import dev.alvo.pieria.domain.error.NoFallbackException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.importance.Assessment;
+import dev.alvo.pieria.domain.importance.AssessmentQueueEntry;
 import dev.alvo.pieria.task.TaskRegistry;
 import dev.alvo.pieria.task.TaskSnapshot;
 import dev.alvo.pieria.task.TaskStatus;
@@ -47,7 +48,6 @@ class AssessmentServiceTests {
   private AssessmentService service;
   private AssessmentWorker worker;
   private ProfileConfigService configService;
-  private ReassessRoles roles;
   private Profile parent;
   private Profile child;
 
@@ -56,13 +56,12 @@ class AssessmentServiceTests {
     fx = new NowFixture();
     tasks = new TaskRegistry();
     gateway = new FakeModelGateway();
-    roles = new ReassessRoles();
     var props = new ImportanceProperties("", 3, 2, 7, "UTC", 20, 3, 5000L, true);
     var resolver = new EffectiveConfigResolver(globalProps(),
       fx.store, WikiProperties.DEFAULT, SleepProperties.DEFAULT, props);
     worker = new AssessmentWorker(fx.store, new LocalImportanceClassifier(gateway), gateway,
-      new PrioritiesChain(fx.store, resolver), props, roles);
-    service = new AssessmentService(fx.store, tasks, gateway, JsonMapper.builder().build(), TestSlots.of(null, null, null), roles);
+      new PrioritiesChain(fx.store, resolver), props);
+    service = new AssessmentService(fx.store, tasks, gateway, JsonMapper.builder().build(), TestSlots.of(null, null, null));
     configService = new ProfileConfigService(fx.store, resolver, event -> {
       if (event instanceof ProfileConfigChanged changed) {
         service.onConfigChanged(changed);
@@ -129,7 +128,7 @@ class AssessmentServiceTests {
     slots.install(new SlotSnapshot(Slot.SMALL,
       TestSlots.member(Slot.SMALL, SlotRole.PRIMARY, provider, adapter, "m-primary", "none", "", null, null),
       TestSlots.member(Slot.SMALL, SlotRole.FALLBACK, provider, adapter, "m-fallback", "none", "", null, null)));
-    return new AssessmentService(fx.store, tasks, gateway, JsonMapper.builder().build(), slots, roles);
+    return new AssessmentService(fx.store, tasks, gateway, JsonMapper.builder().build(), slots);
   }
 
   @Test
@@ -140,23 +139,35 @@ class AssessmentServiceTests {
 
     AssessmentService.ReassessStart start = serviceWithSmallFallback().reassess("parent", SlotRole.FALLBACK);
 
-    assertThat(roles.forProfile(parent.id())).isEqualTo(SlotRole.FALLBACK);
-    assertThat(roles.forProfile(child.id())).isEqualTo(SlotRole.FALLBACK);
+    assertThat(fx.store.drainAssessmentQueue(10)).extracting(AssessmentQueueEntry::use)
+      .containsExactly(SlotRole.FALLBACK, SlotRole.FALLBACK);
+    // A worker built after the task started, as after a restart, still judges them with the fallback.
     TaskSnapshot done = drainUntilDone(start.taskId());
 
     assertThat(done.status()).isEqualTo(TaskStatus.SUCCEEDED);
     var assessments = fx.store.assessments(List.of(id, childId));
     assertThat(assessments.values()).extracting(Assessment::generatedRole).containsOnly("fallback");
     assertThat(assessments.values()).extracting(Assessment::generatedProvider).containsOnly("fake-fallback");
-    assertThat(roles.forProfile(parent.id())).isNull();
-    assertThat(roles.forProfile(child.id())).isNull();
+  }
+
+  @Test
+  void reassessEndsWhenTheForcedMemberKeepsFailing() throws Exception {
+    gateway.setServingRole(SlotRole.PRIMARY);
+    gateway.setFailingRole(SlotRole.FALLBACK);
+    String id = assessedFact(parent, "parent fact");
+
+    AssessmentService.ReassessStart start = serviceWithSmallFallback().reassess("parent", SlotRole.FALLBACK);
+    TaskSnapshot done = drainUntilDone(start.taskId());
+
+    assertThat(done.status()).isEqualTo(TaskStatus.SUCCEEDED);
+    assertThat(queued(parent)).isZero();
+    assertThat(fx.store.assessments(List.of(id)).get(id).generatedRole()).isEqualTo("primary");
   }
 
   @Test
   void reassessWithFallbackNeedsAFallbackAfterTheSpaceIsFound() {
     assertThatThrownBy(() -> service.reassess("parent", SlotRole.FALLBACK)).isInstanceOf(NoFallbackException.class);
     assertThatThrownBy(() -> service.reassess("nobody", SlotRole.FALLBACK)).isInstanceOf(NotFoundException.class);
-    assertThat(roles.forProfile(parent.id())).isNull();
   }
 
   @Test

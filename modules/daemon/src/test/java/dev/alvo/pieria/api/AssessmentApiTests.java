@@ -9,7 +9,6 @@ import dev.alvo.pieria.importance.AssessmentService;
 import dev.alvo.pieria.importance.NowFixture;
 import dev.alvo.pieria.model.FakeModelGateway;
 import dev.alvo.pieria.model.slots.TestSlots;
-import dev.alvo.pieria.importance.ReassessRoles;
 import dev.alvo.pieria.task.TaskRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +39,7 @@ class AssessmentApiTests {
     tasks = new TaskRegistry();
     p = fx.profile("x");
     var service = new AssessmentService(fx.store, tasks, new FakeModelGateway(), JsonMapper.builder().build(),
-      TestSlots.of(null, null, null), new ReassessRoles());
+      TestSlots.of(null, null, null));
     mvc = MockMvcBuilders.standaloneSetup(new AssessmentController(service))
       .setControllerAdvice(new GlobalExceptionHandler())
       .build();

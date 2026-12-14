@@ -1,6 +1,5 @@
 package dev.alvo.pieria.cluster;
 
-import dev.alvo.pieria.api.response.GeneratedBy;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.Slot;
@@ -408,7 +407,8 @@ public final class SqliteClusterStore implements ClusterRepository {
     if(snapshot!=null) spec=spec.params(TemporalSnapshot.timestamp(snapshot.knownAsOf()),snapshot.sequence());
     return spec.query((rs,_) -> new Synthesis(rs.getString(1),clusterId,rs.getInt(2),rs.getString(3),
       rs.getString(4),rs.getString(5),claims(rs.getString(1)),
-      rs.getString(8)==null?null:new GeneratedBy(Slot.BIG.wire(),rs.getString(6),rs.getString(7),rs.getString(8)))).optional()
+      rs.getString(6)==null?null:new ServedBy(Slot.BIG,SlotRole.fromWire(rs.getString(6)),
+        rs.getString(7),rs.getString(8)).toGeneratedBy())).optional()
       .filter(s -> eligible(profileId,s,snapshot,new HashSet<>()));
   }
 
@@ -596,9 +596,23 @@ public final class SqliteClusterStore implements ClusterRepository {
       ",\"distinctOriginalCount\":"+originalIds.size()+",\"inspectionRef\":\""+inspection+"\"}";
     Memory generated=memoryStore.store(profileId,Memory.of(MemoryType.CLUSTER,required(body,"body"),
       "cluster:"+clusterId,"cluster:"+clusterId+":"+id,payload)).stored();
-    jdbc.sql("INSERT INTO cluster_syntheses(id,cluster_id,memory_id,structure_revision,body,fingerprint,status,recorded_at,recorded_sequence,model_version,prompt_version,validation,generated_role,generated_provider,generated_model) VALUES(?,?,?,?,?,?,'published',?,?,?,?,?,?,?,?)")
-      .params(id,clusterId,generated.id(),expectedRevision,body,required(fingerprint,"fingerprint"),TemporalSnapshot.timestamp(Instant.now()),sequence(),modelVersion,promptVersion,validation==null?"{}":validation,
-        servedBy.role().wire(),servedBy.providerName(),servedBy.model()).update();
+    // The same body is the same memory (content-addressed), so a regeneration that wrote identical
+    // text re-stamps the synthesis that owns that memory instead of inserting a second one.
+    String reused=jdbc.sql("SELECT id FROM cluster_syntheses WHERE memory_id=?").param(generated.id())
+      .query(String.class).optional().orElse(null);
+    if(reused!=null) {
+      id=reused;
+      jdbc.sql("DELETE FROM cluster_claim_evidence WHERE claim_id IN (SELECT id FROM cluster_claims WHERE synthesis_id=?)").param(id).update();
+      jdbc.sql("DELETE FROM cluster_claims WHERE synthesis_id=?").param(id).update();
+      jdbc.sql("DELETE FROM cluster_synthesis_children WHERE synthesis_id=?").param(id).update();
+      jdbc.sql("UPDATE cluster_syntheses SET structure_revision=?,fingerprint=?,status='published',recorded_at=?,recorded_sequence=?,model_version=?,prompt_version=?,validation=?,generated_role=?,generated_provider=?,generated_model=? WHERE id=?")
+        .params(expectedRevision,required(fingerprint,"fingerprint"),TemporalSnapshot.timestamp(Instant.now()),sequence(),modelVersion,promptVersion,validation==null?"{}":validation,
+          servedBy.role().wire(),servedBy.providerName(),servedBy.model(),id).update();
+    } else {
+      jdbc.sql("INSERT INTO cluster_syntheses(id,cluster_id,memory_id,structure_revision,body,fingerprint,status,recorded_at,recorded_sequence,model_version,prompt_version,validation,generated_role,generated_provider,generated_model) VALUES(?,?,?,?,?,?,'published',?,?,?,?,?,?,?,?)")
+        .params(id,clusterId,generated.id(),expectedRevision,body,required(fingerprint,"fingerprint"),TemporalSnapshot.timestamp(Instant.now()),sequence(),modelVersion,promptVersion,validation==null?"{}":validation,
+          servedBy.role().wire(),servedBy.providerName(),servedBy.model()).update();
+    }
     int position=0;
     for(Claim claim:claims) {
       String claimId=UUID.randomUUID().toString();
@@ -938,6 +952,7 @@ public final class SqliteClusterStore implements ClusterRepository {
       VALUES(?,?,'cluster',?,'regenerate','pending',?,?)
       ON CONFLICT(run_id,subject_kind,subject_id,stage)
       DO UPDATE SET status='pending',input_fingerprint=excluded.input_fingerprint,
+        -- a same-run re-enqueue without a role inherits the one already asked for
         use_role=COALESCE(excluded.use_role,cluster_work_items.use_role)
       """).params(UUID.randomUUID().toString(),runId,clusterId,Long.toString(expectedRevision),use==null?null:use.wire()).update();
   }

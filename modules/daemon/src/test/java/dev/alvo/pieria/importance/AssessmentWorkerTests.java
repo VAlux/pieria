@@ -50,7 +50,6 @@ class AssessmentWorkerTests {
   private SqliteMemoryStore store;
   private FakeModelGateway gateway;
   private Profile a;
-  private ReassessRoles roles;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -65,7 +64,6 @@ class AssessmentWorkerTests {
     jdbc = JdbcClient.create(dataSource);
     store = new SqliteMemoryStore(jdbc);
     gateway = new FakeModelGateway();
-    roles = new ReassessRoles();
     a = store.getOrCreateProfile("a");
   }
 
@@ -90,7 +88,7 @@ class AssessmentWorkerTests {
     EffectiveConfigResolver resolver = new EffectiveConfigResolver(
       new PieriaProperties(null, null, null, null, null, null), store, WikiProperties.DEFAULT,
       SleepProperties.DEFAULT, props);
-    return new AssessmentWorker(store, classifier, gateway, new PrioritiesChain(store, resolver), props, roles);
+    return new AssessmentWorker(store, classifier, gateway, new PrioritiesChain(store, resolver), props);
   }
 
   private String put(Profile profile, MemoryType type, String content, String topicKey, String payload) {
@@ -125,17 +123,54 @@ class AssessmentWorkerTests {
   }
 
   @Test
-  void aRoleAskedForASpaceIsForcedForItsMemoriesAndOthersAreLeftToTheSlot() {
+  void forcedReassessSurvivesRestart() {
     gateway.setServingRole(SlotRole.PRIMARY);
-    Profile other = store.getOrCreateProfile("other");
-    String forced = fact("Forced space");
-    String free = put(other, MemoryType.FACT, "Free space", null, null);
-    roles.force(List.of(a.id()), SlotRole.FALLBACK);
+    String id = fact("Forced row");
+    store.dropAssessmentQueueRow(id);
+    assertThat(store.requeueAssessments(List.of(a.id()), Instant.now(), SlotRole.FALLBACK)).isEqualTo(1);
+
+    // A new worker over the same database, as after a restart, still judges the row with the fallback.
+    assertThat(store.drainAssessmentQueue(10)).extracting(AssessmentQueueEntry::use).containsExactly(SlotRole.FALLBACK);
+    assertThat(worker().drainOnce()).isEqualTo(1);
+
+    assertThat(assessmentOf(id).generatedRole()).isEqualTo("fallback");
+  }
+
+  @Test
+  void freshMemoriesAreNotForcedDuringReassess() {
+    gateway.setServingRole(SlotRole.PRIMARY);
+    String old = fact("Old");
+    store.dropAssessmentQueueRow(old);
+    store.requeueAssessments(List.of(a.id()), Instant.now(), SlotRole.FALLBACK);
+    String fresh = fact("Fresh");
 
     assertThat(worker().drainOnce()).isEqualTo(2);
 
-    assertThat(assessmentOf(forced).generatedRole()).isEqualTo("fallback");
+    assertThat(assessmentOf(old).generatedRole()).isEqualTo("fallback");
+    assertThat(assessmentOf(fresh).generatedRole()).isEqualTo("primary");
+  }
+
+  @Test
+  void failingForcedMemberEndsRowsFailedWithoutStallingOthers() {
+    gateway.setServingRole(SlotRole.PRIMARY);
+    gateway.setFailingRole(SlotRole.FALLBACK);
+    Profile other = store.getOrCreateProfile("other");
+    String forced = fact("Forced row");
+    store.dropAssessmentQueueRow(forced);
+    store.requeueAssessments(List.of(a.id()), Instant.now(), SlotRole.FALLBACK);
+    String free = put(other, MemoryType.FACT, "Free row", null, null);
+
+    AssessmentWorker worker = worker();
+    assertThat(worker.drainOnce()).isEqualTo(1);
     assertThat(assessmentOf(free).generatedRole()).isEqualTo("primary");
+    assertThat(store.drainAssessmentQueue(10)).extracting(AssessmentQueueEntry::attempts).containsExactly(1);
+    worker.drainOnce();
+    worker.drainOnce();
+    worker.drainOnce();
+
+    assertThat(store.drainAssessmentQueue(10)).isEmpty();
+    assertThat(assessmentOf(forced)).isNull();
+    assertThat(store.assessmentCounts(List.of(a.id())).failed()).isEqualTo(1);
   }
 
   @Test
@@ -242,7 +277,7 @@ class AssessmentWorkerTests {
 
     assertThat(gateway.assessBatchSizes()).containsExactly(2);
     assertThat(store.drainAssessmentQueue(10)).containsExactly(
-      new AssessmentQueueEntry(one, 0), new AssessmentQueueEntry(two, 0));
+      new AssessmentQueueEntry(one, 0, null), new AssessmentQueueEntry(two, 0, null));
   }
 
   @Test
@@ -256,7 +291,7 @@ class AssessmentWorkerTests {
 
     assertThat(scripted.sizes).containsExactly(1);
     assertThat(store.drainAssessmentQueue(10)).containsExactly(
-      new AssessmentQueueEntry(a1, 0), new AssessmentQueueEntry(b1, 0));
+      new AssessmentQueueEntry(a1, 0, null), new AssessmentQueueEntry(b1, 0, null));
   }
 
   @Test
@@ -275,7 +310,7 @@ class AssessmentWorkerTests {
     assertThat(assessmentOf(first)).isNotNull();
     assertThat(assessmentOf(third)).isNotNull();
     assertThat(store.drainAssessmentQueue(10)).containsExactly(
-      new AssessmentQueueEntry(second, 0), new AssessmentQueueEntry(other, 0));
+      new AssessmentQueueEntry(second, 0, null), new AssessmentQueueEntry(other, 0, null));
   }
 
   @Test
@@ -288,7 +323,7 @@ class AssessmentWorkerTests {
 
     assertThat(scripted.sizes).containsExactly(2, 1);
     assertThat(assessmentOf(first)).isNotNull();
-    assertThat(store.drainAssessmentQueue(10)).containsExactly(new AssessmentQueueEntry(second, 1));
+    assertThat(store.drainAssessmentQueue(10)).containsExactly(new AssessmentQueueEntry(second, 1, null));
   }
 
   /** Answers each call with the next scripted reply (null allowed), then with NORMAL for every item. */
@@ -337,7 +372,7 @@ class AssessmentWorkerTests {
 
     for (int attempt = 1; attempt <= 3; attempt++) {
       assertThat(worker.drainOnce()).isZero();
-      assertThat(store.drainAssessmentQueue(10)).containsExactly(new AssessmentQueueEntry(id, attempt));
+      assertThat(store.drainAssessmentQueue(10)).containsExactly(new AssessmentQueueEntry(id, attempt, null));
     }
     int callsSoFar = gateway.assessBatchSizes().size();
 
@@ -360,7 +395,7 @@ class AssessmentWorkerTests {
 
     assertThat(assessmentOf(cluster).classifier()).isEqualTo("rule");
     assertThat(assessmentOf(fact)).isNull();
-    assertThat(store.drainAssessmentQueue(10)).containsExactly(new AssessmentQueueEntry(fact, 0));
+    assertThat(store.drainAssessmentQueue(10)).containsExactly(new AssessmentQueueEntry(fact, 0, null));
     assertThat(gateway.assessBatchSizes()).isEmpty();
     assertThat(gateway.extractionModelChecks.get()).isEqualTo(1);
   }
@@ -529,7 +564,7 @@ class AssessmentWorkerTests {
     Instant at = Instant.parse("2026-12-03T10:00:00Z");
     store.saveAttention(new Attention(id, a.id(), Importance.HIGH, null, null, null, false, null, at));
 
-    assertThat(store.requeueAssessments(List.of(a.id()), at)).isEqualTo(1);
+    assertThat(store.requeueAssessments(List.of(a.id()), at, null)).isEqualTo(1);
     gateway.setImportanceJudge(_ -> new ModelJudgement(Importance.LOW, AnchorKind.NONE, "", "meh"));
     assertThat(worker.drainOnce()).isEqualTo(1);
 

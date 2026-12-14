@@ -1,5 +1,6 @@
 package dev.alvo.pieria.storage;
 
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.api.request.RevisionRequest;
 import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.api.response.TemporalValidity;
@@ -948,8 +949,12 @@ public interface MemoryStore {
     throw new UnsupportedOperationException("backfillAssessmentQueue(...) not implemented");
   }
 
-  /** Queue every non-forgotten memory of {@code profileIds}, assessed or not; returns how many were added. */
-  default int requeueAssessments(Collection<String> profileIds, Instant at) {
+  /**
+   * Queue every non-forgotten memory of {@code profileIds}, assessed or not, as bulk work stamped with
+   * {@code use} (null: the slot chooses); returns how many rows were added or changed. A row already
+   * queued as bulk work takes the new stamp; a row queued ahead of bulk work is left as it is.
+   */
+  default int requeueAssessments(Collection<String> profileIds, Instant at, SlotRole use) {
     throw new UnsupportedOperationException("requeueAssessments(...) not implemented");
   }
 

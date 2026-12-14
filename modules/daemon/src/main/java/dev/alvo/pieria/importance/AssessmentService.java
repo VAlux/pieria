@@ -76,13 +76,11 @@ public class AssessmentService {
   private final ModelGateway model;
   private final ObjectMapper mapper;
   private final ModelSlots slots;
-  private final ReassessRoles roles;
   private final ConcurrentHashMap<String, Claim> running = new ConcurrentHashMap<>();
 
   public AssessmentService(MemoryStore store, TaskRegistry tasks, ModelGateway model, ObjectMapper mapper,
-                           ModelSlots slots, ReassessRoles roles) {
+                           ModelSlots slots) {
     this.slots = slots;
-    this.roles = roles;
     this.store = store;
     this.tasks = tasks;
     this.model = model;
@@ -140,7 +138,7 @@ public class AssessmentService {
     if (note(event.before()).equals(note(event.after()))) {
       return;
     }
-    int requeued = store.requeueAssessments(store.profileSubtree(event.profileId()), Instant.now());
+    int requeued = store.requeueAssessments(store.profileSubtree(event.profileId()), Instant.now(), null);
     log.info("importance priorities of {} changed; {} memories queued for assessment", event.profileId(), requeued);
   }
 
@@ -154,25 +152,22 @@ public class AssessmentService {
   private JsonNode reassess(String profileId, TaskProgress progress, CompletableFuture<Integer> queued,
                             Claim claim, SlotRole use) {
     claim.entered.set(true);
-    List<String> subtree = store.profileSubtree(profileId);
     try {
-      roles.force(subtree, use);
-      return reassess(profileId, progress, queued, subtree);
+      return reassess(profileId, progress, queued, store.profileSubtree(profileId), use);
     } finally {
-      roles.release(subtree);
       queued.complete(0);
       running.remove(profileId, claim);
     }
   }
 
   private JsonNode reassess(String profileId, TaskProgress progress, CompletableFuture<Integer> queued,
-                            List<String> subtree) {
+                            List<String> subtree, SlotRole use) {
     if (!model.isExtractionModelUsable()) {
       throw ModelUnavailableException.extractionModelUnusable(model.extractionModelName(), "nothing was re-queued");
     }
     TaskLane lane = progress.lane(KIND);
     try {
-      int requeued = store.requeueAssessments(subtree, Instant.now());
+      int requeued = store.requeueAssessments(subtree, Instant.now(), use);
       queued.complete(requeued);
       long lastRemaining = -1;
       Instant lastChange = Instant.now();
