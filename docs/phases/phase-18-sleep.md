@@ -24,8 +24,7 @@ and marks every memory it looked at.
   hours past its last one and has at least 25 new memories, once the daemon has seen no ingest,
   recall or remember for 15 minutes. It takes the newest 500 and yields to activity at a chunk
   boundary. An on-demand run (`pieria sleep`) takes every never-slept memory and never yields.
-- **Reminisce and the cluster schedule are removed**, with no alias. `pieria.reminiscence.*` keys are
-  still read for one release by `LegacyReminiscenceKeysPostProcessor`. Graph adoption survives as
+- **Reminisce and the cluster schedule are removed**, with no alias. Graph adoption survives as
   `GraphAdoptionService`, used by sleep and by the onboarding and harvest graph passes.
 
 ## Design

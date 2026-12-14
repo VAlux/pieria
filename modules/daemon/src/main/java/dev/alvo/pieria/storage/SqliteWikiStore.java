@@ -176,7 +176,7 @@ final class SqliteWikiStore implements WikiRepository {
   }
   private record ClusterTopic(String id,String title,int revision,String state) {}
   @Override public void syncClusters(String p,TemporalSnapshot s) {
-    // A cluster has one stable page. Existing topic pages retain their URLs as legacy entries.
+    // A cluster has one stable page.
     // Select every graph revision at the same watermark as the source scan.
     List<ClusterTopic> topics=db.sql("""
       SELECT id,title,revision,state FROM (

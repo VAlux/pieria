@@ -115,8 +115,7 @@ Endpoints added for the console (all under `/v1`):
 - `audit` and `audit/{id}` across profiles, `audit/facets`
 - `tasks?profile=`, `tasks/{id}/retry`; task summaries carry finish time,
   duration, a result summary and retryability
-- `daemon/restart` (launchd/systemd only); secret config
-  values are no longer returned, entries carry the shipped default
+- `daemon/restart` (launchd/systemd only); config entries carry the shipped default
 - `profiles/{name}/wiki/status`, `wiki/build` (a `wiki-build` task),
   `clusters/links`; entity responses carry relation totals; recall responses
   always carry timings and per-memory channels

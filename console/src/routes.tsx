@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { createBrowserRouter, Navigate, useLocation, useNavigate } from 'react-router';
+import { createBrowserRouter, Navigate, useNavigate } from 'react-router';
 import { useProfiles } from './api/queries';
 import { lastProfile } from './lib/storage';
-import { legacyTarget, profileUrl } from './lib/routes';
+import { profileUrl } from './lib/routes';
 import { AppShell } from './features/shell/AppShell';
 import { MemoriesPage } from './features/memories/MemoriesPage';
 import { NowPage } from './features/now/NowPage';
@@ -12,14 +12,11 @@ import { CreateProfileDialog } from './features/profiles/CreateProfileDialog';
 import { Button } from './ui/controls';
 import { EmptyState, ErrorBanner, Page, SkeletonRows } from './ui/display';
 
-/** `/console/` picks the last-used profile; legacy `?view=` links land on the matching screen. */
+/** `/console/` picks the last-used profile. */
 function RootRedirect() {
-  const location = useLocation();
   const navigate = useNavigate();
   const profiles = useProfiles();
   const [creating, setCreating] = useState(false);
-  const legacy = legacyTarget(location.search, lastProfile());
-  if (legacy) return <Navigate to={legacy} replace />;
   if (profiles.isPending) return <Page><SkeletonRows rows={3} /></Page>;
   if (profiles.isError) return <Page><ErrorBanner error={profiles.error} /></Page>;
   const names = profiles.data.map(p => p.name);

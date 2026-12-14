@@ -127,7 +127,7 @@ class DaemonClientsTests {
         List.of(new SourceSpec.Markdown("/tmp", false, 1, null)), true), "on board").taskId())
       .isEqualTo("task-1");
 
-    DaemonOverrides empty = new DaemonOverrides(null, null);
+    DaemonOverrides empty = DaemonOverrides.empty();
     assertThat(config.put("my profile", empty).ingestion().chunkSizeChars()).isEqualTo(1000);
     assertThat(config.get("my profile").ingestion().chunkSizeChars()).isEqualTo(1000);
     assertThat(requests).anySatisfy(r -> {

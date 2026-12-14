@@ -234,7 +234,7 @@ class EffectiveConfigResolverTests {
     DaemonOverrides overrides = new DaemonOverrides(null, new DaemonOverrides.Retrieval(
       null, null, null, null, null, null, null, null, null, null, null, null, null,
       null, null, null, null, null, null, null, null, null,
-      false, null, null, 12, null, null, null));
+      false, null, null, 12, null, null, null), null, null, null);
 
     PieriaProperties.Retrieval effective = overlayFor(global, overrides);
 

@@ -20,16 +20,9 @@ import dev.alvo.pieria.api.request.RecallMode;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki, Sleep sleep,
                               Importance importance) {
-  public DaemonOverrides(Ingestion ingestion, Retrieval retrieval) {
-    this(ingestion, retrieval, null, null, null);
-  }
-
-  public DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki) {
-    this(ingestion, retrieval, wiki, null, null);
-  }
-
-  public DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki, Sleep sleep) {
-    this(ingestion, retrieval, wiki, sleep, null);
+  /** No overrides: every field inherits the global value. */
+  public static DaemonOverrides empty() {
+    return new DaemonOverrides(null, null, null, null, null);
   }
 
   /**

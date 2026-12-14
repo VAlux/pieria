@@ -76,7 +76,7 @@ public class GlobalConfigService {
         }
       }
       default -> {
-        // string, text and secret accept any value, including the empty string.
+        // string and text accept any value, including the empty string.
       }
     }
     validateValue(field.key(), value);
@@ -134,7 +134,6 @@ public class GlobalConfigService {
     for (ConfigField field : schema.forScope("global")) {
       String running = environment.getProperty(field.key());
       String onDisk = file.get(field.key()).orElse(null);
-      boolean secret = "secret".equals(field.kind());
       entries.add(new GlobalConfigEntry(
         field.key(),
         field.section(),
@@ -143,12 +142,11 @@ public class GlobalConfigService {
         field.options(),
         field.label(),
         field.hint(),
-        secret ? null : running,
-        secret ? null : onDisk,
+        running,
+        onDisk,
         onDisk == null ? "default" : "set",
         onDisk != null && !Objects.equals(onDisk, running),
-        secret ? null : SHIPPED_DEFAULTS.getProperty(field.key()),
-        secret ? running != null && !running.isBlank() : null));
+        SHIPPED_DEFAULTS.getProperty(field.key())));
     }
     return List.copyOf(entries);
   }

@@ -39,22 +39,6 @@ public record IngestRequest(
     traces = traces == null ? List.of() : List.copyOf(traces);
   }
 
-  /** Convenience for callers that don't override sampling or supply an occurrence time. */
-  public IngestRequest(String sessionId, List<MessageDto> messages) {
-    this(sessionId, messages, null, null, null);
-  }
-
-  /** Convenience for callers that override sampling but not the occurrence time. */
-  public IngestRequest(String sessionId, List<MessageDto> messages, Integer extractionSamples) {
-    this(sessionId, messages, extractionSamples, null, null);
-  }
-
-  /** Convenience for the four-argument shape that predates trace ingest. */
-  public IngestRequest(String sessionId, List<MessageDto> messages, Integer extractionSamples,
-                       Instant occurredAt) {
-    this(sessionId, messages, extractionSamples, occurredAt, null);
-  }
-
   /**
    * At least one of {@code messages} / {@code traces} must carry something. Replaces the
    * {@code @NotEmpty} that used to sit on {@code messages}: a traces-only ingest is now valid, but

@@ -13,7 +13,7 @@ public record PieriaConfigFile(DiscoveryConfig discovery, DaemonOverrides pieria
 
   public PieriaConfigFile {
     discovery = discovery == null ? DiscoveryConfig.defaults() : discovery;
-    pieria = pieria == null ? new DaemonOverrides(null, null) : pieria;
+    pieria = pieria == null ? DaemonOverrides.empty() : pieria;
   }
 
   /** Equal to an absent/empty config file: discovery defaults, no daemon overrides. */

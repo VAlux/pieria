@@ -23,7 +23,7 @@ public class ProfileConfigService {
 
   private static final Logger log = LoggerFactory.getLogger(ProfileConfigService.class);
 
-  private static final DaemonOverrides EMPTY = new DaemonOverrides(null, null);
+  private static final DaemonOverrides EMPTY = DaemonOverrides.empty();
 
   private final MemoryStore store;
   private final EffectiveConfigResolver configResolver;
@@ -143,7 +143,7 @@ public class ProfileConfigService {
         effectiveFor(profile.id())))
       .orElseGet(() -> new ProfileConfigDetail(
         global,
-        new DaemonOverrides(null, null),
+        DaemonOverrides.empty(),
         global));
   }
 
@@ -157,10 +157,10 @@ public class ProfileConfigService {
     try {
       return store.getProfileConfig(profileId)
         .map(json -> ConfigCodec.bind(ConfigCodec.parseJson(json), DaemonOverrides.class))
-        .orElseGet(() -> new DaemonOverrides(null, null));
+        .orElseGet(() -> DaemonOverrides.empty());
     } catch (RuntimeException e) {
       log.warn("could not read stored config overrides for {} ({}); reporting none", profileId, e.toString());
-      return new DaemonOverrides(null, null);
+      return DaemonOverrides.empty();
     }
   }
 

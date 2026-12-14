@@ -1,6 +1,6 @@
 import { profilePath, request } from './client';
 
-export type ConfigKind = 'weight' | 'int' | 'double' | 'bool' | 'enum' | 'string' | 'text' | 'secret';
+export type ConfigKind = 'weight' | 'int' | 'double' | 'bool' | 'enum' | 'string' | 'text';
 export type ConfigTier = 'live' | 'restart' | 'locked';
 
 export interface ConfigField {
@@ -28,7 +28,6 @@ export interface GlobalConfigEntry {
   provenance: 'set' | 'default';
   'restart-pending': boolean;
   'default-value'?: string | null;
-  'secret-set'?: boolean;
 }
 
 export interface GlobalConfig {

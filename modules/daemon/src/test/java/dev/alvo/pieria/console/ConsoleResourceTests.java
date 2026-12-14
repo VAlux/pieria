@@ -73,17 +73,9 @@ class ConsoleResourceTests {
   }
 
   @Test
-  void rootRedirectsToConsole() throws Exception {
-    mvc.perform(get("/"))
-      .andExpect(status().isFound())
-      .andExpect(header().string("Location", "/console/"));
-  }
-
-  @Test
-  void legacyIndexLinksKeepTheirQueryForTheConsoleToMap() throws Exception {
-    mvc.perform(get("/index.html?view=wiki&profile=pieria&page=p1"))
-      .andExpect(status().isFound())
-      .andExpect(header().string("Location", "/console/?view=wiki&profile=pieria&page=p1"));
+  void rootPathIsNotRedirected() throws Exception {
+    mvc.perform(get("/")).andExpect(status().isNotFound());
+    mvc.perform(get("/index.html?view=wiki&profile=pieria&page=p1")).andExpect(status().isNotFound());
   }
 
   @Test

@@ -1,3 +1,0 @@
-# LegacyReminiscenceKeysPostProcessor maps the deprecated pieria.reminiscence.* keys to pieria.sleep.*.
-org.springframework.boot.EnvironmentPostProcessor=\
-dev.alvo.pieria.config.LegacyReminiscenceKeysPostProcessor

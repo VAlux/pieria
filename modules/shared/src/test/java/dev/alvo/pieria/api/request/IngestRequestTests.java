@@ -16,7 +16,7 @@ class IngestRequestTests {
 
   @Test
   void messagesOnlyRequestIsIngestible() {
-    assertThat(new IngestRequest("s1", List.of(MESSAGE)).hasIngestibleContent()).isTrue();
+    assertThat(new IngestRequest("s1", List.of(MESSAGE), null, null, null).hasIngestibleContent()).isTrue();
   }
 
   @Test
@@ -35,12 +35,11 @@ class IngestRequestTests {
 
   @Test
   void emptyRequestIsNotIngestible() {
-    assertThat(new IngestRequest("s1", List.of()).hasIngestibleContent()).isFalse();
+    assertThat(new IngestRequest("s1", List.of(), null, null, null).hasIngestibleContent()).isFalse();
     assertThat(new IngestRequest("s1", null, null, null, null).hasIngestibleContent()).isFalse();
   }
 
-  // Null lists are normalized so callers never branch on null; the legacy two- and three-arg
-  // constructors must keep working unchanged for every existing caller.
+  // Null lists are normalized so callers never branch on null.
   @Test
   void listsAreNeverNull() {
     IngestRequest request = new IngestRequest("s1", null, null, null, null);

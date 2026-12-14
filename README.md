@@ -423,10 +423,7 @@ pieria sleep --dry-run     # show the never-slept count and whether auto is due;
 
 Defaults can be changed daemon-wide under `pieria.sleep.*` and per profile under `sleep.*`
 (`auto`, `budget`, `min-interval-hours`, `min-new-memories`, `clusters`), from the console Config
-page or `PUT /v1/profiles/{name}/config`. The tuning keys that used to live under
-`pieria.reminiscence.*` (`batch-size`, `batch-char-budget`, `scan-page-size`, `parallelism`) are now
-`pieria.sleep.graph-batch-size`, `graph-batch-char-budget`, `scan-page-size` and `parallelism`. The
-old keys are still honoured for one release, with a startup warning naming the new key.
+page or `PUT /v1/profiles/{name}/config`.
 
 Memories derived by the source-code indexer never take this path. Their content is machine-generated
 ("Source file X (java) defines: class A, method b."), so their graph — the file node, its curated

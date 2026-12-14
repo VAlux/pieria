@@ -105,7 +105,7 @@ public final class DaemonEvalClient {
    * finish within the ingest-task timeout.
    */
   public int ingest(String profile, String sessionId, List<IngestRequest.MessageDto> messages) {
-    IngestRequest request = new IngestRequest(sessionId, messages);
+    IngestRequest request = new IngestRequest(sessionId, messages, null, null, null);
     TaskSubmitResponse submit = post(
       "/v1/profiles/" + encode(profile) + "/ingest/async?label=eval-ingest",
       request, TaskSubmitResponse.class, POLL_REQUEST_TIMEOUT);

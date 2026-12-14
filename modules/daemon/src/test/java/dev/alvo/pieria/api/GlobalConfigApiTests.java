@@ -67,7 +67,6 @@ class GlobalConfigApiTests {
     JsonNode body = controller.get();
     assertThat(entry(body, "pieria.daemon.port").get("default-value").asString()).isEqualTo("8077");
     assertThat(entry(body, "pieria.retrieval.rerank-window").get("default-value").asString()).isEqualTo("30");
-    assertThat(entry(body, "pieria.daemon.port").has("secret-set")).isFalse();
   }
 
   private static JsonNode entry(JsonNode body, String key) {

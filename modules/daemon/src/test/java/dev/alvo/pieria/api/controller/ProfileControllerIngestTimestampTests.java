@@ -57,7 +57,7 @@ class ProfileControllerIngestTimestampTests {
 
     controller().ingest("proj", new IngestRequest("s1", List.of(
       new MessageDto("user", "met yesterday", SESSION_1),
-      new MessageDto("assistant", "met yesterday", SESSION_2))));
+      new MessageDto("assistant", "met yesterday", SESSION_2)), null, null, null));
 
     assertThat(captureMessages()).extracting(Message::createdAt).containsExactly(SESSION_1, SESSION_2);
   }
@@ -68,7 +68,7 @@ class ProfileControllerIngestTimestampTests {
 
     controller().ingest("proj", new IngestRequest("s1", List.of(
       new MessageDto("user", "no timestamp of its own"),
-      new MessageDto("assistant", "has one", SESSION_2)), null, SESSION_1));
+      new MessageDto("assistant", "has one", SESSION_2)), null, SESSION_1, null));
 
     assertThat(captureMessages()).extracting(Message::createdAt).containsExactly(SESSION_1, SESSION_2);
   }
@@ -77,7 +77,7 @@ class ProfileControllerIngestTimestampTests {
   void withoutAnyTimestampMessagesStayUnstampedSoTheDaemonClockApplies() {
     when(ingestion.ingest(anyString(), anyString(), anyList(), ArgumentMatchers.<Integer>isNull())).thenReturn(List.of());
 
-    controller().ingest("proj", new IngestRequest("s1", List.of(new MessageDto("user", "hi"))));
+    controller().ingest("proj", new IngestRequest("s1", List.of(new MessageDto("user", "hi")), null, null, null));
 
     assertThat(captureMessages()).extracting(Message::createdAt).containsOnlyNulls();
   }
