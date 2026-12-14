@@ -4,6 +4,7 @@ import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.domain.ContentId;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -594,25 +595,34 @@ public final class SqliteClusterStore implements ClusterRepository {
     String payload="{\"clusterId\":\""+clusterId+"\",\"structureRevision\":"+expectedRevision+
       ",\"synthesisId\":\""+id+"\",\"directMemberCount\":"+members(clusterId,expectedRevision).size()+
       ",\"distinctOriginalCount\":"+originalIds.size()+",\"inspectionRef\":\""+inspection+"\"}";
-    Memory generated=memoryStore.store(profileId,Memory.of(MemoryType.CLUSTER,required(body,"body"),
-      "cluster:"+clusterId,"cluster:"+clusterId+":"+id,payload)).stored();
-    // The same body is the same memory (content-addressed), so a regeneration that wrote identical
-    // text re-stamps the synthesis that owns that memory instead of inserting a second one.
-    String reused=jdbc.sql("SELECT id FROM cluster_syntheses WHERE memory_id=?").param(generated.id())
+    // The cluster memory is content-addressed, so an identical body maps to a memory a synthesis may
+    // already own. When that synthesis is the one currently published for this structure revision and
+    // inputs, the regeneration only re-stamps who wrote it: time, claims, evidence and child pins stay,
+    // so as-of reads keep their history. Any other owner (an older synthesis, as in A -> B -> A) is
+    // history and must not move, so this synthesis gets its own memory identity and inserts normally.
+    String session="cluster:"+clusterId;
+    String existingMemory=ContentId.forMemory(profileId,session,MemoryType.CLUSTER,required(body,"body"));
+    String reused=jdbc.sql("SELECT id FROM cluster_syntheses WHERE memory_id=?").param(existingMemory)
       .query(String.class).optional().orElse(null);
     if(reused!=null) {
-      id=reused;
-      jdbc.sql("DELETE FROM cluster_claim_evidence WHERE claim_id IN (SELECT id FROM cluster_claims WHERE synthesis_id=?)").param(id).update();
-      jdbc.sql("DELETE FROM cluster_claims WHERE synthesis_id=?").param(id).update();
-      jdbc.sql("DELETE FROM cluster_synthesis_children WHERE synthesis_id=?").param(id).update();
-      jdbc.sql("UPDATE cluster_syntheses SET structure_revision=?,fingerprint=?,status='published',recorded_at=?,recorded_sequence=?,model_version=?,prompt_version=?,validation=?,generated_role=?,generated_provider=?,generated_model=? WHERE id=?")
-        .params(expectedRevision,required(fingerprint,"fingerprint"),TemporalSnapshot.timestamp(Instant.now()),sequence(),modelVersion,promptVersion,validation==null?"{}":validation,
-          servedBy.role().wire(),servedBy.providerName(),servedBy.model(),id).update();
-    } else {
-      jdbc.sql("INSERT INTO cluster_syntheses(id,cluster_id,memory_id,structure_revision,body,fingerprint,status,recorded_at,recorded_sequence,model_version,prompt_version,validation,generated_role,generated_provider,generated_model) VALUES(?,?,?,?,?,?,'published',?,?,?,?,?,?,?,?)")
-        .params(id,clusterId,generated.id(),expectedRevision,body,required(fingerprint,"fingerprint"),TemporalSnapshot.timestamp(Instant.now()),sequence(),modelVersion,promptVersion,validation==null?"{}":validation,
-          servedBy.role().wire(),servedBy.providerName(),servedBy.model()).update();
+      Synthesis current=synthesis(profileId,clusterId,null).orElse(null);
+      if(current!=null && current.id().equals(reused) && current.structureRevision()==expectedRevision
+          && current.fingerprint().equals(fingerprint)) {
+        jdbc.sql("UPDATE cluster_syntheses SET generated_role=?,generated_provider=?,generated_model=? WHERE id=?")
+          .params(servedBy.role().wire(),servedBy.providerName(),servedBy.model(),reused).update();
+        audit(profileId,clusterId,actor,"restamp",json.writeValueAsString(Map.of("synthesis",reused,
+          "role",servedBy.role().wire(),"modelVersion",modelVersion,"promptVersion",promptVersion)));
+        jdbc.sql("DELETE FROM cluster_dirty WHERE profile_id=? AND cluster_id=?")
+          .params(profileId,clusterId).update();
+        return synthesis(profileId,clusterId,null).orElseThrow();
+      }
+      session="cluster:"+clusterId+":"+id;
     }
+    Memory generated=memoryStore.store(profileId,Memory.of(MemoryType.CLUSTER,body,
+      session,"cluster:"+clusterId+":"+id,payload)).stored();
+    jdbc.sql("INSERT INTO cluster_syntheses(id,cluster_id,memory_id,structure_revision,body,fingerprint,status,recorded_at,recorded_sequence,model_version,prompt_version,validation,generated_role,generated_provider,generated_model) VALUES(?,?,?,?,?,?,'published',?,?,?,?,?,?,?,?)")
+      .params(id,clusterId,generated.id(),expectedRevision,body,required(fingerprint,"fingerprint"),TemporalSnapshot.timestamp(Instant.now()),sequence(),modelVersion,promptVersion,validation==null?"{}":validation,
+        servedBy.role().wire(),servedBy.providerName(),servedBy.model()).update();
     int position=0;
     for(Claim claim:claims) {
       String claimId=UUID.randomUUID().toString();
