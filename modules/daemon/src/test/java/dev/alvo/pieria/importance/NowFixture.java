@@ -88,7 +88,7 @@ public final class NowFixture implements AutoCloseable {
 
   /** Stores a model's judgement of a memory. */
   public void assess(Profile profile, String memoryId, Importance importance, Anchor anchor) {
-    store.saveAssessment(new Assessment(memoryId, profile.id(), importance, anchor, "because", "local", "qwen", "hash",
+    store.saveAssessment(new Assessment(memoryId, profile.id(), importance, anchor, "because", "local", "qwen", "primary", "ollama", "hash",
       ASSESSED_AT));
   }
 

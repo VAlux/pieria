@@ -5,6 +5,7 @@ import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.api.controller.ClusterController;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.slots.TestSlots;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import org.flywaydb.core.Flyway;
@@ -18,6 +19,9 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -28,6 +32,10 @@ import java.util.concurrent.Future;
 
 import static dev.alvo.pieria.cluster.ClusterRepository.Member;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class SqliteClusterStoreTests {
   @TempDir Path temp;
@@ -35,6 +43,7 @@ class SqliteClusterStoreTests {
   JdbcClient jdbc;
   MemoryStore store;
   String profile;
+  static final dev.alvo.pieria.model.slots.ServedBy SERVED=new dev.alvo.pieria.model.slots.ServedBy(dev.alvo.pieria.model.slots.Slot.BIG,dev.alvo.pieria.model.slots.SlotRole.PRIMARY,"fake","fake-large");
 
   @BeforeEach void setup() {
     ds=new HikariDataSource();
@@ -66,7 +75,7 @@ class SqliteClusterStoreTests {
       jdbc.sql("SELECT id FROM assertion_revisions WHERE memory_id=?").param(member.id()).query(String.class).single())).toList();
     String fingerprint=store.readClusters(repo->repo.fingerprint(profile,group.id()));
     store.writeClusters(repo->repo.publish(profile,group.id(),group.revision(),fingerprint,text,
-      List.of(new ClusterRepository.Claim(text,sources,sources)),"fake-large","v1","{}","test"));
+      List.of(new ClusterRepository.Claim(text,sources,sources)),"fake-large","v1","{}","test",SERVED));
     return jdbc.sql("SELECT memory_id FROM cluster_syntheses WHERE cluster_id=? ORDER BY recorded_sequence DESC LIMIT 1")
       .param(group.id()).query(String.class).single();
   }
@@ -111,7 +120,7 @@ class SqliteClusterStoreTests {
     String fingerprint=store.readClusters(repo->repo.fingerprint(profile,cluster.id()));
     store.writeClusters(repo->repo.publish(profile,cluster.id(),cluster.revision(),fingerprint,
       "WAL keeps readers available. Transactions and queued work use one writer.",
-      claims,"fake-large","v1","{}","test"));
+      claims,"fake-large","v1","{}","test",SERVED));
     String generated=jdbc.sql("SELECT memory_id FROM cluster_syntheses WHERE cluster_id=?")
       .param(cluster.id()).query(String.class).single();
     var snapshot=store.temporalSnapshot(null,null);
@@ -177,7 +186,7 @@ class SqliteClusterStoreTests {
     Member c=memory("A third restored subject detail");
     var cluster=create("Restored subject",a,b,c);
     store.writeClusters(repo->repo.dissolve(profile,cluster.id(),1,"manual"));
-    var response=new ClusterController(store).restore("graph",cluster.id(),
+    var response=new ClusterController(store,TestSlots.of(null,null,null)).restore("graph",cluster.id(),
       new ClusterController.Restore(2,1));
     assertEquals(202,response.getStatusCode().value());
     var restored=response.getBody();
@@ -198,7 +207,7 @@ class SqliteClusterStoreTests {
     jdbc.sql("DELETE FROM cluster_dirty WHERE profile_id=?").param(profile).update();
     var run=store.writeClusters(repo->{
       var started=repo.startRun(profile,"regenerate");
-      repo.enqueueRegeneration(started.id(),child.id(),child.revision());
+      repo.enqueueRegeneration(started.id(),child.id(),child.revision(),null);
       return started;
     });
 
@@ -361,7 +370,7 @@ class SqliteClusterStoreTests {
     var claim=new ClusterRepository.Claim("The durable queue coordinates jobs.",sources,sources);
     String fingerprint=store.readClusters(repo->repo.fingerprint(profile,group.id()));
     var synthesis=store.writeClusters(repo->repo.publish(profile,group.id(),1,fingerprint,"The durable queue coordinates jobs.",
-      List.of(claim),"fake-large","v1","{}","test"));
+      List.of(claim),"fake-large","v1","{}","test",SERVED));
     assertEquals(3,synthesis.claims().getFirst().supports().size());
     assertTrue(store.<Boolean>readClusters(repo->repo.synthesis(profile,group.id(),null).isPresent()));
     assertEquals(1,store.listMemories(profile,MemoryType.CLUSTER,null).size());
@@ -429,11 +438,133 @@ class SqliteClusterStoreTests {
       @Override public boolean validateClusterCoverage(String original,String claim) {return true;}
       @Override public ClusterModelInput.Draft synthesizeCluster(ClusterModelInput input) {
         duringSynthesis.run();
+        dev.alvo.pieria.model.usage.InferenceUsageSink.current().recordServed(SERVED);
         var ids=input.evidence().stream().map(ClusterRepository.Evidence::memoryId).toList();
         return new ClusterModelInput.Draft("summary",List.of(new ClusterModelInput.DraftClaim(
           "The sources describe a coordinated system.",ids,ids)));
       }
     };
+  }
+
+  static dev.alvo.pieria.model.slots.ServedBy served(dev.alvo.pieria.model.slots.SlotRole role,String model) {
+    return new dev.alvo.pieria.model.slots.ServedBy(dev.alvo.pieria.model.slots.Slot.BIG,role,"fake-"+role.wire(),model);
+  }
+  /** A model that reports each synthesis as served by the forced role if one is bound, else by {@code ordinary}. */
+  ModelGateway servingModel(dev.alvo.pieria.model.slots.SlotRole ordinary,java.util.Map<dev.alvo.pieria.model.slots.SlotRole,String> models) {
+    var delegate=clusterModel(()->{});
+    return new ModelGateway() {
+      @Override public float[] embed(String text) {return delegate.embed(text);}
+      @Override public String synthesizeRecall(String query,List<dev.alvo.pieria.retrieval.model.RecallCandidate> candidates) {return "";}
+      @Override public boolean validateClusterGroup(String title,String scope,List<String> originals) {
+        assertNull(dev.alvo.pieria.model.slots.ModelRoleOverride.current(),"a forced role must not reach the small slot's checks");
+        return true;
+      }
+      @Override public boolean validateClusterClaim(String claim,List<String> originals) {return true;}
+      @Override public boolean validateClusterCoverage(String original,String claim) {return true;}
+      @Override public ClusterModelInput.Draft synthesizeCluster(ClusterModelInput input) {
+        var forced=dev.alvo.pieria.model.slots.ModelRoleOverride.current();
+        var role=forced==null?ordinary:forced;
+        var draft=delegate.synthesizeCluster(input);
+        // The delegate recorded its own member; the member that answered is the one reported last.
+        dev.alvo.pieria.model.usage.InferenceUsageSink.current().recordServed(served(role,models.get(role)));
+        return draft;
+      }
+    };
+  }
+  dev.alvo.pieria.model.slots.ModelSlots bigSlotWith(boolean fallback) {
+    var slots=TestSlots.of(null,null,null);
+    var provider=TestSlots.provider("p",4);var adapter=new dev.alvo.pieria.model.provider.OllamaModelProviderAdapter();
+    slots.install(new dev.alvo.pieria.model.slots.SlotSnapshot(dev.alvo.pieria.model.slots.Slot.BIG,
+      TestSlots.member(dev.alvo.pieria.model.slots.Slot.BIG,dev.alvo.pieria.model.slots.SlotRole.PRIMARY,provider,adapter,"big-primary","none","",null,null),
+      fallback?TestSlots.member(dev.alvo.pieria.model.slots.Slot.BIG,dev.alvo.pieria.model.slots.SlotRole.FALLBACK,provider,adapter,"big-fallback","none","",null,null):null));
+    return slots;
+  }
+  MockMvc mvc(boolean fallback) {
+    return MockMvcBuilders.standaloneSetup(new ClusterController(store,bigSlotWith(fallback)))
+      .setControllerAdvice(new dev.alvo.pieria.api.error.GlobalExceptionHandler()).build();
+  }
+
+  @Test void clusterSynthesisStampsServingModel() {
+    Member a=memory("first");Member b=memory("second");Member c=memory("third");
+    var group=create("Group",a,b,c);
+    var generator=new ClusterGenerationService(store,servingModel(dev.alvo.pieria.model.slots.SlotRole.PRIMARY,
+      java.util.Map.of(dev.alvo.pieria.model.slots.SlotRole.PRIMARY,"big-primary")));
+    var synthesis=generator.generate("graph",group.id(),1);
+    assertEquals("big",synthesis.generatedBy().slot());
+    assertEquals("primary",synthesis.generatedBy().role());
+    assertEquals("fake-primary",synthesis.generatedBy().provider());
+    assertEquals("big-primary",synthesis.generatedBy().model());
+    assertEquals("primary/fake-primary/big-primary",jdbc.sql(
+      "SELECT generated_role||'/'||generated_provider||'/'||generated_model FROM cluster_syntheses WHERE cluster_id=?")
+      .param(group.id()).query(String.class).single());
+    assertEquals("big-primary",store.<ClusterRepository.Synthesis>readClusters(
+      repo->repo.synthesis(profile,group.id(),null).orElseThrow()).generatedBy().model());
+  }
+
+  @Test void synthesisWithoutProvenanceReportsNone() {
+    Member a=memory("first");Member b=memory("second");Member c=memory("third");
+    var group=create("Group",a,b,c);
+    publish(group,List.of(a,b,c),"A summary.");
+    jdbc.sql("UPDATE cluster_syntheses SET generated_role=NULL,generated_provider=NULL,generated_model=NULL").update();
+    assertNull(store.<ClusterRepository.Synthesis>readClusters(
+      repo->repo.synthesis(profile,group.id(),null).orElseThrow()).generatedBy());
+  }
+
+  @Test void regenerateWithFallbackUsesFallbackOnly() throws Exception {
+    Member a=memory("first");Member b=memory("second");Member c=memory("third");
+    var group=create("Group",a,b,c);
+    var models=java.util.Map.of(dev.alvo.pieria.model.slots.SlotRole.PRIMARY,"big-primary",
+      dev.alvo.pieria.model.slots.SlotRole.FALLBACK,"big-fallback");
+    var generator=new ClusterGenerationService(store,servingModel(dev.alvo.pieria.model.slots.SlotRole.PRIMARY,models));
+    var worker=new ClusterWorker(store,generator);
+    mvc(true).perform(post("/v1/profiles/graph/clusters/"+group.id()+"/regenerate").contentType("application/json")
+      .content("{\"expectedRevision\":1,\"use\":\"fallback\"}")).andExpect(status().isAccepted());
+    assertEquals("fallback",jdbc.sql("SELECT use_role FROM cluster_work_items WHERE subject_id=?")
+      .param(group.id()).query(String.class).single());
+    worker.tick();
+    var synthesis=store.<ClusterRepository.Synthesis>readClusters(repo->repo.synthesis(profile,group.id(),null).orElseThrow());
+    assertEquals("fallback",synthesis.generatedBy().role());
+    assertEquals("big-fallback",synthesis.generatedBy().model());
+    // The next regeneration without a role is left to the slot again.
+    mvc(true).perform(post("/v1/profiles/graph/clusters/"+group.id()+"/regenerate").contentType("application/json")
+      .content("{\"expectedRevision\":1}")).andExpect(status().isAccepted());
+    assertNull(jdbc.sql("SELECT use_role FROM cluster_work_items WHERE id=(SELECT id FROM cluster_work_items ORDER BY rowid DESC LIMIT 1)")
+      .query(String.class).optional().orElse(null));
+  }
+
+  @Test void regenerateWithFallbackNeedsAFallbackAfterTheClusterIsFound() throws Exception {
+    Member a=memory("first");Member b=memory("second");Member c=memory("third");
+    var group=create("Group",a,b,c);
+    mvc(false).perform(post("/v1/profiles/graph/clusters/"+group.id()+"/regenerate").contentType("application/json")
+      .content("{\"expectedRevision\":1,\"use\":\"fallback\"}"))
+      .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("no_fallback"));
+    mvc(false).perform(post("/v1/profiles/graph/clusters/no-such-cluster/regenerate").contentType("application/json")
+      .content("{\"expectedRevision\":1,\"use\":\"fallback\"}")).andExpect(status().isNotFound());
+    mvc(false).perform(post("/v1/profiles/graph/clusters/"+group.id()+"/regenerate").contentType("application/json")
+      .content("{\"expectedRevision\":1,\"use\":\"secondary\"}")).andExpect(status().isBadRequest());
+    assertEquals(0,jdbc.sql("SELECT COUNT(*) FROM cluster_runs").query(Integer.class).single());
+  }
+
+  @Test void clusterListFiltersByGeneratedModel() throws Exception {
+    Member a=memory("first");Member b=memory("second");Member c=memory("third");
+    Member d=memory("fourth");Member e=memory("fifth");Member f=memory("sixth");
+    var one=create("One",a,b,c);var two=create("Two",d,e,f);
+    var models=java.util.Map.of(dev.alvo.pieria.model.slots.SlotRole.PRIMARY,"big-primary",
+      dev.alvo.pieria.model.slots.SlotRole.FALLBACK,"big-fallback");
+    new ClusterGenerationService(store,servingModel(dev.alvo.pieria.model.slots.SlotRole.PRIMARY,models)).generate("graph",one.id(),1);
+    var fallbackGenerator=new ClusterGenerationService(store,servingModel(dev.alvo.pieria.model.slots.SlotRole.FALLBACK,models));
+    fallbackGenerator.generate("graph",two.id(),1);
+    mvc(true).perform(get("/v1/profiles/graph/clusters").param("generatedModel","big-fallback"))
+      .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(two.id()));
+    mvc(true).perform(get("/v1/profiles/graph/clusters").param("generatedModel","big-primary"))
+      .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(one.id()));
+    mvc(true).perform(get("/v1/profiles/graph/clusters").param("generatedModel","nothing"))
+      .andExpect(jsonPath("$.length()").value(0));
+    // A newer synthesis by another model replaces the old one: only the current synthesis matches.
+    publish(one,List.of(a,b,c),"A later summary by another model.");
+    mvc(true).perform(get("/v1/profiles/graph/clusters").param("generatedModel","big-primary"))
+      .andExpect(jsonPath("$.length()").value(0));
+    mvc(true).perform(get("/v1/profiles/graph/clusters")).andExpect(jsonPath("$.length()").value(2));
   }
 
   @Test void sourceChangeDuringModelCallPreventsPublication() {
@@ -453,7 +584,7 @@ class SqliteClusterStoreTests {
       group.scope(),List.of(a,b,c,later),"manual","attach"));
     var generator=new ClusterGenerationService(store,clusterModel(()->{}));
     var error=assertThrows(ClusterConflictException.class,()->generator.generateForProfileId(
-      profile,group.id(),2,run.id(),"worker"));
+      profile,group.id(),2,run.id(),"worker",null));
     assertEquals("source changed after run snapshot",error.getMessage());
     assertTrue(store.listMemories(profile,MemoryType.CLUSTER,null).isEmpty());
   }
@@ -464,7 +595,7 @@ class SqliteClusterStoreTests {
     var run=store.writeClusters(repo->repo.startRun(profile,"regenerate"));
     store.writeClusters(repo->repo.claimRun("worker"));
     var generator=new ClusterGenerationService(store,clusterModel(()->store.writeClusters(repo->repo.transitionRun(profile,run.id(),"pause"))));
-    assertThrows(ClusterConflictException.class,()->generator.generateForProfileId(profile,group.id(),1,run.id(),"worker"));
+    assertThrows(ClusterConflictException.class,()->generator.generateForProfileId(profile,group.id(),1,run.id(),"worker",null));
     assertEquals("paused",store.readClusters(repo->repo.run(profile,run.id()).orElseThrow().state()));
     assertEquals("queued",store.writeClusters(repo->repo.transitionRun(profile,run.id(),"resume")).state());
   }

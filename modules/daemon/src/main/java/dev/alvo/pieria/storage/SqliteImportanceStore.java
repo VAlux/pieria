@@ -38,7 +38,8 @@ import static dev.alvo.pieria.storage.SqliteSleepStore.placeholders;
 final class SqliteImportanceStore {
   private static final int MAX_PROFILE_DEPTH = 64;
   private static final String ASSESSMENT_COLUMNS = "memory_id, profile_id, importance, anchor_kind, anchor_status,"
-    + " anchor_phrase, anchor_value, anchor_precision, reason, classifier, model, priorities_hash, assessed_at";
+    + " anchor_phrase, anchor_value, anchor_precision, reason, classifier, model, generated_role, generated_provider,"
+    + " priorities_hash, assessed_at";
   private static final String ATTENTION_COLUMNS = "memory_id, profile_id, importance, anchor_kind, anchor_value,"
     + " anchor_precision, pinned, dismissed_at, updated_at";
   private static final String NOW_COLUMNS = """
@@ -48,7 +49,8 @@ final class SqliteImportanceStore {
     a.memory_id AS a_memory_id, a.profile_id AS a_profile_id, a.importance AS a_importance,
     a.anchor_kind AS a_anchor_kind, a.anchor_status AS a_anchor_status, a.anchor_phrase AS a_anchor_phrase,
     a.anchor_value AS a_anchor_value, a.anchor_precision AS a_anchor_precision, a.reason AS a_reason,
-    a.classifier AS a_classifier, a.model AS a_model, a.priorities_hash AS a_priorities_hash,
+    a.classifier AS a_classifier, a.model AS a_model, a.generated_role AS a_generated_role,
+    a.generated_provider AS a_generated_provider, a.priorities_hash AS a_priorities_hash,
     a.assessed_at AS a_assessed_at,
     t.memory_id AS t_memory_id, t.profile_id AS t_profile_id, t.importance AS t_importance,
     t.anchor_kind AS t_anchor_kind, t.anchor_value AS t_anchor_value, t.anchor_precision AS t_anchor_precision,
@@ -95,7 +97,7 @@ final class SqliteImportanceStore {
   /** A rule row for a live memory that has no assessment yet; the memory leaves the queue either way. */
   private void saveRuleAssessmentIfAbsent(Assessment a) {
     jdbc.sql("INSERT OR IGNORE INTO memory_assessments (" + ASSESSMENT_COLUMNS + ")"
-        + " SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+        + " SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
         + " WHERE EXISTS (SELECT 1 FROM memories WHERE id = ? AND forgotten = 0)")
       .params(assessmentParams(a, a.memoryId()))
       .update();
@@ -204,13 +206,14 @@ final class SqliteImportanceStore {
     // Written only for a memory that still exists: the worker drains an id, a concurrent forget can
     // delete the memory's rows, and the late save must not leave an orphan assessment behind.
     jdbc.sql("INSERT INTO memory_assessments (" + ASSESSMENT_COLUMNS + ")"
-        + " SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+        + " SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
         + " WHERE EXISTS (SELECT 1 FROM memories WHERE id = ? AND forgotten = 0)"
         + " ON CONFLICT (memory_id) DO UPDATE SET profile_id = excluded.profile_id,"
         + " importance = excluded.importance, anchor_kind = excluded.anchor_kind,"
         + " anchor_status = excluded.anchor_status, anchor_phrase = excluded.anchor_phrase,"
         + " anchor_value = excluded.anchor_value, anchor_precision = excluded.anchor_precision,"
         + " reason = excluded.reason, classifier = excluded.classifier, model = excluded.model,"
+        + " generated_role = excluded.generated_role, generated_provider = excluded.generated_provider,"
         + " priorities_hash = excluded.priorities_hash, assessed_at = excluded.assessed_at")
       .params(assessmentParams(a, a.memoryId()))
       .update();
@@ -223,7 +226,7 @@ final class SqliteImportanceStore {
     List<Object> params = new ArrayList<>(Arrays.asList(a.memoryId(), a.profileId(), a.importance().wire(),
       anchor.kind().wire(), anchor.status().wire(), anchor.phrase(), anchor.value(),
       anchor.precision() == null ? null : anchor.precision().wire(), a.reason(), a.classifier(), a.model(),
-      a.prioritiesHash(), timestamp(a.assessedAt())));
+      a.generatedRole(), a.generatedProvider(), a.prioritiesHash(), timestamp(a.assessedAt())));
     params.addAll(Arrays.asList(extra));
     return params;
   }
@@ -375,7 +378,8 @@ final class SqliteImportanceStore {
       precision == null ? null : AnchorPrecision.fromWire(precision), rs.getString(prefix + "anchor_phrase"));
     return new Assessment(rs.getString(prefix + "memory_id"), rs.getString(prefix + "profile_id"),
       Importance.fromWire(rs.getString(prefix + "importance")), anchor, rs.getString(prefix + "reason"),
-      rs.getString(prefix + "classifier"), rs.getString(prefix + "model"), rs.getString(prefix + "priorities_hash"),
+      rs.getString(prefix + "classifier"), rs.getString(prefix + "model"), rs.getString(prefix + "generated_role"),
+      rs.getString(prefix + "generated_provider"), rs.getString(prefix + "priorities_hash"),
       Instant.parse(rs.getString(prefix + "assessed_at")));
   }
 

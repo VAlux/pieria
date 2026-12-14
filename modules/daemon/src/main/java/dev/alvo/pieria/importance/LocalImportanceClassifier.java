@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-/** Judges importance with the configured small (extraction) model, on this machine's provider. */
+/** Judges importance with the small (extraction) slot; the member that answers is recorded by the caller. */
 @Component
 public class LocalImportanceClassifier implements ImportanceClassifier {
 
@@ -23,10 +23,5 @@ public class LocalImportanceClassifier implements ImportanceClassifier {
   @Override
   public String name() {
     return "local";
-  }
-
-  @Override
-  public String model() {
-    return modelGateway.extractionModelName();
   }
 }

@@ -8,6 +8,8 @@ import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.importance.AssessmentService;
 import dev.alvo.pieria.importance.NowFixture;
 import dev.alvo.pieria.model.FakeModelGateway;
+import dev.alvo.pieria.model.slots.TestSlots;
+import dev.alvo.pieria.importance.ReassessRoles;
 import dev.alvo.pieria.task.TaskRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +39,8 @@ class AssessmentApiTests {
     fx = new NowFixture();
     tasks = new TaskRegistry();
     p = fx.profile("x");
-    var service = new AssessmentService(fx.store, tasks, new FakeModelGateway(), JsonMapper.builder().build());
+    var service = new AssessmentService(fx.store, tasks, new FakeModelGateway(), JsonMapper.builder().build(),
+      TestSlots.of(null, null, null), new ReassessRoles());
     mvc = MockMvcBuilders.standaloneSetup(new AssessmentController(service))
       .setControllerAdvice(new GlobalExceptionHandler())
       .build();
@@ -72,6 +75,31 @@ class AssessmentApiTests {
       .andExpect(jsonPath("$.taskId", notNullValue()))
       .andExpect(jsonPath("$.alreadyRunning", is(false)))
       .andExpect(jsonPath("$.requeued", is(1)));
+  }
+
+  @Test
+  void reassessWithAnUnknownRoleIs400() throws Exception {
+    mvc.perform(post("/v1/profiles/x/assessment/reassess").contentType("application/json")
+        .content("{\"use\":\"secondary\"}"))
+      .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void reassessWithFallbackAnswers409WhenTheSlotHasNone() throws Exception {
+    mvc.perform(post("/v1/profiles/x/assessment/reassess").contentType("application/json")
+        .content("{\"use\":\"fallback\"}"))
+      .andExpect(status().isConflict())
+      .andExpect(jsonPath("$.code", is("no_fallback")));
+    mvc.perform(post("/v1/profiles/nobody/assessment/reassess").contentType("application/json")
+        .content("{\"use\":\"fallback\"}"))
+      .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void reassessWithPrimaryIsAccepted() throws Exception {
+    mvc.perform(post("/v1/profiles/x/assessment/reassess").contentType("application/json")
+        .content("{\"use\":\"primary\"}"))
+      .andExpect(status().isAccepted());
   }
 
   @Test

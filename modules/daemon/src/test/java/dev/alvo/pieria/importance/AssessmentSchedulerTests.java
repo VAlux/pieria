@@ -49,7 +49,7 @@ class AssessmentSchedulerTests {
     EffectiveConfigResolver resolver = new EffectiveConfigResolver(
       new PieriaProperties(null, null, null, null, null, null), store);
     AssessmentWorker worker = new AssessmentWorker(store, new LocalImportanceClassifier(gateway), gateway,
-      new PrioritiesChain(store, resolver), props);
+      new PrioritiesChain(store, resolver), props, new ReassessRoles());
     scheduler = new AssessmentScheduler(worker, store);
   }
 

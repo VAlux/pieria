@@ -3,10 +3,14 @@ package dev.alvo.pieria.importance;
 import dev.alvo.pieria.api.response.ReassessResult;
 import dev.alvo.pieria.config.ProfileConfigChanged;
 import dev.alvo.pieria.config.model.DaemonOverrides;
+import dev.alvo.pieria.domain.error.NoFallbackException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.importance.AssessmentCounts;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.ModelUnavailableException;
+import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.task.TaskCancelledException;
 import dev.alvo.pieria.task.TaskLane;
@@ -71,9 +75,14 @@ public class AssessmentService {
   private final TaskRegistry tasks;
   private final ModelGateway model;
   private final ObjectMapper mapper;
+  private final ModelSlots slots;
+  private final ReassessRoles roles;
   private final ConcurrentHashMap<String, Claim> running = new ConcurrentHashMap<>();
 
-  public AssessmentService(MemoryStore store, TaskRegistry tasks, ModelGateway model, ObjectMapper mapper) {
+  public AssessmentService(MemoryStore store, TaskRegistry tasks, ModelGateway model, ObjectMapper mapper,
+                           ModelSlots slots, ReassessRoles roles) {
+    this.slots = slots;
+    this.roles = roles;
     this.store = store;
     this.tasks = tasks;
     this.model = model;
@@ -93,12 +102,19 @@ public class AssessmentService {
   }
 
   /**
-   * Starts a re-assess of the space and its descendants, or returns the one already running.
+   * Starts a re-assess of the space and its descendants, or returns the one already running. With
+   * {@code use} set, the small slot's member of that role judges every memory it re-queues and never
+   * falls over to the other.
    *
-   * @throws NotFoundException the space does not exist
+   * @param use the role to judge with, or null to let the slot choose
+   * @throws NotFoundException   the space does not exist
+   * @throws NoFallbackException {@code use} is the fallback and the small slot has none
    */
-  public ReassessStart reassess(String profileName) {
+  public ReassessStart reassess(String profileName, SlotRole use) {
     String profileId = profileId(profileName);
+    if (use == SlotRole.FALLBACK && slots.snapshot(Slot.SMALL).fallback() == null) {
+      throw new NoFallbackException(Slot.SMALL.wire());
+    }
     CompletableFuture<Integer> queued = new CompletableFuture<>();
     boolean[] started = {false};
     Claim claim = running.compute(profileId, (_, current) -> {
@@ -107,7 +123,7 @@ public class AssessmentService {
       }
       Claim fresh = new Claim();
       started[0] = true;
-      fresh.taskId = tasks.submit(KIND, profileName, progress -> reassess(profileId, progress, queued, fresh));
+      fresh.taskId = tasks.submit(KIND, profileName, progress -> reassess(profileId, progress, queued, fresh, use));
       return fresh;
     });
     UUID taskId = claim.taskId;
@@ -136,11 +152,14 @@ public class AssessmentService {
   }
 
   private JsonNode reassess(String profileId, TaskProgress progress, CompletableFuture<Integer> queued,
-                            Claim claim) {
+                            Claim claim, SlotRole use) {
     claim.entered.set(true);
+    List<String> subtree = store.profileSubtree(profileId);
     try {
-      return reassess(profileId, progress, queued, store.profileSubtree(profileId));
+      roles.force(subtree, use);
+      return reassess(profileId, progress, queued, subtree);
     } finally {
+      roles.release(subtree);
       queued.complete(0);
       running.remove(profileId, claim);
     }

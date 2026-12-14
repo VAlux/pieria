@@ -1,6 +1,10 @@
 package dev.alvo.pieria.cluster;
 
+import dev.alvo.pieria.api.response.GeneratedBy;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -17,6 +21,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -305,14 +310,16 @@ public final class SqliteClusterStore implements ClusterRepository {
     return graph;
   }
 
-  @Override public List<Cluster> list(String profileId,String query,int limit,TemporalSnapshot snapshot) {
+  @Override public List<Cluster> list(String profileId,String query,int limit,TemporalSnapshot snapshot,String generatedModel) {
     if(limit<1 || limit>100) throw new IllegalArgumentException("limit must be 1..100");
     List<Cluster> result=new ArrayList<>();
     for(String id:jdbc.sql("SELECT id FROM clusters WHERE profile_id=? ORDER BY created_at DESC")
       .param(profileId).query(String.class).list()) {
       Detail detail=detail(profileId,id,snapshot).orElse(null);
       if(detail!=null && detail.cluster().state().equals("active") &&
-        (query==null || (detail.cluster().title()+" "+detail.cluster().scope()).toLowerCase().contains(query.toLowerCase()))) {
+        (query==null || (detail.cluster().title()+" "+detail.cluster().scope()).toLowerCase().contains(query.toLowerCase())) &&
+        (generatedModel==null || synthesis(profileId,id,snapshot)
+          .map(s -> s.generatedBy()!=null && generatedModel.equals(s.generatedBy().model())).orElse(false))) {
         result.add(detail.cluster());
         if(result.size()==limit) break;
       }
@@ -391,7 +398,8 @@ public final class SqliteClusterStore implements ClusterRepository {
     Head head=head(profileId,clusterId,snapshot).orElse(null);
     if(head==null || !head.state.equals("active")) return Optional.empty();
     String sql="""
-      SELECT id,structure_revision,body,fingerprint,status FROM cluster_syntheses
+      SELECT id,structure_revision,body,fingerprint,status,generated_role,generated_provider,generated_model
+      FROM cluster_syntheses
       WHERE cluster_id=? AND structure_revision=? AND status='published'
       """;
     if(snapshot!=null) sql+=" AND recorded_at<=? AND recorded_sequence<=?";
@@ -399,7 +407,8 @@ public final class SqliteClusterStore implements ClusterRepository {
     var spec=jdbc.sql(sql).params(clusterId,head.revision);
     if(snapshot!=null) spec=spec.params(TemporalSnapshot.timestamp(snapshot.knownAsOf()),snapshot.sequence());
     return spec.query((rs,_) -> new Synthesis(rs.getString(1),clusterId,rs.getInt(2),rs.getString(3),
-      rs.getString(4),rs.getString(5),claims(rs.getString(1)))).optional()
+      rs.getString(4),rs.getString(5),claims(rs.getString(1)),
+      rs.getString(8)==null?null:new GeneratedBy(Slot.BIG.wire(),rs.getString(6),rs.getString(7),rs.getString(8)))).optional()
       .filter(s -> eligible(profileId,s,snapshot,new HashSet<>()));
   }
 
@@ -552,7 +561,8 @@ public final class SqliteClusterStore implements ClusterRepository {
 
   @Override public Synthesis publish(String profileId,String clusterId,int expectedRevision,String fingerprint,
       String body,List<Claim> claims,String modelVersion,String promptVersion,String validation,String actor,
-      List<float[]> claimEmbeddings) {
+      List<float[]> claimEmbeddings,ServedBy servedBy) {
+    Objects.requireNonNull(servedBy,"servedBy");
     Head head=require(profileId,clusterId,expectedRevision);
     if(!head.state.equals("active")) throw new ClusterConflictException("cluster dissolved");
     if(!fingerprint(profileId,clusterId).equals(fingerprint)) throw new ClusterConflictException("cluster inputs changed during generation");
@@ -586,8 +596,9 @@ public final class SqliteClusterStore implements ClusterRepository {
       ",\"distinctOriginalCount\":"+originalIds.size()+",\"inspectionRef\":\""+inspection+"\"}";
     Memory generated=memoryStore.store(profileId,Memory.of(MemoryType.CLUSTER,required(body,"body"),
       "cluster:"+clusterId,"cluster:"+clusterId+":"+id,payload)).stored();
-    jdbc.sql("INSERT INTO cluster_syntheses(id,cluster_id,memory_id,structure_revision,body,fingerprint,status,recorded_at,recorded_sequence,model_version,prompt_version,validation) VALUES(?,?,?,?,?,?,'published',?,?,?,?,?)")
-      .params(id,clusterId,generated.id(),expectedRevision,body,required(fingerprint,"fingerprint"),TemporalSnapshot.timestamp(Instant.now()),sequence(),modelVersion,promptVersion,validation==null?"{}":validation).update();
+    jdbc.sql("INSERT INTO cluster_syntheses(id,cluster_id,memory_id,structure_revision,body,fingerprint,status,recorded_at,recorded_sequence,model_version,prompt_version,validation,generated_role,generated_provider,generated_model) VALUES(?,?,?,?,?,?,'published',?,?,?,?,?,?,?,?)")
+      .params(id,clusterId,generated.id(),expectedRevision,body,required(fingerprint,"fingerprint"),TemporalSnapshot.timestamp(Instant.now()),sequence(),modelVersion,promptVersion,validation==null?"{}":validation,
+        servedBy.role().wire(),servedBy.providerName(),servedBy.model()).update();
     int position=0;
     for(Claim claim:claims) {
       String claimId=UUID.randomUUID().toString();
@@ -921,13 +932,14 @@ public final class SqliteClusterStore implements ClusterRepository {
       """).param(runId).update();
   }
 
-  @Override public void enqueueRegeneration(String runId,String clusterId,int expectedRevision) {
+  @Override public void enqueueRegeneration(String runId,String clusterId,long expectedRevision,SlotRole use) {
     jdbc.sql("""
-      INSERT INTO cluster_work_items(id,run_id,subject_kind,subject_id,stage,status,input_fingerprint)
-      VALUES(?,?,'cluster',?,'regenerate','pending',?)
+      INSERT INTO cluster_work_items(id,run_id,subject_kind,subject_id,stage,status,input_fingerprint,use_role)
+      VALUES(?,?,'cluster',?,'regenerate','pending',?,?)
       ON CONFLICT(run_id,subject_kind,subject_id,stage)
-      DO UPDATE SET status='pending',input_fingerprint=excluded.input_fingerprint
-      """).params(UUID.randomUUID().toString(),runId,clusterId,Integer.toString(expectedRevision)).update();
+      DO UPDATE SET status='pending',input_fingerprint=excluded.input_fingerprint,
+        use_role=COALESCE(excluded.use_role,cluster_work_items.use_role)
+      """).params(UUID.randomUUID().toString(),runId,clusterId,Long.toString(expectedRevision),use==null?null:use.wire()).update();
   }
 
   @Override public void enqueueDirtyRegenerations(String runId,String profileId) {
@@ -939,16 +951,17 @@ public final class SqliteClusterStore implements ClusterRepository {
       .thenComparing(id->id));
     for(String id:ordered) {
       int revision=head(profileId,id,null).orElseThrow().revision();
-      enqueueRegeneration(runId,id,revision);
+      enqueueRegeneration(runId,id,revision,null);
     }
   }
 
   @Override public List<Regeneration> pendingRegenerations(String runId,int limit) {
     return jdbc.sql("""
-      SELECT id,subject_id,input_fingerprint,attempts FROM cluster_work_items
+      SELECT id,subject_id,input_fingerprint,attempts,use_role FROM cluster_work_items
       WHERE run_id=? AND stage='regenerate' AND status='pending' ORDER BY rowid LIMIT ?
       """).params(runId,limit).query((rs,_) -> new Regeneration(rs.getString(1),rs.getString(2),
-        Integer.parseInt(rs.getString(3)),rs.getInt(4))).list();
+        Integer.parseInt(rs.getString(3)),rs.getInt(4),
+        rs.getString(5)==null?null:SlotRole.fromWire(rs.getString(5)))).list();
   }
 
   @Override public void finishRegeneration(String itemId,String status,String detail) {

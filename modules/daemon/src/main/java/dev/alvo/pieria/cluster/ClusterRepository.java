@@ -1,6 +1,9 @@
 package dev.alvo.pieria.cluster;
 
+import dev.alvo.pieria.api.response.GeneratedBy;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.SlotRole;
 import java.util.List;
 import java.util.Optional;
 import java.util.Map;
@@ -23,12 +26,14 @@ public interface ClusterRepository {
   record Source(String memoryId, String assertionRevisionId) {}
   record Evidence(String memoryId, String assertionRevisionId, String content, String sessionId) {}
   record Claim(String text, List<Source> supports, List<Source> covers) {}
+  /** {@code generatedBy} is the model that wrote the synthesis; null for one stored without provenance. */
   record Synthesis(String id, String clusterId, int structureRevision, String body,
-                   String fingerprint, String status, List<Claim> claims) {}
+                   String fingerprint, String status, List<Claim> claims, GeneratedBy generatedBy) {}
   record Run(String id, String profileId, String state, String trigger, String checkpoint,
              String createdAt, String updatedAt, TemporalSnapshot snapshot,
              long eventAfter, long eventThrough) {}
-  record Regeneration(String itemId, String clusterId, int expectedRevision, int attempts) {}
+  /** {@code use} is the member the item must be written by; null lets the slot choose. */
+  record Regeneration(String itemId, String clusterId, int expectedRevision, int attempts, SlotRole use) {}
   record Work(String id,String subjectKind,String subjectId,String stage,String status,
               int attempts,String output) {}
   record Topic(String key,String title,String scope,List<Member> members) {
@@ -41,19 +46,20 @@ public interface ClusterRepository {
   Cluster dissolve(String profileId, String clusterId, int expectedRevision, String actor);
   Cluster restore(String profileId, String clusterId, int expectedRevision, int sourceRevision, String actor);
   Optional<Detail> detail(String profileId, String clusterId, TemporalSnapshot snapshot);
-  List<Cluster> list(String profileId, String query, int limit, TemporalSnapshot snapshot);
+  /** Active clusters matching {@code query}; with {@code generatedModel} set, only those whose current synthesis that model wrote. */
+  List<Cluster> list(String profileId, String query, int limit, TemporalSnapshot snapshot, String generatedModel);
   List<Member> descendants(String profileId, String clusterId, int offset, int limit, TemporalSnapshot snapshot);
   Optional<Synthesis> synthesis(String profileId, String clusterId, TemporalSnapshot snapshot);
   List<Evidence> evidence(String profileId, String clusterId, TemporalSnapshot snapshot);
   String fingerprint(String profileId, String clusterId);
   Synthesis publish(String profileId, String clusterId, int expectedRevision, String fingerprint,
                     String body, List<Claim> claims, String modelVersion, String promptVersion,
-                    String validation, String actor, List<float[]> claimEmbeddings);
+                    String validation, String actor, List<float[]> claimEmbeddings, ServedBy servedBy);
   default Synthesis publish(String profileId, String clusterId, int expectedRevision, String fingerprint,
                     String body, List<Claim> claims, String modelVersion, String promptVersion,
-                    String validation, String actor) {
+                    String validation, String actor, ServedBy servedBy) {
     return publish(profileId,clusterId,expectedRevision,fingerprint,body,claims,modelVersion,
-      promptVersion,validation,actor,List.of());
+      promptVersion,validation,actor,List.of(),servedBy);
   }
   Run startRun(String profileId, String trigger);
   Optional<Run> run(String profileId, String runId);
@@ -73,7 +79,8 @@ public interface ClusterRepository {
   Optional<Cluster> overlappingDiscovery(String profileId,List<Member> members);
   void checkpoint(String runId, String topicKey, String status, String detail);
   void finishSlice(String runId, boolean exhausted);
-  void enqueueRegeneration(String runId, String clusterId, int expectedRevision);
+  /** Queues a regeneration; {@code use} names the member that must write it, {@code null} lets the slot choose. */
+  void enqueueRegeneration(String runId, String clusterId, long expectedRevision, SlotRole use);
   void enqueueDirtyRegenerations(String runId,String profileId);
   List<Regeneration> pendingRegenerations(String runId, int limit);
   void finishRegeneration(String itemId, String status, String detail);

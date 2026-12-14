@@ -123,7 +123,7 @@ public class AttentionService {
   /** Stands in for a missing assessment so the person's values can be read through {@link Urgency#effective}. */
   private static Assessment neutral(Attention attention) {
     return new Assessment(attention.memoryId(), attention.profileId(), Importance.NORMAL, Anchor.NONE, null, "none",
-      null, null, null);
+      null, null, null, null, null);
   }
 
   private static Attention apply(AttentionChange change, Attention current, String memoryId, String profileId,

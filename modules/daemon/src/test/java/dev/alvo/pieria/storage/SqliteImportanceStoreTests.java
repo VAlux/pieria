@@ -82,7 +82,7 @@ class SqliteImportanceStoreTests {
 
   private static Assessment assessment(Profile profile, String memoryId, Importance importance, Anchor anchor,
                                        Instant at) {
-    return new Assessment(memoryId, profile.id(), importance, anchor, "because", "local", "qwen", "hash", at);
+    return new Assessment(memoryId, profile.id(), importance, anchor, "because", "local", "qwen", "primary", "ollama", "hash", at);
   }
 
   private static Attention fullAttention(String memoryId, Profile profile) {

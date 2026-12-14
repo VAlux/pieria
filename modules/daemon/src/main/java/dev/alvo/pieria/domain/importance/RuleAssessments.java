@@ -30,6 +30,6 @@ public final class RuleAssessments {
 
   /** The row for a rule-only memory: low importance, no date. */
   public static Assessment ruleAssessment(Memory m, String profileId, Instant at) {
-    return new Assessment(m.id(), profileId, Importance.LOW, Anchor.NONE, null, CLASSIFIER, null, null, at);
+    return new Assessment(m.id(), profileId, Importance.LOW, Anchor.NONE, null, CLASSIFIER, null, null, null, null, at);
   }
 }

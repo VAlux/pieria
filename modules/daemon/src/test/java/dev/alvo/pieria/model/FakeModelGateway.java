@@ -302,6 +302,7 @@ public class FakeModelGateway implements ModelGateway {
   public List<ModelJudgement> assessImportance(List<String> priorities, List<AssessmentItem> items) {
     assessBatchSizes.add(items == null ? 0 : items.size());
     failIfUnavailable();
+    recordServed(dev.alvo.pieria.model.slots.Slot.SMALL);
     if (importanceReply != null) {
       List<ModelJudgement> reply = importanceReply;
       importanceReply = null;

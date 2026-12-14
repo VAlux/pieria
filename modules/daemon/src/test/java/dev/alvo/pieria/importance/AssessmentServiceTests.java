@@ -15,6 +15,14 @@ import dev.alvo.pieria.domain.importance.Importance;
 import dev.alvo.pieria.domain.importance.AssessmentQueueEntry;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.model.FakeModelGateway;
+import dev.alvo.pieria.model.provider.OllamaModelProviderAdapter;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.model.slots.SlotSnapshot;
+import dev.alvo.pieria.model.slots.TestSlots;
+import dev.alvo.pieria.domain.error.NoFallbackException;
+import dev.alvo.pieria.domain.error.NotFoundException;
+import dev.alvo.pieria.domain.importance.Assessment;
 import dev.alvo.pieria.task.TaskRegistry;
 import dev.alvo.pieria.task.TaskSnapshot;
 import dev.alvo.pieria.task.TaskStatus;
@@ -24,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +47,7 @@ class AssessmentServiceTests {
   private AssessmentService service;
   private AssessmentWorker worker;
   private ProfileConfigService configService;
+  private ReassessRoles roles;
   private Profile parent;
   private Profile child;
 
@@ -46,12 +56,13 @@ class AssessmentServiceTests {
     fx = new NowFixture();
     tasks = new TaskRegistry();
     gateway = new FakeModelGateway();
+    roles = new ReassessRoles();
     var props = new ImportanceProperties("", 3, 2, 7, "UTC", 20, 3, 5000L, true);
     var resolver = new EffectiveConfigResolver(globalProps(),
       fx.store, WikiProperties.DEFAULT, SleepProperties.DEFAULT, props);
     worker = new AssessmentWorker(fx.store, new LocalImportanceClassifier(gateway), gateway,
-      new PrioritiesChain(fx.store, resolver), props);
-    service = new AssessmentService(fx.store, tasks, gateway, JsonMapper.builder().build());
+      new PrioritiesChain(fx.store, resolver), props, roles);
+    service = new AssessmentService(fx.store, tasks, gateway, JsonMapper.builder().build(), TestSlots.of(null, null, null), roles);
     configService = new ProfileConfigService(fx.store, resolver, event -> {
       if (event instanceof ProfileConfigChanged changed) {
         service.onConfigChanged(changed);
@@ -111,6 +122,43 @@ class AssessmentServiceTests {
     throw new AssertionError("task did not end within 15 s");
   }
 
+  private AssessmentService serviceWithSmallFallback() {
+    var slots = TestSlots.of(null, null, null);
+    var provider = TestSlots.provider("p", 4);
+    var adapter = new OllamaModelProviderAdapter();
+    slots.install(new SlotSnapshot(Slot.SMALL,
+      TestSlots.member(Slot.SMALL, SlotRole.PRIMARY, provider, adapter, "m-primary", "none", "", null, null),
+      TestSlots.member(Slot.SMALL, SlotRole.FALLBACK, provider, adapter, "m-fallback", "none", "", null, null)));
+    return new AssessmentService(fx.store, tasks, gateway, JsonMapper.builder().build(), slots, roles);
+  }
+
+  @Test
+  void reassessWithFallbackBindsRole() throws Exception {
+    gateway.setServingRole(SlotRole.PRIMARY);
+    String id = assessedFact(parent, "parent fact");
+    String childId = assessedFact(child, "child fact");
+
+    AssessmentService.ReassessStart start = serviceWithSmallFallback().reassess("parent", SlotRole.FALLBACK);
+
+    assertThat(roles.forProfile(parent.id())).isEqualTo(SlotRole.FALLBACK);
+    assertThat(roles.forProfile(child.id())).isEqualTo(SlotRole.FALLBACK);
+    TaskSnapshot done = drainUntilDone(start.taskId());
+
+    assertThat(done.status()).isEqualTo(TaskStatus.SUCCEEDED);
+    var assessments = fx.store.assessments(List.of(id, childId));
+    assertThat(assessments.values()).extracting(Assessment::generatedRole).containsOnly("fallback");
+    assertThat(assessments.values()).extracting(Assessment::generatedProvider).containsOnly("fake-fallback");
+    assertThat(roles.forProfile(parent.id())).isNull();
+    assertThat(roles.forProfile(child.id())).isNull();
+  }
+
+  @Test
+  void reassessWithFallbackNeedsAFallbackAfterTheSpaceIsFound() {
+    assertThatThrownBy(() -> service.reassess("parent", SlotRole.FALLBACK)).isInstanceOf(NoFallbackException.class);
+    assertThatThrownBy(() -> service.reassess("nobody", SlotRole.FALLBACK)).isInstanceOf(NotFoundException.class);
+    assertThat(roles.forProfile(parent.id())).isNull();
+  }
+
   @Test
   void reassessRequeuesTheSubtreeAndFinishesWhenTheQueueDrains() throws Exception {
     assessedFact(parent, "parent fact");
@@ -118,7 +166,7 @@ class AssessmentServiceTests {
     Profile other = fx.profile("other");
     assessedFact(other, "other fact");
 
-    AssessmentService.ReassessStart start = service.reassess("parent");
+    AssessmentService.ReassessStart start = service.reassess("parent", null);
 
     assertThat(start.alreadyRunning()).isFalse();
     assertThat(start.requeued()).isEqualTo(2);
@@ -139,8 +187,8 @@ class AssessmentServiceTests {
   void secondReassessWhileRunningSharesTheTask() throws Exception {
     assessedFact(parent, "parent fact");
 
-    AssessmentService.ReassessStart first = service.reassess("parent");
-    AssessmentService.ReassessStart second = service.reassess("parent");
+    AssessmentService.ReassessStart first = service.reassess("parent", null);
+    AssessmentService.ReassessStart second = service.reassess("parent", null);
 
     assertThat(second.taskId()).isEqualTo(first.taskId());
     assertThat(second.alreadyRunning()).isTrue();
@@ -149,7 +197,7 @@ class AssessmentServiceTests {
     assertThat(service.status("parent").runningTaskId()).isEqualTo(first.taskId());
 
     drainUntilDone(first.taskId());
-    AssessmentService.ReassessStart third = service.reassess("parent");
+    AssessmentService.ReassessStart third = service.reassess("parent", null);
     assertThat(third.alreadyRunning()).isFalse();
     assertThat(third.taskId()).isNotEqualTo(first.taskId());
     drainUntilDone(third.taskId());
@@ -160,7 +208,7 @@ class AssessmentServiceTests {
     assessedFact(parent, "assessed");
     String unassessed = fx.fact(child, "never assessed, queued at store time");
 
-    AssessmentService.ReassessStart start = service.reassess("parent");
+    AssessmentService.ReassessStart start = service.reassess("parent", null);
     assertThat(start.requeued()).isEqualTo(1);
     assertThat(queued(parent)).isEqualTo(2);
 
@@ -180,11 +228,11 @@ class AssessmentServiceTests {
   @Test
   void reassessAfterCancelWaitsForCleanUpSoItsRowsSurvive() throws Exception {
     String assessed = assessedFact(parent, "assessed");
-    AssessmentService.ReassessStart first = service.reassess("parent");
+    AssessmentService.ReassessStart first = service.reassess("parent", null);
     tasks.cancel(first.taskId());
 
     // The registry says CANCELLED already; the claim holds until the old task's clean-up is done.
-    AssessmentService.ReassessStart next = service.reassess("parent");
+    AssessmentService.ReassessStart next = service.reassess("parent", null);
     if (next.alreadyRunning()) {
       assertThat(next.taskId()).isEqualTo(first.taskId());
       assertThat(next.requeued()).isZero();
@@ -193,7 +241,7 @@ class AssessmentServiceTests {
         Thread.sleep(10);
       }
       assertThat(service.status("parent").runningTaskId()).isNull();
-      next = service.reassess("parent");
+      next = service.reassess("parent", null);
     }
 
     assertThat(next.alreadyRunning()).isFalse();
@@ -211,7 +259,7 @@ class AssessmentServiceTests {
     assessedFact(parent, "parent fact");
     gateway.setExtractionModelMissing(true);
 
-    AssessmentService.ReassessStart start = service.reassess("parent");
+    AssessmentService.ReassessStart start = service.reassess("parent", null);
     TaskSnapshot done = awaitDone(start.taskId());
 
     assertThat(start.requeued()).isZero();
@@ -284,7 +332,7 @@ class AssessmentServiceTests {
     assertThat(status.runningTaskId()).isNull();
     assertThat(service.status("child").assessable()).isEqualTo(1);
     assertThatThrownBy(() -> service.status("nobody")).isInstanceOf(NotFoundException.class);
-    assertThatThrownBy(() -> service.reassess("nobody")).isInstanceOf(NotFoundException.class);
+    assertThatThrownBy(() -> service.reassess("nobody", null)).isInstanceOf(NotFoundException.class);
   }
 
   private static DaemonOverrides notes(String priorities, Integer deadlineDays) {

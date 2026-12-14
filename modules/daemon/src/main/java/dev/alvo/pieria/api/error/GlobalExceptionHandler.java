@@ -3,6 +3,7 @@ package dev.alvo.pieria.api.error;
 import dev.alvo.pieria.api.response.ErrorResponse;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.documents.read.UnsupportedFormatException;
+import dev.alvo.pieria.domain.error.NoFallbackException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.error.PayloadTooLargeException;
 import dev.alvo.pieria.domain.error.TooManyFilesException;
@@ -23,6 +24,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+
+import java.util.Map;
 
 /**
  * Maps domain/validation/model failures to sanitized JSON error bodies. Messages must never leak
@@ -76,6 +79,11 @@ public class GlobalExceptionHandler {
   public ResponseEntity<ErrorResponse> handleConflict(ConflictException ex) {
     return ResponseEntity.status(HttpStatus.CONFLICT)
       .body(new ErrorResponse("conflict", ex.getMessage()));
+  }
+
+  @ExceptionHandler(NoFallbackException.class)
+  public ResponseEntity<Map<String, String>> handleNoFallback(NoFallbackException ex) {
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("code", "no_fallback", "message", ex.getMessage()));
   }
 
   @ExceptionHandler(ModelUnavailableException.class)

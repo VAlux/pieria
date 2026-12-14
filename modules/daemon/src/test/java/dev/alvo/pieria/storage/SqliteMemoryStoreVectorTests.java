@@ -314,7 +314,8 @@ class SqliteMemoryStoreVectorTests {
     store.writeClusters(repo->repo.publish(p.id(),group.id(),group.revision(),fingerprint,
       "One writer coordinates storage.",List.of(new dev.alvo.pieria.cluster.ClusterRepository.Claim(
         "One writer coordinates storage.",sources,sources)),"fake","v1","{}","test",
-      List.of(vec(1f,0f,0f,0f))));
+      List.of(vec(1f,0f,0f,0f)),new dev.alvo.pieria.model.slots.ServedBy(dev.alvo.pieria.model.slots.Slot.BIG,
+        dev.alvo.pieria.model.slots.SlotRole.PRIMARY,"fake","fake-large")));
 
     var snapshot=store.temporalSnapshot(null,null);
     assertEquals(1,store.searchClusterClaims(p.id(),"unrelated",vec(1f,0f,0f,0f),

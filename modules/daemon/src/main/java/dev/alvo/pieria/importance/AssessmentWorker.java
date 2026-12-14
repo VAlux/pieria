@@ -8,6 +8,12 @@ import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.slots.ModelRoleOverride;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
+import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,14 +49,16 @@ public class AssessmentWorker {
   private final ModelGateway modelGateway;
   private final PrioritiesChain priorities;
   private final ImportanceProperties properties;
+  private final ReassessRoles roles;
 
   public AssessmentWorker(MemoryStore store, ImportanceClassifier classifier, ModelGateway modelGateway,
-                          PrioritiesChain priorities, ImportanceProperties properties) {
+                          PrioritiesChain priorities, ImportanceProperties properties, ReassessRoles roles) {
     this.store = store;
     this.classifier = classifier;
     this.modelGateway = modelGateway;
     this.priorities = priorities;
     this.properties = properties;
+    this.roles = roles;
   }
 
   /**
@@ -147,7 +155,9 @@ public class AssessmentWorker {
     String hash = PrioritiesChain.hash(chain);
     List<AssessmentItem> items = space.stream().map(AssessmentWorker::item).toList();
 
-    List<ModelJudgement> reply = classifier.classify(chain, items);
+    SlotRole forced = roles.forProfile(profileId);
+    Answer batch = classify(chain, items, forced);
+    List<ModelJudgement> reply = batch.judgements();
     if (noAnswer(reply)) {
       return new SpaceOutcome(0, true);
     }
@@ -157,16 +167,19 @@ public class AssessmentWorker {
     for (int i = 0; i < space.size(); i++) {
       Memory memory = space.get(i).memory();
       ModelJudgement judgement = aligned ? reply.get(i) : null;
+      ServedBy servedBy = batch.servedBy();
       if (judgement == null) {
         if (callFailed) {
           continue; // a call has failed this tick: leave the memory queued, uncharged
         }
-        List<ModelJudgement> one = classifier.classify(chain, List.of(items.get(i)));
+        Answer retry = classify(chain, List.of(items.get(i)), forced);
+        List<ModelJudgement> one = retry.judgements();
         if (noAnswer(one)) {
           callFailed = true;
           continue;
         }
         judgement = one.size() == 1 ? one.getFirst() : null;
+        servedBy = retry.servedBy();
       }
       if (judgement == null) {
         store.recordAssessmentFailure(memory.id());
@@ -174,10 +187,31 @@ public class AssessmentWorker {
       }
       store.saveAssessment(new Assessment(memory.id(), profileId, judgement.importance(),
         AnchorResolver.resolve(judgement, memory, AssessmentRules.statedOn(memory), now), judgement.reason(),
-        classifier.name(), classifier.model(), hash, now));
+        classifier.name(), servedBy == null ? null : servedBy.model(),
+        servedBy == null ? null : servedBy.role().wire(), servedBy == null ? null : servedBy.providerName(),
+        hash, now));
       written++;
     }
     return new SpaceOutcome(written, callFailed);
+  }
+
+  /** What one classifier call answered and the member that answered it; null when none reported. */
+  private record Answer(List<ModelJudgement> judgements, ServedBy servedBy) {
+  }
+
+  /**
+   * One classifier call. A forced role binds around this call alone, which is the small slot's, and
+   * the member that served it is read back from the call's own accumulator.
+   */
+  private Answer classify(List<String> chain, List<AssessmentItem> items, SlotRole forced) {
+    InferenceUsageAccumulator usage = new InferenceUsageAccumulator();
+    List<ModelJudgement> reply;
+    try (var ignored = InferenceUsageSink.bind(usage);
+         var role = forced == null ? null : ModelRoleOverride.force(forced)) {
+      reply = classifier.classify(chain, items);
+    }
+    ServedBy servedBy = usage.servedBy(Slot.SMALL).stream().reduce((first, second) -> second).orElse(null);
+    return new Answer(reply, servedBy);
   }
 
   /** An empty or null reply: the call failed, so it says nothing about the memories asked about. */

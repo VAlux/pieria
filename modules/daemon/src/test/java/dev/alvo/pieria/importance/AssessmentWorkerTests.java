@@ -20,6 +20,7 @@ import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.model.FakeModelGateway;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
@@ -49,6 +50,7 @@ class AssessmentWorkerTests {
   private SqliteMemoryStore store;
   private FakeModelGateway gateway;
   private Profile a;
+  private ReassessRoles roles;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -63,6 +65,7 @@ class AssessmentWorkerTests {
     jdbc = JdbcClient.create(dataSource);
     store = new SqliteMemoryStore(jdbc);
     gateway = new FakeModelGateway();
+    roles = new ReassessRoles();
     a = store.getOrCreateProfile("a");
   }
 
@@ -87,7 +90,7 @@ class AssessmentWorkerTests {
     EffectiveConfigResolver resolver = new EffectiveConfigResolver(
       new PieriaProperties(null, null, null, null, null, null), store, WikiProperties.DEFAULT,
       SleepProperties.DEFAULT, props);
-    return new AssessmentWorker(store, classifier, gateway, new PrioritiesChain(store, resolver), props);
+    return new AssessmentWorker(store, classifier, gateway, new PrioritiesChain(store, resolver), props, roles);
   }
 
   private String put(Profile profile, MemoryType type, String content, String topicKey, String payload) {
@@ -107,6 +110,35 @@ class AssessmentWorkerTests {
   }
 
   @Test
+  void assessmentStoresServedModelAndRole() {
+    gateway.setServingRole(SlotRole.FALLBACK);
+    String id = fact("Rent is due on the 5th");
+
+    assertThat(worker().drainOnce()).isEqualTo(1);
+
+    Assessment assessment = assessmentOf(id);
+    assertThat(assessment.model()).isEqualTo("fake-small");
+    assertThat(assessment.generatedRole()).isEqualTo("fallback");
+    assertThat(assessment.generatedProvider()).isEqualTo("fake-fallback");
+    assertThat(jdbc.sql("SELECT generated_role || '/' || generated_provider || '/' || model FROM memory_assessments"
+      + " WHERE memory_id = ?").param(id).query(String.class).single()).isEqualTo("fallback/fake-fallback/fake-small");
+  }
+
+  @Test
+  void aRoleAskedForASpaceIsForcedForItsMemoriesAndOthersAreLeftToTheSlot() {
+    gateway.setServingRole(SlotRole.PRIMARY);
+    Profile other = store.getOrCreateProfile("other");
+    String forced = fact("Forced space");
+    String free = put(other, MemoryType.FACT, "Free space", null, null);
+    roles.force(List.of(a.id()), SlotRole.FALLBACK);
+
+    assertThat(worker().drainOnce()).isEqualTo(2);
+
+    assertThat(assessmentOf(forced).generatedRole()).isEqualTo("fallback");
+    assertThat(assessmentOf(free).generatedRole()).isEqualTo("primary");
+  }
+
+  @Test
   void everyWritePathQueuesAndTheWorkerAssessesIt() {
     String id = fact("Rent is due on the 5th");
     assertThat(queued()).containsExactly(id);
@@ -115,7 +147,6 @@ class AssessmentWorkerTests {
 
     Assessment assessment = assessmentOf(id);
     assertThat(assessment.classifier()).isEqualTo("local");
-    assertThat(assessment.model()).isEqualTo("fake-small");
     assertThat(assessment.profileId()).isEqualTo(a.id());
     assertThat(assessment.importance()).isEqualTo(Importance.NORMAL);
     assertThat(assessment.reason()).isEqualTo("fake");
@@ -284,11 +315,6 @@ class AssessmentWorkerTests {
     public String name() {
       return "scripted";
     }
-
-    @Override
-    public String model() {
-      return null;
-    }
   }
 
   @Test
@@ -435,11 +461,6 @@ class AssessmentWorkerTests {
       @Override
       public String name() {
         return local.name();
-      }
-
-      @Override
-      public String model() {
-        return local.model();
       }
     };
 

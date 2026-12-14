@@ -13,7 +13,4 @@ public interface ImportanceClassifier {
 
   /** A short stable name stored with each assessment. */
   String name();
-
-  /** The model that does the judging, stored with each assessment; may be null. */
-  String model();
 }

@@ -16,9 +16,8 @@ class LocalImportanceClassifierTests {
   private final LocalImportanceClassifier classifier = new LocalImportanceClassifier(gateway);
 
   @Test
-  void identifiesItselfAndTheExtractionModel() {
+  void identifiesItself() {
     assertThat(classifier.name()).isEqualTo("local");
-    assertThat(classifier.model()).isEqualTo(gateway.extractionModelName()).isEqualTo("fake-small");
   }
 
   @Test

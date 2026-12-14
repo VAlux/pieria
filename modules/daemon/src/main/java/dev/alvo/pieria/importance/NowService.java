@@ -117,7 +117,7 @@ public class NowService {
 
   private static Assessment placeholder(NowRow row, Instant at) {
     return new Assessment(row.memory().id(), row.profileId(), Importance.NORMAL, Anchor.NONE, null,
-      PLACEHOLDER_CLASSIFIER, null, null, at);
+      PLACEHOLDER_CLASSIFIER, null, null, null, null, at);
   }
 
   private static NowView.GroupView page(int group, List<Placed> placed, int offset, int limit, boolean multiSpace) {

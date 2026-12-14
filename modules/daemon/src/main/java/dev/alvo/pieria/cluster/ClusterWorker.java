@@ -62,7 +62,7 @@ public class ClusterWorker {
         String status="failed",detail="unknown error";
         for(int attempt=0;attempt<3;attempt++) {
           try {
-            generation.generateForProfileId(run.profileId(),item.clusterId(),item.expectedRevision(),run.id(),workerId);
+            generation.generateForProfileId(run.profileId(),item.clusterId(),item.expectedRevision(),run.id(),workerId,item.use());
             status="published";detail=item.clusterId();published++;break;
           } catch(ClusterConflictException e) {
             status="deferred";detail=e.getMessage();break;
@@ -122,7 +122,7 @@ public class ClusterWorker {
             if(cluster!=null) {
               for(int attempt=0;attempt<3;attempt++) {
                 try {
-                  generation.generateForProfileId(run.profileId(),cluster.id(),cluster.revision(),run.id(),workerId);
+                  generation.generateForProfileId(run.profileId(),cluster.id(),cluster.revision(),run.id(),workerId,null);
                   published++;status="published";detail=cluster.id();break;
                 } catch(ClusterConflictException e) { throw e; }
                 catch(RuntimeException e) { if(attempt==2) throw e; }

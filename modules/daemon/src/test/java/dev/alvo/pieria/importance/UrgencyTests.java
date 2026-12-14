@@ -241,7 +241,7 @@ class UrgencyTests {
 
   @Test
   void aRuleAssessmentIsSetByRule() {
-    var a = new Assessment("m", "p", Importance.HIGH, deadlineAnchor("2026-12-04"), "r", "rule", null, "h", NOW);
+    var a = new Assessment("m", "p", Importance.HIGH, deadlineAnchor("2026-12-04"), "r", "rule", null, null, null, "h", NOW);
     var e = Urgency.effective(a, null);
     assertThat(List.of(e.importanceSetBy(), e.anchorSetBy())).containsExactly("rule", "rule");
   }
@@ -341,7 +341,7 @@ class UrgencyTests {
   }
 
   static Assessment assessment(Importance importance, Anchor anchor) {
-    return new Assessment("m", "p", importance, anchor, "reason", "local", "model-x", "hash", NOW);
+    return new Assessment("m", "p", importance, anchor, "reason", "local", "model-x", null, null, "hash", NOW);
   }
 
   static Attention attention(Importance importance, AnchorKind kind, String value, boolean pinned) {

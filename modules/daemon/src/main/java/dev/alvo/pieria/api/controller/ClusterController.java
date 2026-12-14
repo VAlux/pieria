@@ -2,6 +2,10 @@ package dev.alvo.pieria.api.controller;
 
 import dev.alvo.pieria.cluster.ClusterConflictException;
 import dev.alvo.pieria.cluster.ClusterRepository;
+import dev.alvo.pieria.domain.error.NoFallbackException;
+import dev.alvo.pieria.model.slots.ModelSlots;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -30,11 +34,13 @@ public class ClusterController {
   public record Create(String title,String scope,List<Member> members) {}
   public record Edit(int expectedRevision,String title,String scope) {}
   public record ChangeMember(int expectedRevision,Member member) {}
+  public record Regenerate(long expectedRevision,String use) {}
   public record Restore(int expectedRevision,int sourceRevision) {}
   public record Restored(ClusterRepository.Cluster cluster,ClusterRepository.Run operation) {}
 
   private final MemoryStore store;
-  public ClusterController(MemoryStore store) { this.store=store; }
+  private final ModelSlots slots;
+  public ClusterController(MemoryStore store,ModelSlots slots) { this.store=store;this.slots=slots; }
 
   private String profile(String name) {
     return store.findProfile(name).orElseThrow(() -> new IllegalArgumentException("profile not found")).id();
@@ -48,9 +54,10 @@ public class ClusterController {
 
   @GetMapping public List<ClusterRepository.Cluster> list(@PathVariable String name,
       @RequestParam(required=false) String q,@RequestParam(defaultValue="30") int limit,
-      @RequestParam(required=false) String asOf,@RequestParam(required=false) String knownAsOf) {
+      @RequestParam(required=false) String asOf,@RequestParam(required=false) String knownAsOf,
+      @RequestParam(required=false) String generatedModel) {
     String profileId=profile(name);var snapshot=store.temporalSnapshot(asOf,knownAsOf);
-    return store.readClusters(c->c.list(profileId,q,limit,snapshot));
+    return store.readClusters(c->c.list(profileId,q,limit,snapshot,generatedModel));
   }
   @GetMapping("/export") public Map<String,Object> export(@PathVariable String name) {
     String profileId=profile(name);
@@ -132,7 +139,7 @@ public class ClusterController {
     Restored restored=store.writeClusters(c->{
       var cluster=c.restore(profileId,id,request.expectedRevision(),request.sourceRevision(),"manual");
       var run=c.startRun(profileId,"regenerate");
-      c.enqueueRegeneration(run.id(),id,cluster.revision());
+      c.enqueueRegeneration(run.id(),id,cluster.revision(),null);
       return new Restored(cluster,run);
     });
     return ResponseEntity.accepted().location(URI.create("/v1/profiles/"+
@@ -140,13 +147,15 @@ public class ClusterController {
       "/clustering/runs/"+restored.operation().id())).body(restored);
   }
   @PostMapping("/{id}/regenerate") public ResponseEntity<ClusterRepository.Run> regenerate(
-      @PathVariable String name,@PathVariable String id,@RequestBody Edit request) {
+      @PathVariable String name,@PathVariable String id,@RequestBody Regenerate request) {
+    SlotRole use=request.use()==null?null:SlotRole.fromWire(request.use());
     String profileId=profile(name);
     ClusterRepository.Run run=store.writeClusters(repo->{
       var detail=repo.detail(profileId,id,null).orElseThrow(() -> new IllegalArgumentException("cluster not found"));
+      if(use==SlotRole.FALLBACK && slots.snapshot(Slot.BIG).fallback()==null) throw new NoFallbackException(Slot.BIG.wire());
       if(detail.cluster().revision()!=request.expectedRevision()) throw new ClusterConflictException("structure revision changed");
       var created=repo.startRun(profileId,"regenerate");
-      repo.enqueueRegeneration(created.id(),id,request.expectedRevision());
+      repo.enqueueRegeneration(created.id(),id,request.expectedRevision(),use);
       return created;
     });
     return ResponseEntity.accepted().location(URI.create("/v1/profiles/"+

@@ -7,6 +7,10 @@ import dev.alvo.pieria.cluster.ClusterRepository.Evidence;
 import dev.alvo.pieria.cluster.ClusterRepository.Source;
 import dev.alvo.pieria.cluster.ClusterRepository.Topic;
 import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.slots.ModelRoleOverride;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -64,11 +68,11 @@ public class ClusterGenerationService {
   public ClusterRepository.Synthesis generate(String profileName,String clusterId,int expectedRevision) {
     String profileId=store.findProfile(profileName)
       .orElseThrow(() -> new IllegalArgumentException("profile not found")).id();
-    return generateForProfileId(profileId,clusterId,expectedRevision,null,null);
+    return generateForProfileId(profileId,clusterId,expectedRevision,null,null,null);
   }
 
   ClusterRepository.Synthesis generateForProfileId(String profileId,String clusterId,int expectedRevision,
-                                                   String runId,String workerId) {
+                                                   String runId,String workerId,SlotRole use) {
     Prepared prepared=store.readClusters(repo->{
       var detail=repo.detail(profileId,clusterId,null)
         .orElseThrow(() -> new IllegalArgumentException("cluster not found"));
@@ -116,7 +120,12 @@ public class ClusterGenerationService {
     List<String> originals=prepared.input.evidence().stream().map(Evidence::content).toList();
     if(!model.validateClusterGroup(prepared.input.title(),prepared.input.scope(),originals))
       throw new IllegalArgumentException("cluster coherence rejected");
-    Draft draft=model.synthesizeCluster(prepared.input);
+    // Only the synthesis call is the big slot's; the checks around it run on the small slot, which a
+    // forced role must not reach, so the role is bound for this one call.
+    Draft draft;
+    try(var forced=use==null?null:ModelRoleOverride.force(use)) {
+      draft=model.synthesizeCluster(prepared.input);
+    }
     if(draft==null || draft.claims()==null || draft.claims().isEmpty())
       throw new IllegalArgumentException("cluster synthesis had no claims");
     Map<String,Evidence> byId=new HashMap<>();
@@ -150,6 +159,8 @@ public class ClusterGenerationService {
     if(supportedOriginals.size()<3) throw new IllegalArgumentException("synthesis covers fewer than three originals");
     String body=claims.stream().map(Claim::text).reduce((a,b)->a+"\n"+b).orElseThrow();
     if(Tokens.estimate(body)>MAX_OUTPUT_TOKENS) throw new IllegalArgumentException("synthesis exceeds 1200 tokens");
+    ServedBy writer=usage.servedBy(Slot.BIG).stream().reduce((first,second)->second)
+      .orElseThrow(() -> new IllegalStateException("cluster synthesis reported no serving model"));
     List<float[]> claimEmbeddings=new ArrayList<>(claims.size());
     for(Claim claim:claims) {
       float[] embedding=model.embed(claim.text());
@@ -164,7 +175,7 @@ public class ClusterGenerationService {
         Map.of("grounded",true,"usage",usage.snapshot(),"supportedOriginals",supportedOriginals.size(),
           "claimCount",claims.size()));
       return repo.publish(prepared.profileId,prepared.clusterId,prepared.revision,
-        prepared.fingerprint,body,claims,"large","cluster-v1",validation,"automatic",claimEmbeddings);
+        prepared.fingerprint,body,claims,"large","cluster-v1",validation,"automatic",claimEmbeddings,writer);
     });
     } finally {recordUsage(profileId,usage);}
   }

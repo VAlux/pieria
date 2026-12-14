@@ -154,7 +154,7 @@ class WikiIntegrationTests {
     String fingerprint=store.readClusters(r->r.fingerprint(profile,cluster.id()));
     store.writeClusters(r->r.publish(profile,cluster.id(),1,fingerprint,"The system stores and resumes jobs.",
       List.of(new ClusterRepository.Claim("The system stores and resumes jobs.",supports,supports)),
-      "fake-large","v1","{}","test"));
+      "fake-large","v1","{}","test",new dev.alvo.pieria.model.slots.ServedBy(Slot.BIG,SlotRole.PRIMARY,"fake","fake-large")));
     project();
     var page=store.readWiki(w->w.anchor(profile,"cluster:"+cluster.id()).orElseThrow());
     var bundle=bundle(page);
