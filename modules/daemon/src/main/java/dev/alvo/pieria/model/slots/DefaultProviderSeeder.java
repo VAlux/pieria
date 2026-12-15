@@ -45,10 +45,12 @@ public class DefaultProviderSeeder {
 
   /**
    * Seeds the default provider and primaries in one transaction when the provider table is empty.
+   *
+   * @return whether it seeded
    */
-  public void seedIfEmpty() {
+  public boolean seedIfEmpty() {
     if (repo.hasProviders()) {
-      return;
+      return false;
     }
     String id = UUID.randomUUID().toString();
     ProviderConnection provider = new ProviderConnection(id, NAME, ProviderDialect.OPENAI, baseUrl, API_KEY,
@@ -59,5 +61,6 @@ public class DefaultProviderSeeder {
       primary(Slot.EMBEDDING, id, EMBEDDING_MODEL, EMBEDDING_DIMENSION)));
     LOGGER.info("created the default model provider '{}' at {}: small={}, big={}, embedding={} ({} dimensions)",
       NAME, baseUrl, SMALL_MODEL, BIG_MODEL, EMBEDDING_MODEL, EMBEDDING_DIMENSION);
+    return true;
   }
 }

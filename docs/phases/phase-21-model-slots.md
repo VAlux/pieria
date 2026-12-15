@@ -45,7 +45,9 @@ SQLite and change from the console, `pieria models` or the API.
 `http://127.0.0.1:11434`, key `ollama`, dialect `openai`, 8 concurrent calls) and assigns
 `qwen3.5:9b-mlx` to `small`, `gemma4:12b-mlx` to `big` and `mxbai-embed-large` (width 1024) to
 `embedding`, with effort `none` when thinking is off and no prices. Values from an old config file
-are not carried over.
+are not carried over, so an existing `memories_vec` was built by a model this start cannot serve: when
+its width differs from the seeded one it is rebuilt at the new width with a warning, rather than
+refusing to start with nothing saved to correct.
 
 **How a call is routed.** The router tries the primary, with `ModelCallRetry`. On a transient
 failure that survives the retries it records the cooldown and the failure kind and HTTP status (never

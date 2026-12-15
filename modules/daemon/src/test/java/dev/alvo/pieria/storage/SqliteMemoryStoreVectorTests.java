@@ -219,6 +219,28 @@ class SqliteMemoryStoreVectorTests {
     assertTrue(store.embeddingsFor(profile.id(), List.of(id)).isEmpty());
   }
 
+  // An install upgraded from settings in the config file: the first start saves the shipped local
+  // provider, and nothing records which model built the old index. Refusing to start would leave the
+  // person no way to reach the slot the error points at.
+  @Test
+  void anIndexOlderThanTheDefaultProviderSavedThisStartIsRebuilt() {
+    VecExtension.requireLoaded(store.isVectorSearchAvailable());
+    var transactions = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+    new SqliteVectorIndex(jdbc, cap, models("embed"), store, transactions).initialize();
+    Profile profile = store.getOrCreateProfile("upgrade");
+    String id = store.store(profile.id(), Memory.of(MemoryType.FACT, "Embedded by the old model", "s", null, null))
+      .stored().id();
+    store.completeVectorization(id, vec(1f, 0f, 0f, 0f));
+
+    ModelSlotRegistry seededNow = TestRegistry.seeded();
+    new SqliteVectorIndex(jdbc, cap, seededNow, store, transactions).initialize();
+
+    String ddl = jdbc.sql("SELECT sql FROM sqlite_master WHERE name = 'memories_vec'").query(String.class).single();
+    assertTrue(ddl.contains("FLOAT[1024]"), ddl);
+    assertEquals(id, store.drainOutbox(1).getFirst().memoryId());
+    assertTrue(store.embeddingsFor(profile.id(), List.of(id)).isEmpty());
+  }
+
   @Test
   void unexpectedWidthMismatchStillRefusesToStart() {
     VecExtension.requireLoaded(store.isVectorSearchAvailable());

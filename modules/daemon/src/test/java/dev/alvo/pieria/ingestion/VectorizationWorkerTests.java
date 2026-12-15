@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import java.net.ConnectException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
@@ -108,7 +109,9 @@ class VectorizationWorkerTests {
     private final List<List<String>> batches = new ArrayList<>();
     private final List<String> singles = new ArrayList<>();
     private Set<String> poison = Set.of();
+    private Set<String> transientPoison = Set.of();
     private boolean batchFails;
+    private boolean providerDown;
 
     @Override
     public List<float[]> embedAll(List<String> texts) {
@@ -122,6 +125,9 @@ class VectorizationWorkerTests {
     @Override
     public float[] embed(String text) {
       singles.add(text);
+      if (providerDown || transientPoison.contains(text)) {
+        throw new ModelUnavailableException("Model embedding failed", new ConnectException("Connection refused"));
+      }
       if (poison.contains(text)) {
         throw new ModelUnavailableException("poison text");
       }
@@ -207,6 +213,46 @@ class VectorizationWorkerTests {
     assertEquals(memoryIdOf("beta"),
       jdbc.sql("SELECT memory_id FROM vectorization_outbox").query(String.class).single());
     assertEquals(1, jdbc.sql("SELECT attempts FROM vectorization_outbox").query(Integer.class).single());
+  }
+
+  @Test
+  void unreachableProviderStopsTheFallbackWithoutSpendingAttempts() {
+    enqueueFact("alpha");
+    enqueueFact("beta");
+    enqueueFact("gamma");
+    enqueueFact("delta");
+    RecordingGateway recording = new RecordingGateway();
+    recording.batchFails = true;
+    recording.providerDown = true;
+
+    // Each per-entry call to a provider that is down waits out its own retries and timeouts, so
+    // walking the whole batch held the scheduler for hours; and charging the attempts would abandon
+    // healthy memories after a long enough outage.
+    assertEquals(0, new VectorizationWorker(store, recording, props(32, 5), TestRegistry.seeded()).drainOnce());
+
+    assertEquals(2, recording.singles.size(), "two transient failures in a row end the fallback");
+    assertEquals(4, outboxSize(), "every entry stays queued");
+    assertEquals(0, jdbc.sql("SELECT COALESCE(SUM(attempts), 0) FROM vectorization_outbox")
+      .query(Integer.class).single(), "an outage consumes no attempts");
+  }
+
+  @Test
+  void oneTransientFailureFollowedByASuccessIsChargedToItsEntry() {
+    enqueueFact("alpha");
+    enqueueFact("beta");
+    enqueueFact("gamma");
+    RecordingGateway recording = new RecordingGateway();
+    recording.batchFails = true;
+    recording.transientPoison = Set.of("queries alpha");
+
+    // A text the provider answers with a 5xx looks transient, but the next entry succeeding shows the
+    // provider is up, so the entry is charged and cannot block the head of the queue forever.
+    assertEquals(2, new VectorizationWorker(store, recording, props(32, 5), TestRegistry.seeded()).drainOnce());
+
+    assertEquals(3, recording.singles.size());
+    assertEquals(1, outboxSize());
+    assertEquals(1, jdbc.sql("SELECT attempts FROM vectorization_outbox WHERE memory_id = ?")
+      .param(memoryIdOf("alpha")).query(Integer.class).single());
   }
 
   @Test

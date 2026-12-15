@@ -5,6 +5,7 @@ import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.PieriaProperties.Ingestion;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.ingestion.model.OutboxEntry;
+import dev.alvo.pieria.model.ModelFailures;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.slots.ModelSlotRegistry;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -148,8 +149,43 @@ public class VectorizationWorker {
     } catch (RuntimeException e) {
       log.warn("batch embedding of {} entries failed ({}); falling back to one call per entry",
         pending.size(), e.getMessage());
-      return pending.stream().map(this::embedOne).toList();
+      return embedEach(pending);
     }
+  }
+
+  /**
+   * Embed each entry on its own, stopping at the second transient failure in a row: the provider is
+   * then down rather than refusing one text, and every further call would only wait out its own
+   * retries and timeouts. Those two entries and the rest get no write, so they stay queued without
+   * spending an attempt. A lone transient failure is still charged to its entry, so a text the
+   * provider answers with a 5xx cannot hold the head of the queue forever.
+   */
+  private List<PreparedWrite> embedEach(List<Pending> pending) {
+    List<PreparedWrite> writes = new ArrayList<>(pending.size());
+    PreparedWrite heldTransient = null;
+    for (Pending entry : pending) {
+      Embedded embedded = embedOne(entry);
+      if (!embedded.transientFailure()) {
+        if (heldTransient != null) {
+          writes.add(heldTransient);
+          heldTransient = null;
+        }
+        writes.add(embedded.write());
+      } else if (heldTransient == null) {
+        heldTransient = embedded.write();
+      } else {
+        log.warn("the embedding provider looks unreachable; leaving {} entries queued for the next drain",
+          pending.size() - writes.size());
+        return writes;
+      }
+    }
+    if (heldTransient != null) {
+      writes.add(heldTransient);
+    }
+    return writes;
+  }
+
+  private record Embedded(PreparedWrite write, boolean transientFailure) {
   }
 
   /**
@@ -157,14 +193,15 @@ public class VectorizationWorker {
    * {@link VectorizationOutcome#FAILED} {@link PreparedWrite} so the serial write phase records it
    * against that entry alone.
    */
-  private PreparedWrite embedOne(Pending pending) {
+  private Embedded embedOne(Pending pending) {
     String memoryId = pending.entry().memoryId();
     try {
-      return validateEmbedding(memoryId, modelGateway.embed(pending.text()));
+      return new Embedded(validateEmbedding(memoryId, modelGateway.embed(pending.text())), false);
     } catch (RuntimeException e) {
       log.warn("embedding failed for memory {} (attempt {}): {}",
         memoryId, pending.entry().attempts() + 1, e.getMessage());
-      return new PreparedWrite(VectorizationOutcome.FAILED, memoryId, null, e.getMessage());
+      return new Embedded(new PreparedWrite(VectorizationOutcome.FAILED, memoryId, null, e.getMessage()),
+        ModelFailures.isTransient(e));
     }
   }
 

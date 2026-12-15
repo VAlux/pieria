@@ -51,9 +51,11 @@ public class SqliteVectorIndex {
   private final VecCapability vecCapability;
   private final int dimension;
   private final String modelIdentity;
+  private final String embeddingModel;
   private final TransactionTemplate writes;
   private final MemoryStore store;
   private final boolean widthChangeApproved;
+  private final boolean seededThisStart;
 
   public SqliteVectorIndex(JdbcClient jdbc,
                            VecCapability vecCapability,
@@ -65,6 +67,8 @@ public class SqliteVectorIndex {
     ModelSlotRegistry.EmbeddingSpec embedding = models.runningEmbedding();
     this.dimension = embedding.dimension();
     this.widthChangeApproved = models.previousEmbeddingIfPromoted() != null;
+    this.seededThisStart = models.seededThisStart();
+    this.embeddingModel = embedding.model();
     this.modelIdentity = Hash.hash128(embedding.model(), "\n", Integer.toString(dimension));
     this.writes = new TransactionTemplate(transactions);
     this.store = store;
@@ -74,7 +78,13 @@ public class SqliteVectorIndex {
   public void initialize() {
     writes.executeWithoutResult(_ -> {
       if (vecCapability.isLoaded()) {
-        if (widthChangeApproved && existingWidth().filter(width -> width != dimension).isPresent()) {
+        Integer staleWidth = existingWidth().filter(width -> width != dimension).orElse(null);
+        if (staleWidth != null && (widthChangeApproved || seededThisStart)) {
+          if (!widthChangeApproved) {
+            log.warn("memories_vec was built at width {} by an embedding model that was not carried over; "
+              + "rebuilding it at width {} for {} and re-embedding every memory", staleWidth, dimension,
+              embeddingModel);
+          }
           jdbc.sql("DROP TABLE memories_vec").update();
         }
         verifyDimensionOrFail();
@@ -136,7 +146,8 @@ public class SqliteVectorIndex {
   /**
    * If a {@code memories_vec} table already exists with a different {@code FLOAT[n]} width than the
    * embedding slot's, fail fast: silently mixing widths would corrupt KNN results. A width change
-   * the person approved is rebuilt before this runs.
+   * the person approved, and an index older than the default provider saved at this start, are
+   * rebuilt before this runs.
    */
   private void verifyDimensionOrFail() {
     existingWidth().filter(width -> width != dimension).ifPresent(existing -> {

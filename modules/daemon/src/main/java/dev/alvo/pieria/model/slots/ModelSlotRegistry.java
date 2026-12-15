@@ -49,6 +49,7 @@ public class ModelSlotRegistry {
 
   private volatile EmbeddingSpec runningEmbedding;
   private volatile EmbeddingSpec previousEmbedding;
+  private volatile boolean seededThisStart;
 
   public ModelSlotRegistry(ProviderRepository repo, SlotMemberFactory factory, ModelSlots slots,
                            DefaultProviderSeeder seeder, ProviderProbeService probe) {
@@ -79,7 +80,7 @@ public class ModelSlotRegistry {
   public void start() {
     synchronized (lock) {
       try {
-        seeder.seedIfEmpty();
+        seededThisStart = seeder.seedIfEmpty();
       } catch (RuntimeException e) {
         throw new IllegalStateException("could not create the initial model provider: " + e.getMessage(), e);
       }
@@ -245,6 +246,15 @@ public class ModelSlotRegistry {
    */
   public EmbeddingSpec previousEmbeddingIfPromoted() {
     return previousEmbedding;
+  }
+
+  /**
+   * Whether this start saved the shipped default provider and models, so an existing vector index
+   * was built by a model that was never saved here (settings from an old config file are not carried
+   * over) and cannot be served.
+   */
+  public boolean seededThisStart() {
+    return seededThisStart;
   }
 
   /**
