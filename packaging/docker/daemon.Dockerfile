@@ -23,7 +23,7 @@ FROM eclipse-temurin:25-jre-noble
 RUN apt-get update && apt-get install --no-install-recommends -y git \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --create-home pieria \
-    && install -d -o pieria -g pieria /var/lib/pieria/config
+    && install -d -o pieria -g pieria /var/lib/pieria /var/lib/pieria/config
 WORKDIR /opt/pieria
 COPY --from=build /src/modules/daemon/build/libs/pieria-daemon.jar ./
 COPY --from=build /src/modules/harvesters/build/libs/pieria-harvest.jar ./
