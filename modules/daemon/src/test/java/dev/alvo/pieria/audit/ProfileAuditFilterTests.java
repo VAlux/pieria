@@ -25,6 +25,8 @@ class ProfileAuditFilterTests {
     "POST, clustering/runs, clustering.update",
     "GET, wiki/status, wiki.status",
     "POST, wiki/build, wiki.build",
+    "GET, wiki/pages/p1, wiki.read",
+    "POST, wiki/pages/p1/write, wiki.write",
     "GET, config/detail, config.detail",
     "PUT, '', profile.create",
     "PATCH, '', profile.update",

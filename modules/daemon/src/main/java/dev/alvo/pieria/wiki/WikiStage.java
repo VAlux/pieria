@@ -86,7 +86,12 @@ public class WikiStage {
       tally.stopped = "cancelled";
     } catch (RuntimeException e) {
       // The stage runs after every memory is stamped, so nothing it does may fail the sleep.
-      LOG.warn("wiki stage for profile={} ended early: {}", profileId, e.toString());
+      if (Thread.currentThread().isInterrupted()) {
+        tally.stopped = "cancelled";
+      } else {
+        LOG.warn("wiki stage for profile={} failed: {}", profileId, e.toString());
+        tally.stopped = "failed";
+      }
     }
     return tally.result();
   }
@@ -135,7 +140,7 @@ public class WikiStage {
 
   /**
    * Home first when its signature moved, then the stale or missing pages in centrality order, cut to
-   * {@code articleLimit}; the stale pages the limit leaves out are counted as pending.
+   * {@code articleLimit} (none at all, Home included, for 0); the stale pages the limit leaves out are counted as pending.
    */
   private List<String> queue(String profileId, List<Subject> subjects, List<Subject> pages, Refreshed refreshed,
                              int articleLimit, Tally tally) {
@@ -147,7 +152,8 @@ public class WikiStage {
     Current current = store.readWiki(w -> new Current(stale(w, profileId, WikiArticleWriter.HOME, home),
       pages.stream().filter(p -> stale(w, profileId, p.id(), p.signature())).map(Subject::id).toList()));
     List<String> queue = new ArrayList<>();
-    if (current.homeStale()) {
+    // A limit of zero resolves and outlines only; it leaves Home alone too.
+    if (current.homeStale() && articleLimit > 0) {
       queue.add(WikiArticleWriter.HOME);
     }
     int taken = Math.min(articleLimit, current.stalePages().size());

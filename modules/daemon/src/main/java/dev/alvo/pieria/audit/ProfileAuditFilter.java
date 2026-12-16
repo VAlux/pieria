@@ -97,9 +97,7 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
     if (rest.equals("clusters/links")) return "cluster.links";
     if (rest.startsWith("clusters/")) return method.equals("GET") ? "cluster.read" : "cluster.update";
     if (rest.startsWith("clustering/")) return method.equals("GET") ? "clustering.read" : "clustering.update";
-    if (rest.startsWith("wiki/jobs/")) return "wiki.job";
-    if (rest.startsWith("wiki/pages/")) return rest.endsWith("/evaluate") ? "wiki.evaluate"
-      : rest.endsWith("/evidence") ? "wiki.evidence" : "wiki.read";
+    if (rest.startsWith("wiki/pages/")) return rest.endsWith("/write") ? "wiki.write" : "wiki.read";
     return switch (rest) {
       case "" -> switch (method) {
         case "PUT" -> "profile.create";
@@ -188,7 +186,7 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
   }
 
   private static String resourceId(String rest) {
-    if (rest.startsWith("wiki/pages/") || rest.startsWith("wiki/jobs/")) {
+    if (rest.startsWith("wiki/pages/")) {
       String id = rest.split("/", 4)[2];
       return id.isBlank() ? null : id;
     }

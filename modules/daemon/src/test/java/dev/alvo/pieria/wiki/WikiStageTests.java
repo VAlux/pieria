@@ -249,4 +249,34 @@ class WikiStageTests {
     assertThat(article(id("kafka"))).isPresent();
     assertThat(article(id("postgres"))).isPresent();
   }
+
+  /** Fails the outline call with an error the outline service does not handle. */
+  private static final class BrokenOutlineGateway extends FakeModelGateway {
+    @Override
+    public String writeWikiOutline(String prompt) {
+      throw new IllegalStateException("outline blew up");
+    }
+  }
+
+  @Test void anUnexpectedFailureBeforeWritingIsReportedAsFailed() {
+    seedThreeTools();
+    use(new BrokenOutlineGateway());
+
+    SleepResult.Wiki result = run(5);
+
+    assertThat(result.stopped()).isEqualTo("failed");
+    assertThat(result.outline()).isEqualTo("skipped");
+    assertThat(result.written()).isZero();
+  }
+
+  @Test void aLimitOfZeroResolvesAndOutlinesButWritesNothingNotEvenHome() {
+    seedThreeTools();
+    model.outlineReply = outlineReply();
+    model.articleReply = VALID;
+
+    SleepResult.Wiki result = run(0);
+
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, "model", 0, 0, 3, null));
+    assertThat(article(WikiArticleWriter.HOME)).isEmpty();
+  }
 }

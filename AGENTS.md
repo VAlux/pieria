@@ -158,6 +158,12 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | PUT | `/memories/{id}/attention` | Correct importance, date, pin or dismissal; the person's value always wins |
 | GET / POST | `/assessment/status`, `/assessment/reassess` | Assessment queue progress; re-queue the space as a task |
 | POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/phases/phase-20-drop-in-documents.md` |
+| GET | `/wiki` | The wiki outline: the Home card and nested sections of page cards with their article state (`current`, `stale`, `absent`, `writing`) |
+| GET | `/wiki/status` | Subject, page and glossary counts, article states, last resolution, outline source and the pages being written |
+| GET | `/wiki/pages/{id}` | One page: article Markdown, citations, aliases, glossary, related pages and parent; `home` is the Home page |
+| POST | `/wiki/pages/{id}/write` | Write or rewrite one page as a `wiki-write` task (optional `use`); a second request for the same page returns the running task |
+| POST | `/wiki/build` | Run the wiki stage now as a `wiki-build` task (optional `articles` limit, 0 to 500) |
+| GET | `/wiki/search?q=&limit=` | Subjects by title or alias, plus the subjects of matching memories, as page cards (limit 1 to 50) |
 | GET | `/v1/document-formats` | Formats the daemon can read |
 | GET / POST | `/v1/models/providers` | List saved model providers (never with a key) / add one |
 | PUT / DELETE | `/v1/models/providers/{id}` | Edit / delete a provider (409 `provider_in_use` while a slot uses it) |

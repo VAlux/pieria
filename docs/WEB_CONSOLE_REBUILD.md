@@ -76,7 +76,7 @@ SSR and full-stack React features; Pieria already owns the backend.
    profile selection, status, and task tray. Prove the Vite dev proxy and a
    built app served at `/console/` against a running daemon.
 2. **Read flows.** Move memories, filtering, history, statistics, audit, graph,
-   and wiki. Preserve bounded graph fetching, wiki job polling, pagination,
+   and wiki. Preserve bounded graph fetching, polling of wiki write and build tasks, pagination,
    cancellation on profile/route changes, and deep links.
 3. **Write flows.** Move add, recall, forget, profile deletion, export, and
    schema-driven configuration. Verify confirmations, dirty-form guards,
@@ -112,7 +112,8 @@ Endpoints added for the console (all under `/v1`):
 - `tasks?profile=`, `tasks/{id}/retry`; task summaries carry finish time,
   duration, a result summary and retryability
 - `daemon/restart` (launchd/systemd only); config entries carry the shipped default
-- `profiles/{name}/wiki/status`, `wiki/build` (a `wiki-build` task),
+- `profiles/{name}/wiki` (outline), `wiki/status`, `wiki/pages/{id}`, `wiki/pages/{id}/write` (a
+  `wiki-write` task), `wiki/build` (a `wiki-build` task), `wiki/search`,
   `clusters/links`; entity responses carry relation totals; recall responses
   always carry timings and per-memory channels
 - `/pieria-status` reports host, bound port, `apiVersion` (4), daemon version,
@@ -128,7 +129,7 @@ Endpoints added for the console (all under `/v1`):
   `DELETE`, `{id}/models`), `models/slots` (read, `PUT {slot}`) and `models/test`. It shows what
   each slot is serving and why it last switched, and asks for confirmation before an embedding
   change that re-embeds every memory. Wiki pages, cluster summaries and memories show the model
-  that wrote them; the wiki and cluster lists filter by it (`generatedModel`); wiki evaluate,
+  that wrote them; the cluster list filters by it (`generatedModel`); wiki page writes,
   cluster regenerate and reassess take `use` (`primary` or `fallback`). API keys are write-only
   and never in a response. See `docs/phases/phase-21-model-slots.md`
 - Now (importance and urgency): `profiles/{name}/now` (four groups at one instant, paged by

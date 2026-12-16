@@ -136,4 +136,22 @@ class AuditApiTests {
       .andExpect(status().isOk())
       .andExpect(jsonPath("$.events.length()", is(0)));
   }
+
+  @Test
+  void recordsWikiPageReadsAndWritesWithTheSubjectAsResource() throws Exception {
+    String profile = "audit-wiki-" + UUID.randomUUID();
+    mvc.perform(put("/v1/profiles/" + profile)).andExpect(status().isCreated());
+    // The wiki is off by default: the requests are refused, and still recorded.
+    mvc.perform(get("/v1/profiles/" + profile + "/wiki/pages/subject-1")).andExpect(status().isNotFound());
+    mvc.perform(post("/v1/profiles/" + profile + "/wiki/pages/subject-2/write")).andExpect(status().isConflict());
+
+    mvc.perform(get("/v1/profiles/" + profile + "/audit").param("operation", "wiki.read"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.events[0].operation", is("wiki.read")))
+      .andExpect(jsonPath("$.events[0].resourceId", is("subject-1")));
+    mvc.perform(get("/v1/profiles/" + profile + "/audit").param("operation", "wiki.write"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.events[0].operation", is("wiki.write")))
+      .andExpect(jsonPath("$.events[0].resourceId", is("subject-2")));
+  }
 }

@@ -2,7 +2,7 @@
 
 ## Status
 
-Planned. Supersedes the projection, page model and article pipeline of
+Implemented. Supersedes the projection, page model and article pipeline of
 [Phase 15](phase-15-knowledge-graph-wiki-synthesis.md). Implementation plan:
 `docs/superpowers/plans/2026-12-16-wiki-v2.md`.
 

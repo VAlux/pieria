@@ -57,7 +57,7 @@ public record SleepResult(String runId, String trigger, Instant sleptAt, int mem
    * @param failed   articles whose write failed
    * @param pending  stale or missing articles left for a later run
    * @param stopped  why writing stopped early: {@code model-unavailable}, {@code woke}, {@code cancelled},
-   *                 or null when it did not
+   *                 {@code failed} (resolution or the outline failed unexpectedly), or null when it did not
    */
   public record Wiki(int subjects, int pages, String outline, int written, int failed, int pending,
                      String stopped) {
