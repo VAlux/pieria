@@ -1,0 +1,50 @@
+package dev.alvo.pieria.wiki;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.alvo.pieria.wiki.WikiData.Kind;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class SubjectNamesTests {
+
+  @Test
+  void keyDropsStopWordsSingularizesAndSorts() {
+    assertEquals("region ukraine", SubjectNames.key("Regions in Ukraine"));
+  }
+
+  @Test
+  void keyKeepsDoubleS() {
+    assertEquals("class loss", SubjectNames.key("loss class"));
+  }
+
+  @Test
+  void keyOfCodeIsLowercasedName() {
+    assertEquals("app/tensor.java", SubjectNames.key("app/Tensor.java"));
+  }
+
+  @Test
+  void genericNamesAreRecognised() {
+    for (String n : List.of("path", "random", "--seq-length", "42", "ab", "Data")) {
+      assertTrue(SubjectNames.generic(n), n);
+    }
+    assertFalse(SubjectNames.generic("pytorch"));
+  }
+
+  @Test
+  void pathsAreCode() {
+    assertTrue(SubjectNames.codeLike("app/src/main/java/dev/alvo/tensor/tensor.java"));
+    assertTrue(SubjectNames.codeLike("ua-railway-stations.txt"));
+    assertFalse(SubjectNames.codeLike("pytorch"));
+  }
+
+  @Test
+  void titleCasesNonCodeOnly() {
+    assertEquals(
+        "Ukrainian Administrative Regions",
+        SubjectNames.title("ukrainian administrative regions", Kind.ENTITY));
+    assertEquals("app/Tensor.java", SubjectNames.title("app/Tensor.java", Kind.CODE));
+  }
+}
