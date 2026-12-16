@@ -97,4 +97,11 @@ class ArticleValidatorTests {
     String code = "Run `curl https://evil.com` now.[^E1]";
     assertThat(clean(code)).isEqualTo(code);
   }
+
+  @Test void bareUrlsInParenthesesOrEmphasisAreChecked() {
+    assertThat(clean("Bad (https://evil.com) here.[^E1]")).isEqualTo("Bad () here.[^E1]");
+    assertThat(clean("Bad _https://evil.com_ here.[^E1]")).isEqualTo("Bad __ here.[^E1]");
+    assertThat(clean("Ok (https://example.com/docs) here.[^E1]")).isEqualTo("Ok (https://example.com/docs) here.[^E1]");
+    assertThat(clean("Ok [t](https://example.com/docs) here.[^E1]")).isEqualTo("Ok [t](https://example.com/docs) here.[^E1]");
+  }
 }

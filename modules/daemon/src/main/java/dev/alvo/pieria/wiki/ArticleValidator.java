@@ -26,7 +26,7 @@ public final class ArticleValidator {
   private static final Pattern IMAGE = Pattern.compile("!\\[[^\\]]*](\\([^)]*\\)|\\[[^\\]]*])");
   private static final Pattern REFERENCE_LINK = Pattern.compile("\\[(?!\\^)([^\\]]+)]\\[(?!\\^)[^\\]]*]");
   private static final Pattern AUTOLINK = Pattern.compile("<(https?://[^>\\s]+)>");
-  private static final Pattern BARE_URL = Pattern.compile("(?<![(<\\w/])https?://[^\\s<>)\\]]+");
+  private static final Pattern BARE_URL = Pattern.compile("(?<!\\]\\(|<)https?://[^\\s<>)\\]]+");
   private static final Pattern WIKI_LINK = Pattern.compile("\\[\\[([^\\]|]+)(?:\\|([^\\]]*))?]]");
   private static final Pattern LINK = Pattern.compile("\\[([^\\]]+)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)");
   private static final Pattern CODE_SPAN = Pattern.compile("`[^`]*`");
@@ -123,7 +123,7 @@ public final class ArticleValidator {
     String auto = AUTOLINK.matcher(inline).replaceAll(m ->
       Matcher.quoteReplacement(inEvidence(m.group(1), citedContent) ? m.group() : ""));
     return BARE_URL.matcher(auto).replaceAll(m -> {
-      String url = m.group().replaceAll("[.,;:!?]+$", "");
+      String url = m.group().replaceAll("[.,;:!?_*~]+$", "");
       String tail = m.group().substring(url.length());
       return Matcher.quoteReplacement(inEvidence(url, citedContent) ? m.group() : tail);
     });
