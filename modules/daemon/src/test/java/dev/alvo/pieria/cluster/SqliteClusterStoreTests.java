@@ -580,7 +580,6 @@ class SqliteClusterStoreTests {
     String before=jdbc.sql(rowSql).param(id).query(String.class).single();
     List<String> claimsBefore=jdbc.sql("SELECT id FROM cluster_claims WHERE synthesis_id=? ORDER BY position")
       .param(id).query(String.class).list();
-    int wikiBefore=jdbc.sql("SELECT COUNT(*) FROM wiki_changes WHERE kind='cluster_synthesis'").query(Integer.class).single();
 
     String again=publish(group,List.of(a,b,c),"The three details agree.",
       served(dev.alvo.pieria.model.slots.SlotRole.FALLBACK,"big-fallback"));
@@ -593,10 +592,9 @@ class SqliteClusterStoreTests {
       "SELECT generated_role||'/'||generated_provider||'/'||generated_model FROM cluster_syntheses WHERE id=?")
       .param(id).query(String.class).single());
     assertEquals(1,jdbc.sql("SELECT COUNT(*) FROM cluster_syntheses WHERE cluster_id=?").param(group.id()).query(Integer.class).single());
-    assertEquals(wikiBefore,jdbc.sql("SELECT COUNT(*) FROM wiki_changes WHERE kind='cluster_synthesis'").query(Integer.class).single());
   }
 
-  @Test void abaRegenerateKeepsHistoryAndNotifiesWiki() {
+  @Test void abaRegenerateKeepsHistory() {
     Member a=memory("first");Member b=memory("second");Member c=memory("third");
     var group=create("Group",a,b,c);
     var primary=served(dev.alvo.pieria.model.slots.SlotRole.PRIMARY,"big-primary");
@@ -620,9 +618,6 @@ class SqliteClusterStoreTests {
     assertEquals("primary",jdbc.sql("SELECT generated_role FROM cluster_syntheses WHERE id=?").param(first).query(String.class).single());
     assertEquals(1,jdbc.sql("SELECT COUNT(*) FROM cluster_claims WHERE synthesis_id=?").param(first).query(Integer.class).single());
     assertEquals(3,jdbc.sql("SELECT COUNT(*) FROM cluster_syntheses WHERE cluster_id=?").param(group.id()).query(Integer.class).single());
-    String thirdMemory=jdbc.sql("SELECT memory_id FROM cluster_syntheses WHERE id=?").param(third).query(String.class).single();
-    assertEquals(1,jdbc.sql("SELECT COUNT(*) FROM wiki_changes WHERE kind='cluster_synthesis' AND memory_id=?")
-      .param(thirdMemory).query(Integer.class).single());
   }
 
   @Test void regenerateWithFallbackNeedsAFallbackAfterTheClusterIsFound() throws Exception {

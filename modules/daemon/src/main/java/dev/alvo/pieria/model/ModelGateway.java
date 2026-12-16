@@ -48,10 +48,6 @@ public interface ModelGateway {
   default boolean validateClusterCoverage(String original, String claim) {
     return false;
   }
-  /** One bounded wiki synthesis attempt. Durable wiki jobs own retries and publication. */
-  default String synthesizeWiki(dev.alvo.pieria.wiki.WikiData.Bundle bundle) {
-    throw new UnsupportedOperationException("Wiki synthesis unavailable");
-  }
 
   default List<ConflictDecision> classifyConflicts(String incoming,
       List<RevisionResponse> candidates) {

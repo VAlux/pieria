@@ -1299,30 +1299,6 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   @Override
-  public String synthesizeWiki(dev.alvo.pieria.wiki.WikiData.Bundle bundle) {
-    String prompt = dev.alvo.pieria.wiki.WikiEvidenceSelector.prompt(bundle);
-    try {
-      // Exactly one provider attempt per member: the durable wiki job owns the two-attempt budget.
-      SlotReply<ChatResponse> reply = slots.callOnce(Slot.BIG, "synthesizeWiki", member -> {
-        try {
-          return new SlotReply<>(member, member.wikiChat().prompt().user(prompt)
-            .options(reasoningOptions(member, "synthesizeWiki").maxTokens(bundle.maxOutputTokens()))
-            .call().chatResponse());
-        } catch (RuntimeException e) {
-          // A failed attempt still counts as a call against the member that was asked.
-          recordUsage(InferenceTier.SYNTHESIS, member, 0, 0);
-          throw e;
-        }
-      });
-      ChatResponse response = reply.value();
-      logTokenUsage("synthesizeWiki", reply.member(), response);
-      return response == null || response.getResult() == null ? "" : response.getResult().getOutput().getText();
-    } catch (RuntimeException e) {
-      throw new ModelUnavailableException("Wiki provider unavailable", e);
-    }
-  }
-
-  @Override
   public dev.alvo.pieria.cluster.ClusterModelInput.Draft synthesizeCluster(
       dev.alvo.pieria.cluster.ClusterModelInput input) {
     StringBuilder evidence=new StringBuilder();

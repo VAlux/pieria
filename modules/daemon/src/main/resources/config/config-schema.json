@@ -551,108 +551,28 @@
     "label": "Enable profile wiki"
   },
   {
-    "key": "wiki.max-sources",
+    "key": "wiki.min-page-support",
     "scope": "profile",
     "section": "wiki",
     "tier": "live",
     "kind": "int",
-    "label": "Article source limit"
+    "label": "Memories a subject needs for a page"
   },
   {
-    "key": "wiki.input-tokens",
+    "key": "wiki.max-pages",
     "scope": "profile",
     "section": "wiki",
     "tier": "live",
     "kind": "int",
-    "label": "Article input token budget"
+    "label": "Page limit"
   },
   {
-    "key": "wiki.output-tokens",
+    "key": "wiki.articles-per-run",
     "scope": "profile",
     "section": "wiki",
     "tier": "live",
     "kind": "int",
-    "label": "Article output token budget"
-  },
-  {
-    "key": "wiki.semantic-admit",
-    "scope": "profile",
-    "section": "wiki",
-    "tier": "live",
-    "kind": "double",
-    "label": "Semantic admission threshold"
-  },
-  {
-    "key": "wiki.semantic-retain",
-    "scope": "profile",
-    "section": "wiki",
-    "tier": "live",
-    "kind": "double",
-    "label": "Semantic retention threshold"
-  },
-  {
-    "key": "wiki.lexical-admit",
-    "scope": "profile",
-    "section": "wiki",
-    "tier": "live",
-    "kind": "double",
-    "label": "Lexical admission threshold"
-  },
-  {
-    "key": "wiki.lexical-retain",
-    "scope": "profile",
-    "section": "wiki",
-    "tier": "live",
-    "kind": "double",
-    "label": "Lexical retention threshold"
-  },
-  {
-    "key": "wiki.subject-lexical",
-    "scope": "profile",
-    "section": "wiki",
-    "tier": "live",
-    "kind": "double",
-    "label": "Subject compatibility threshold"
-  },
-  {
-    "key": "wiki.split-sources",
-    "scope": "profile",
-    "section": "wiki",
-    "tier": "live",
-    "kind": "int",
-    "label": "Split source threshold"
-  },
-  {
-    "key": "wiki.split-tokens",
-    "scope": "profile",
-    "section": "wiki",
-    "tier": "live",
-    "kind": "int",
-    "label": "Split token threshold"
-  },
-  {
-    "key": "wiki.merge-overlap",
-    "scope": "profile",
-    "section": "wiki",
-    "tier": "live",
-    "kind": "double",
-    "label": "Merge membership overlap"
-  },
-  {
-    "key": "wiki.merge-cosine",
-    "scope": "profile",
-    "section": "wiki",
-    "tier": "live",
-    "kind": "double",
-    "label": "Merge cosine threshold"
-  },
-  {
-    "key": "wiki.merge-lexical",
-    "scope": "profile",
-    "section": "wiki",
-    "tier": "live",
-    "kind": "double",
-    "label": "Merge lexical threshold"
+    "label": "Articles written per sleep run"
   },
   {
     "key": "pieria.wiki.enabled",
@@ -663,12 +583,28 @@
     "label": "Enable profile wiki"
   },
   {
-    "key": "pieria.wiki.max-sources",
+    "key": "pieria.wiki.min-page-support",
     "scope": "global",
     "section": "wiki",
     "tier": "restart",
     "kind": "int",
-    "label": "Article source limit"
+    "label": "Memories a subject needs for a page"
+  },
+  {
+    "key": "pieria.wiki.max-pages",
+    "scope": "global",
+    "section": "wiki",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Page limit"
+  },
+  {
+    "key": "pieria.wiki.articles-per-run",
+    "scope": "global",
+    "section": "wiki",
+    "tier": "restart",
+    "kind": "int",
+    "label": "Articles written per sleep run"
   },
   {
     "key": "pieria.wiki.input-tokens",
@@ -676,7 +612,7 @@
     "section": "wiki",
     "tier": "restart",
     "kind": "int",
-    "label": "Article input token budget"
+    "label": "Article input budget (tokens)"
   },
   {
     "key": "pieria.wiki.output-tokens",
@@ -684,111 +620,7 @@
     "section": "wiki",
     "tier": "restart",
     "kind": "int",
-    "label": "Article output token budget"
-  },
-  {
-    "key": "pieria.wiki.semantic-admit",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "double",
-    "label": "Semantic admission threshold"
-  },
-  {
-    "key": "pieria.wiki.semantic-retain",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "double",
-    "label": "Semantic retention threshold"
-  },
-  {
-    "key": "pieria.wiki.lexical-admit",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "double",
-    "label": "Lexical admission threshold"
-  },
-  {
-    "key": "pieria.wiki.lexical-retain",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "double",
-    "label": "Lexical retention threshold"
-  },
-  {
-    "key": "pieria.wiki.subject-lexical",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "double",
-    "label": "Subject compatibility threshold"
-  },
-  {
-    "key": "pieria.wiki.split-sources",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "int",
-    "label": "Split source threshold"
-  },
-  {
-    "key": "pieria.wiki.split-tokens",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "int",
-    "label": "Split token threshold"
-  },
-  {
-    "key": "pieria.wiki.merge-overlap",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "double",
-    "label": "Merge membership overlap"
-  },
-  {
-    "key": "pieria.wiki.merge-cosine",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "double",
-    "label": "Merge cosine threshold"
-  },
-  {
-    "key": "pieria.wiki.merge-lexical",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "double",
-    "label": "Merge lexical threshold"
-  },
-  {
-    "key": "pieria.wiki.batch-size",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "int",
-    "label": "Wiki projection batch size"
-  },
-  {
-    "key": "pieria.wiki.interval-ms",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "int",
-    "label": "Wiki maintenance interval (ms)"
-  },
-  {
-    "key": "pieria.wiki.queue-limit",
-    "scope": "global",
-    "section": "wiki",
-    "tier": "restart",
-    "kind": "int",
-    "label": "Wiki global queue limit"
+    "label": "Article output budget (tokens)"
   },
   {
     "key": "pieria.wiki.timeout-seconds",
@@ -799,20 +631,20 @@
     "label": "Wiki inference deadline (seconds)"
   },
   {
-    "key": "pieria.wiki.max-attempts",
+    "key": "pieria.wiki.outline-drift",
     "scope": "global",
     "section": "wiki",
     "tier": "restart",
-    "kind": "int",
-    "label": "Wiki inference attempt limit"
+    "kind": "double",
+    "label": "Outline drift threshold"
   },
   {
-    "key": "pieria.wiki.structural-limit",
+    "key": "pieria.wiki.recall-limit",
     "scope": "global",
     "section": "wiki",
     "tier": "restart",
     "kind": "int",
-    "label": "Wiki structural operation limit"
+    "label": "Wiki recall limit"
   },
   {
     "key": "sleep.auto",

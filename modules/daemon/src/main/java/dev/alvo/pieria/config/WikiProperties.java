@@ -5,38 +5,24 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties(prefix="pieria.wiki")
 public record WikiProperties(@DefaultValue("false") boolean enabled,
-    @DefaultValue("8") int batchSize, @DefaultValue("5000") long intervalMs,
-    @DefaultValue("100") int queueLimit, @DefaultValue("180") int timeoutSeconds,
-    @DefaultValue("2") int maxAttempts, @DefaultValue("40") int maxSources,
-    @DefaultValue("8000") int inputTokens, @DefaultValue("1500") int outputTokens,
-    @DefaultValue("0.80") double semanticAdmit, @DefaultValue("0.75") double semanticRetain,
-    @DefaultValue("0.35") double lexicalAdmit, @DefaultValue("0.25") double lexicalRetain,
-    @DefaultValue("0.20") double subjectLexical, @DefaultValue("80") int splitSources,
-    @DefaultValue("16000") int splitTokens, @DefaultValue("0.80") double mergeOverlap,
-    @DefaultValue("0.90") double mergeCosine, @DefaultValue("0.60") double mergeLexical,
-    @DefaultValue("10") int structuralLimit) {
-  public static final WikiProperties DEFAULT = new WikiProperties(false,8,5000,100,180,2,40,8000,1500,
-    .80,.75,.35,.25,.20,80,16000,.80,.90,.60,10);
+    @DefaultValue("5") int minPageSupport, @DefaultValue("200") int maxPages,
+    @DefaultValue("20") int articlesPerRun, @DefaultValue("12000") int inputTokens,
+    @DefaultValue("3000") int outputTokens, @DefaultValue("300") int timeoutSeconds,
+    @DefaultValue("0.2") double outlineDrift, @DefaultValue("30") int recallLimit) {
+  public static final WikiProperties DEFAULT = new WikiProperties(false,5,200,20,12000,3000,300,0.2,30);
   private static <T> T value(T o,T base) { return o==null?base:o; }
   public WikiProperties overlay(dev.alvo.pieria.config.model.DaemonOverrides.Wiki o) {
     if(o==null) return this;
-    return new WikiProperties(value(o.enabled(),enabled),batchSize,intervalMs,queueLimit,timeoutSeconds,maxAttempts,
-      value(o.maxSources(),maxSources),value(o.inputTokens(),inputTokens),value(o.outputTokens(),outputTokens),
-      value(o.semanticAdmit(),semanticAdmit),value(o.semanticRetain(),semanticRetain),value(o.lexicalAdmit(),lexicalAdmit),
-      value(o.lexicalRetain(),lexicalRetain),value(o.subjectLexical(),subjectLexical),value(o.splitSources(),splitSources),
-      value(o.splitTokens(),splitTokens),value(o.mergeOverlap(),mergeOverlap),value(o.mergeCosine(),mergeCosine),value(o.mergeLexical(),mergeLexical),structuralLimit);
+    return new WikiProperties(value(o.enabled(),enabled),value(o.minPageSupport(),minPageSupport),
+      value(o.maxPages(),maxPages),value(o.articlesPerRun(),articlesPerRun),inputTokens,outputTokens,
+      timeoutSeconds,outlineDrift,recallLimit);
   }
   public dev.alvo.pieria.config.model.DaemonOverrides.Wiki overrides() {
-    return new dev.alvo.pieria.config.model.DaemonOverrides.Wiki(enabled,maxSources,inputTokens,outputTokens,
-      semanticAdmit,semanticRetain,lexicalAdmit,lexicalRetain,subjectLexical,splitSources,splitTokens,mergeOverlap,mergeCosine,mergeLexical);
+    return new dev.alvo.pieria.config.model.DaemonOverrides.Wiki(enabled,minPageSupport,maxPages,articlesPerRun);
   }
   public WikiProperties {
-    if (batchSize<1 || intervalMs<100 || queueLimit<1 || timeoutSeconds<1 || maxAttempts<1 || maxAttempts>2
-        || maxSources<1 || inputTokens<256 || outputTokens<1 || splitSources<3 || splitTokens<1 || structuralLimit<1)
+    if (minPageSupport<2 || maxPages<1 || articlesPerRun<0 || inputTokens<1000 || outputTokens<256
+        || timeoutSeconds<1 || recallLimit<1 || !(outlineDrift>0 && outlineDrift<=1))
       throw new IllegalArgumentException("Invalid wiki budget");
-    for (double value : new double[]{semanticAdmit,semanticRetain,lexicalAdmit,lexicalRetain,subjectLexical,mergeOverlap,mergeCosine,mergeLexical})
-      if (!Double.isFinite(value) || value<0 || value>1) throw new IllegalArgumentException("Wiki similarity must be in [0,1]");
-    if (semanticRetain>semanticAdmit || lexicalRetain>lexicalAdmit)
-      throw new IllegalArgumentException("Wiki retention cannot exceed admission");
   }
 }

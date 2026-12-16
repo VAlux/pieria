@@ -208,8 +208,8 @@ public class SqliteMemoryStore implements MemoryStore {
   @Override
   @Transactional
   public <T> T writeWiki(java.util.function.Function<dev.alvo.pieria.wiki.WikiRepository,T> work) {
-    // Reserve the single writer before reading, avoiding a WAL read-to-write upgrade race.
-    jdbc.sql("UPDATE wiki_lock SET id=id WHERE id=1").update();
+    // The embedded data source begins Spring transactions with BEGIN IMMEDIATE, which reserves the
+    // single writer before the first read.
     return work.apply(new SqliteWikiStore(jdbc, this));
   }
 

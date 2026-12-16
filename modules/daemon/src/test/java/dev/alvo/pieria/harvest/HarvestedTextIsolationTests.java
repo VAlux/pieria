@@ -29,7 +29,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Cluster and wiki generation can't carry the untrusted label yet, so harvested text stays out. */
+/** Cluster generation can't carry the untrusted label yet, so harvested text stays out. */
 class HarvestedTextIsolationTests {
 
   private static final String STAMPED = MemoryOrigins.withOrigin("{}", new IngestOrigin("jira-acme", "jira", "1", null));
@@ -133,39 +133,14 @@ class HarvestedTextIsolationTests {
       .isInstanceOf(IllegalArgumentException.class);
   }
 
-  private <T> T wiki(java.util.function.Function<dev.alvo.pieria.wiki.WikiRepository, T> work) {
-    return store.readWiki(work);
-  }
-
   @Test
-  void wikiSourcesIgnoreHarvestedMemories() {
-    insert("own", null, "{}");
-    insert("harvested", null, STAMPED);
-
-    var sources = wiki(repo -> repo.sources(profile, now(), "", 10));
-
-    assertThat(sources).hasSize(1);
-  }
-
-  @Test
-  void wikiSourceLookupIgnoresHarvestedMemories() {
-    Memory harvested = insert("harvested", null, STAMPED);
-
-    var source = wiki(repo -> repo.source(profile, harvested.id(), now()));
-
-    assertThat(source).isEmpty();
-  }
-
-  @Test
-  void ownMemoriesStillReachClustersAndWikis() {
+  void ownMemoriesStillReachClusters() {
     Member first = new Member("memory", insert("own one", "k.shared", "{}").id());
     Member second = new Member("memory", insert("own two", "k.shared", "{}").id());
-    Memory third = insert("own three", "k.shared", "{}");
+    insert("own three", "k.shared", "{}");
 
     assertThat(topics()).hasSize(1);
     ClusterRepository.Cluster created = store.writeClusters(repo -> repo.create(profile, "T", "scope", List.of(first, second), "test"));
     assertThat(created).isNotNull();
-    var source = wiki(repo -> repo.source(profile, third.id(), now()));
-    assertThat(source).isPresent();
   }
 }

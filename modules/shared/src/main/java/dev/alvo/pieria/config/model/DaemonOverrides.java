@@ -40,10 +40,7 @@ public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wik
                       Boolean clusters) {}
 
   @JsonInclude(JsonInclude.Include.NON_NULL)
-  public record Wiki(Boolean enabled, Integer maxSources, Integer inputTokens, Integer outputTokens,
-                     Double semanticAdmit, Double semanticRetain, Double lexicalAdmit, Double lexicalRetain,
-                     Double subjectLexical, Integer splitSources, Integer splitTokens,
-                     Double mergeOverlap, Double mergeCosine, Double mergeLexical) {}
+  public record Wiki(Boolean enabled, Integer minPageSupport, Integer maxPages, Integer articlesPerRun) {}
 
 
   /** Mirrors the per-profile subset of {@code PieriaProperties.Ingestion}. */
@@ -114,9 +111,7 @@ public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wik
       retrieval.recallMode(), retrieval.nearDuplicateThreshold(), retrieval.semanticDuplicateThreshold(),
       retrieval.rerankEnabled(), retrieval.rerankSemanticWeight(), retrieval.rerankModelEnabled(),
       retrieval.rerankWindow(), retrieval.rerankSnippetChars(), retrieval.rerankTimeoutMs(), retrieval.harvestedWeight()))
-      && (wiki == null || allNull(wiki.enabled(),wiki.maxSources(),wiki.inputTokens(),wiki.outputTokens(),
-        wiki.semanticAdmit(),wiki.semanticRetain(),wiki.lexicalAdmit(),wiki.lexicalRetain(),wiki.subjectLexical(),
-        wiki.splitSources(),wiki.splitTokens(),wiki.mergeOverlap(),wiki.mergeCosine(),wiki.mergeLexical()))
+      && (wiki == null || allNull(wiki.enabled(),wiki.minPageSupport(),wiki.maxPages(),wiki.articlesPerRun()))
       && (sleep == null || allNull(sleep.auto(), sleep.budget(), sleep.minIntervalHours(),
         sleep.minNewMemories(), sleep.clusters()))
       && (importance == null || allNull(importance.priorities(), importance.deadlineDays(),
