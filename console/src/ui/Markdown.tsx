@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import type { StateInline } from 'markdown-it';
 import { useMemo } from 'react';
 import type { MouseEvent } from 'react';
 import { useNavigate } from 'react-router';
@@ -20,6 +21,32 @@ parser.renderer.rules.link_open = (tokens, index, options, env, self) => {
   return defaultLinkOpen(tokens, index, options, env, self);
 };
 
+/** A citation an article's `[^E<n>]` marker points at. */
+export interface MarkdownCitation {
+  ref: string;
+  excerpt: string;
+}
+
+interface RenderEnv {
+  citations?: MarkdownCitation[];
+}
+
+// `[^E3]` becomes a citation token, but only when the caller supplied citations, so no other Markdown changes.
+parser.inline.ruler.before('link', 'citation_ref', (state: StateInline, silent: boolean) => {
+  if (!(state.env as RenderEnv).citations) return false;
+  const match = /^\[\^(E\d{1,4})\]/.exec(state.src.slice(state.pos));
+  if (!match) return false;
+  if (!silent) state.push('citation_ref', '', 0).meta = { ref: match[1] };
+  state.pos += match[0].length;
+  return true;
+});
+parser.renderer.rules.citation_ref = (tokens, index, _options, env: RenderEnv) => {
+  const ref = tokens[index].meta.ref as string;
+  const citation = env.citations?.find(c => c.ref === ref);
+  if (!citation) return parser.utils.escapeHtml(`[^${ref}]`);
+  return `<sup class="citation"><a href="#source-${ref}" title="${parser.utils.escapeHtml(citation.excerpt)}">${ref.slice(1)}</a></sup>`;
+};
+
 const CITATION = /\[((?:E|S)?\d{1,3})\]/g;
 
 export interface MarkdownProps {
@@ -29,14 +56,19 @@ export interface MarkdownProps {
   variant?: 'body' | 'answer' | 'article';
   /** Turns `[1]`/`[E1]` markers into links; return null to leave the text alone. */
   citationHref?: (ref: string) => string | null;
+  /** Renders `[^E1]` markers as superscript links whose title is the excerpt; they point at `#source-E1`. */
+  citations?: MarkdownCitation[];
+  /** Called with the subject id when a `wiki:<id>` link is clicked; such links never navigate the browser. */
+  onWikiLink?: (id: string) => void;
 }
 
 function escapeAttr(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
-export function renderMarkdown(source: string, inline = false, citationHref?: (ref: string) => string | null): string {
-  const html = inline ? parser.renderInline(source) : parser.render(source);
+export function renderMarkdown(source: string, inline = false, citationHref?: (ref: string) => string | null, citations?: MarkdownCitation[]): string {
+  const env: RenderEnv = { citations };
+  const html = inline ? parser.renderInline(source, env) : parser.render(source, env);
   if (!citationHref) return html;
   // Only rewrite text outside tags and code spans; citations never appear inside attributes.
   return html.replace(/(<code[\s\S]*?<\/code>)|(<[^>]+>)|([^<]+)/g, (match, code, tag, text) => {
@@ -48,16 +80,27 @@ export function renderMarkdown(source: string, inline = false, citationHref?: (r
   });
 }
 
-export function Markdown({ source, inline, className, variant = 'body', citationHref }: MarkdownProps) {
+function safeDecode(value: string): string {
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+
+export function Markdown({ source, inline, className, variant = 'body', citationHref, citations, onWikiLink }: MarkdownProps) {
   const navigate = useNavigate();
-  const html = useMemo(() => renderMarkdown(String(source ?? ''), inline, citationHref), [source, inline, citationHref]);
+  const html = useMemo(() => renderMarkdown(String(source ?? ''), inline, citationHref, citations), [source, inline, citationHref, citations]);
   const onClick = (event: MouseEvent<HTMLElement>) => {
     const anchor = (event.target as HTMLElement).closest('a');
     const href = anchor?.getAttribute('href');
     if (!href || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    if (/^wiki:/i.test(href)) {
+      event.preventDefault();
+      onWikiLink?.(safeDecode(href.slice('wiki:'.length)));
+      return;
+    }
     if (href.startsWith('#')) {
       event.preventDefault();
-      document.getElementById(href.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const target = document.getElementById(href.slice(1));
+      target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      target?.focus?.({ preventScroll: true });
       return;
     }
     if (href.startsWith('/console/')) {

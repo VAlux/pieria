@@ -1,96 +1,132 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WikiPage } from './WikiPage';
 import { mockApi, renderAt } from '../../test/render';
 
 afterEach(() => vi.restoreAllMocks());
 
-const state = { enabled: true, initialized: true, corpusWatermark: 10, projectionWatermark: 10, revision: 3 };
-const fallbackWriter = { slot: 'big', role: 'fallback', provider: 'local-ollama', model: 'gemma4:12b-mlx' };
+const card = (id: string, title: string, article: string, kind = 'entity') => ({ id, title, kind, support: 6, article, generatedBy: null });
+const home = card('home', 'Home', 'current', 'home');
+const storage = card('s1', 'Storage', 'current');
+const console_ = card('s2', 'Console', 'stale', 'cluster');
+const fresh = card('s3', 'Gateway', 'absent', 'code');
 
-const card = {
-  id: 'topic-1', title: 'Console', kind: 'topic', scope: null, parentId: 'group-1', descriptorRevision: 2, evidenceCount: 2,
-  generation: 'ready', freshness: 'current', generatedBy: fallbackWriter, excerpt: null
+const overview = {
+  enabled: true, home, outlineSource: 'model',
+  sections: [{ title: 'Platform', pages: [storage, console_], sections: [{ title: 'Edges', pages: [fresh], sections: [] }] }]
+};
+const status = {
+  enabled: true, resolvedAt: '2026-12-01T00:00:00Z', subjects: 5, pages: 4, glossary: 1, current: 2, stale: 1, absent: 1,
+  outlineSource: 'model', writing: []
 };
 
-const member = (providerName: string, model: string) => ({
-  providerId: providerName, providerName, model, disabledEffort: 'none', enabledEffort: null,
-  inputPricePerMillion: 0, outputPricePerMillion: 0, embeddingDimension: null
+const cite = { ref: 'E1', memoryId: 'm1', excerpt: 'The daemon owns the store', type: 'fact', origin: 'direct', validity: [] };
+const page = (c: ReturnType<typeof card>, over: object = {}) => ({
+  card: c, aliases: ['DB'], body: 'Intro text.[^E1]\n\n- one\n- two\n\n```\ncode here\n```\n\nSee [Console](wiki:s2).',
+  writtenAt: '2026-12-01T00:00:00Z', citations: [cite], parent: null, glossary: [], related: [console_], ...over
 });
 
-function show() {
-  const calls = mockApi({
-    '/v1/profiles/p/wiki/status': {
-      state, projectionLag: 0, unassignedEvidence: 0, pagesTotal: 1, articlesReady: 1, articlesAbsent: 0,
-      articlesStale: 0, jobsQueued: 0, jobsGenerating: 0, jobsFailed: 0
-    },
-    '/v1/profiles/p/wiki': { state, pages: [], nextCursor: null },
-    '/v1/profiles/p/wiki/pages/topic-1': {
-      state, page: card, body: 'The console is served by the daemon.', versionId: 'v1', generatedBy: fallbackWriter,
-      evidence: [], links: [], job: null, totalSources: 2, omittedSources: 0, addedSources: 0, removedSources: 0,
-      renderingUpgrade: false
-    },
-    '/v1/profiles/p/wiki/pages/topic-1/evaluate': { status: 'queued', reason: null, job: null, versionId: null },
-    '/v1/models/slots': {
-      slots: [{
-        slot: 'big', primary: member('remote-openai', 'gpt-x'), fallback: member('local-ollama', 'gemma4:12b-mlx'),
-        pendingPrimary: null, pendingFallback: null, serving: 'primary', since: null, cooldownUntil: null, lastSwitchReason: null
-      }]
-    }
-  });
-  renderAt('/p/:profile/wiki/:pageId', '/p/p/wiki/topic-1', <WikiPage />);
+const base = (extra: Record<string, unknown> = {}) => ({
+  '/v1/profiles/p/wiki': overview,
+  '/v1/profiles/p/wiki/status': status,
+  '/v1/models/slots': { slots: [] },
+  ...extra
+});
+
+const show = (routes: Record<string, unknown>, url = '/p/p/wiki/s1') => {
+  const calls = mockApi(base(routes));
+  renderAt('/p/:profile/wiki/:pageId?', url, <WikiPage />);
   return calls;
-}
+};
 
 describe('WikiPage', () => {
-  it('wikiPageShowsGeneratedByAndRegenerateWithFallback', async () => {
-    const calls = show();
-
-    expect(await screen.findByText('Written by local-ollama · gemma4:12b-mlx (fallback)')).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Regenerate with…' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: /Fallback/ }));
-
-    await vi.waitFor(() => expect(calls.some(c => c.url.pathname.endsWith('/evaluate'))).toBe(true));
-    const evaluate = calls.find(c => c.url.pathname.endsWith('/evaluate'))!;
-    expect(JSON.parse(String(evaluate.init?.body))).toMatchObject({ use: 'fallback', intent: 'refresh', expectedVersionId: 'v1' });
+  it('lists outline sections with Home first and article-state dots', async () => {
+    show({ '/v1/profiles/p/wiki/pages/s1': page(storage) });
+    const nav = await screen.findByRole('navigation', { name: 'Wiki pages' });
+    const links = await within(nav).findAllByRole('link');
+    expect(links.map(l => l.textContent)).toEqual(['Home', 'Storage', 'Console', 'Gateway']);
+    expect(within(nav).getByLabelText('Console: out of date')).toBeInTheDocument();
+    expect(within(nav).getByLabelText('Gateway: not written')).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: /Platform/ })).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('filtersTheDirectoryByTheModelThatWroteIt', async () => {
-    // The projection's real shape: Topics (root) › Console group › article. With a filter the daemon
-    // keeps the directories leading to a matching article and drops everything else.
-    const root = { ...card, id: 'root-1', title: 'Topics', kind: 'directory', parentId: null, generatedBy: null };
-    const other = { ...root, id: 'root-2', title: 'Entities' };
-    const group = { ...card, id: 'group-1', title: 'Console group', kind: 'directory', parentId: 'root-1', generatedBy: null };
-    const unrelated = { ...card, id: 'topic-2', title: 'Storage', generatedBy: { ...fallbackWriter, model: 'gpt-x' } };
-    const calls = mockApi({
-      '/v1/profiles/p/wiki/status': {
-        state, projectionLag: 0, unassignedEvidence: 0, pagesTotal: 2, articlesReady: 2, articlesAbsent: 0,
-        articlesStale: 0, jobsQueued: 0, jobsGenerating: 0, jobsFailed: 0
-      },
-      '/v1/profiles/p/wiki': (url: URL) => {
-        const filtered = url.searchParams.get('generatedModel') === 'gemma4:12b-mlx';
-        const parent = url.searchParams.get('parent');
-        const pages = parent === 'root-1' ? [group] : parent === 'group-1' ? (filtered ? [card] : [card, unrelated])
-          : parent ? [] : filtered ? [root] : [root, other];
-        return { state, pages, nextCursor: null };
-      },
-      '/v1/models/slots': { slots: [] }
+  it('opens a page, renders Markdown with lists, code and footnote superscripts whose title is the excerpt', async () => {
+    show({ '/v1/profiles/p/wiki/pages/s1': page(storage) });
+    expect(await screen.findByRole('heading', { name: 'Storage' })).toBeInTheDocument();
+    expect(await screen.findByText('one')).toBeInTheDocument();
+    expect(screen.getByText('code here')).toBeInTheDocument();
+    const sup = screen.getByTitle('The daemon owns the store');
+    expect(sup.tagName).toBe('A');
+    expect(sup.closest('sup')).not.toBeNull();
+    expect(screen.getByRole('complementary', { name: 'Sources' })).toHaveTextContent('The daemon owns the store');
+  });
+
+  it('starts a write when an absent page is opened, once per mount, and shows writing state', async () => {
+    const calls = show({
+      '/v1/profiles/p/wiki/pages/s3': page(fresh, { body: null, citations: [] }),
+      '/v1/profiles/p/wiki/pages/s3/write': { taskId: 't1', alreadyRunning: false },
+      '/v1/tasks/t1': { status: 'RUNNING', result: null, errorKind: null, errorMessage: null }
+    }, '/p/p/wiki/s3');
+    expect(await screen.findByText('Writing…')).toBeInTheDocument();
+    await vi.waitFor(() => expect(calls.filter(c => c.url.pathname.endsWith('/s3/write'))).toHaveLength(1));
+    await new Promise(r => setTimeout(r, 50));
+    expect(calls.filter(c => c.url.pathname.endsWith('/s3/write'))).toHaveLength(1);
+  });
+
+  it('Rewrite posts a write and polls the task until done, then refetches the page', async () => {
+    const calls = show({
+      '/v1/profiles/p/wiki/pages/s2': page(console_),
+      '/v1/profiles/p/wiki/pages/s2/write': { taskId: 't2', alreadyRunning: false },
+      '/v1/tasks/t2': { status: 'SUCCEEDED', result: null, errorKind: null, errorMessage: null }
+    }, '/p/p/wiki/s2');
+    expect(await screen.findByText('out of date')).toBeInTheDocument();
+    const pageGets = () => calls.filter(c => c.url.pathname === '/v1/profiles/p/wiki/pages/s2').length;
+    const before = pageGets();
+    await userEvent.click(await screen.findByRole('button', { name: 'Rewrite' }));
+    await vi.waitFor(() => expect(calls.some(c => c.url.pathname === '/v1/tasks/t2')).toBe(true));
+    await vi.waitFor(() => expect(pageGets()).toBeGreaterThan(before));
+    const write = calls.find(c => c.url.pathname.endsWith('/s2/write'))!;
+    expect(write.init?.method).toBe('POST');
+  });
+
+  it('glossary entries are listed on their page and a glossary subject opens its parent', async () => {
+    const entry = card('g1', 'WAL', 'absent');
+    show({
+      '/v1/profiles/p/wiki/pages/s1': page(storage, { glossary: [entry] }),
+      '/v1/profiles/p/wiki/pages/g1': page(entry, { body: null, citations: [], parent: storage })
+    }, '/p/p/wiki/g1');
+    expect(await screen.findByRole('heading', { name: 'Storage' })).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toMatch(/^\/p\/p\/wiki\/s1/);
+    expect(await screen.findByText('WAL')).toBeInTheDocument();
+  });
+
+  it('banner shows pages/current/stale counts and Build wiki posts /build', async () => {
+    const calls = show({
+      '/v1/profiles/p/wiki/pages/s1': page(storage),
+      '/v1/profiles/p/wiki/build': { taskId: 'b1', alreadyRunning: false }
     });
-    renderAt('/p/:profile/wiki', '/p/p/wiki', <WikiPage />);
-    expect(await screen.findByText('Entities')).toBeInTheDocument();
+    const banner = await screen.findByRole('region', { name: 'Wiki status' });
+    await vi.waitFor(() => expect(banner).toHaveTextContent('4 pages · 2 current · 1 stale'));
+    await userEvent.click(within(banner).getByRole('button', { name: 'Build wiki' }));
+    await vi.waitFor(() => expect(calls.some(c => c.url.pathname.endsWith('/wiki/build') && c.init?.method === 'POST')).toBe(true));
+  });
 
-    await userEvent.type(await screen.findByRole('combobox', { name: 'Written by' }), 'gemma4:12b-mlx');
+  it('search shows matching subjects and navigates on select', async () => {
+    show({
+      '/v1/profiles/p/wiki/pages/s1': page(storage),
+      '/v1/profiles/p/wiki/pages/s2': page(console_),
+      '/v1/profiles/p/wiki/search': [console_]
+    });
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search the wiki' }), 'cons');
+    await userEvent.click(await screen.findByRole('button', { name: /Console/ }));
+    await vi.waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/p/p/wiki/s2'));
+  });
 
-    await vi.waitFor(() => expect(screen.queryByText('Entities')).toBeNull());
-    await userEvent.click(await screen.findByRole('button', { name: /Console group/ }));
-    expect(await screen.findByRole('link', { name: /Console/ })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Storage/ })).toBeNull();
-    const filteredFor = (parent: string | null) => calls.some(c => c.url.pathname === '/v1/profiles/p/wiki'
-      && c.url.searchParams.get('parent') === parent && c.url.searchParams.get('generatedModel') === 'gemma4:12b-mlx');
-    expect(filteredFor(null)).toBe(true);
-    expect(filteredFor('root-1')).toBe(true);
-    expect(filteredFor('group-1')).toBe(true);
+  it('says the wiki is off and offers no Build button when disabled', async () => {
+    mockApi({ '/v1/profiles/p/wiki': { enabled: false, home, sections: [], outlineSource: null }, '/v1/profiles/p/wiki/status': { ...status, enabled: false } });
+    renderAt('/p/:profile/wiki/:pageId?', '/p/p/wiki', <WikiPage />);
+    expect(await screen.findByText(/wiki is off/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Build wiki' })).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ import { listClusters } from '../../api/clusters';
 import { exportProfile } from '../../api/profiles';
 import { qk, useMemorySearch, useStats, useStatus } from '../../api/queries';
 import { listTasks, retryTask } from '../../api/tasks';
-import { buildWiki, wikiDirectory, wikiStatus } from '../../api/wiki';
+import { buildWiki, wikiStatus } from '../../api/wiki';
 import { clock, compact, dateShort, dayTime, duration, integer, plural, relativeTime } from '../../lib/format';
 import { profileUrl } from '../../lib/routes';
 import { Button, LinkButton } from '../../ui/controls';
@@ -192,19 +192,7 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
     refetchInterval: 60_000
   });
   const tasks = useQuery({ queryKey: qk.tasks(profile), queryFn: ({ signal }) => listTasks(profile, signal), refetchInterval: 15_000 });
-  const wiki = useQuery({
-    queryKey: qk.wikiStatus(profile),
-    queryFn: async ({ signal }) => {
-      try {
-        return await wikiStatus(profile, signal);
-      } catch {
-        const dir = await wikiDirectory(profile, null, null, signal);
-        return { state: dir.state, projectionLag: dir.state.corpusWatermark - dir.state.projectionWatermark, unassignedEvidence: 0, pagesTotal: 0,
-          articlesReady: 0, articlesAbsent: 0, articlesStale: 0, jobsQueued: 0, jobsGenerating: 0, jobsFailed: 0, fallback: true };
-      }
-    },
-    retry: false
-  });
+  const wiki = useQuery({ queryKey: qk.wikiStatus(profile), queryFn: ({ signal }) => wikiStatus(profile, signal), retry: false });
   const clusters = useQuery({ queryKey: qk.clusters(profile, 'any'), queryFn: ({ signal }) => listClusters(profile, undefined, signal), retry: false });
 
   const retry = useMutation({
@@ -216,7 +204,7 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
     onError: e => toast.show('Could not retry', errorMessage(e), 'error')
   });
   const build = useMutation({
-    mutationFn: () => buildWiki(profile, 'missing'),
+    mutationFn: () => buildWiki(profile),
     onSuccess: () => {
       toast.show('Wiki build started', 'Articles are written one at a time; progress is in Background tasks.');
       client.invalidateQueries({ queryKey: ['tasks'] });
@@ -226,10 +214,9 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
 
   const failed = failures.data?.events ?? [];
   const w = wiki.data;
-  const wikiNeeds = w && w.state.enabled && (!w.state.initialized || w.articlesReady === 0 || w.articlesStale > 0);
+  const wikiNeeds = w && w.enabled && (w.current + w.stale === 0 || w.stale > 0);
   const noClusters = clusters.isSuccess && clusters.data.length === 0 && memoryCount > 0;
   const count = failed.length + (wikiNeeds ? 1 : 0) + (noClusters ? 1 : 0);
-  const pct = w && w.state.corpusWatermark > 0 ? Math.round((w.state.projectionWatermark / w.state.corpusWatermark) * 100) : 0;
 
   return (
     <Card>
@@ -262,15 +249,10 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
         <div className={`${styles.alert} ${styles.alertWarn}`}>
           <Icon name="book" size={18} strokeWidth={2} className={styles.alertIcon} />
           <div className={styles.alertBody}>
-            <strong>{w.articlesReady === 0 ? 'Wiki has not been built' : `${plural(w.articlesStale, 'wiki article')} out of date`}</strong>
-            <span>
-              {w.unassignedEvidence > 0 && <>{plural(w.unassignedEvidence, 'piece')} of evidence {w.unassignedEvidence === 1 ? 'is' : 'are'} unassigned. </>}
-              Projection is at revision {integer(w.state.projectionWatermark)} of {integer(w.state.corpusWatermark)} ({pct}%).
-            </span>
+            <strong>{w.current + w.stale === 0 ? 'Wiki has not been built' : `${plural(w.stale, 'wiki article')} out of date`}</strong>
+            <span>{plural(w.pages, 'page')} in the outline, {w.current} current. It builds during sleep, or on demand.</span>
           </div>
-          {'fallback' in w
-            ? <DisabledHint reason="This daemon cannot build the whole wiki yet; open a page to write its article."><Button size="sm" variant="accent" disabled>Build wiki</Button></DisabledHint>
-            : <Button size="sm" variant="accent" disabled={build.isPending} onClick={() => build.mutate()}>Build wiki</Button>}
+          <Button size="sm" variant="accent" disabled={build.isPending} onClick={() => build.mutate()}>Build wiki</Button>
         </div>
       )}
 

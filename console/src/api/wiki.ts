@@ -2,128 +2,96 @@ import { profilePath, query, request } from './client';
 import type { GeneratedBy, SlotRole } from './models';
 import type { TemporalValidity } from './types';
 
-export interface WikiState {
-  enabled: boolean;
-  initialized: boolean;
-  corpusWatermark: number;
-  projectionWatermark: number;
-  revision: number;
-}
+export type WikiArticleState = 'current' | 'stale' | 'absent' | 'writing';
 
-export type WikiGeneration = 'ready' | 'queued' | 'generating' | 'failed' | 'absent';
-export type WikiFreshness = 'current' | 'stale' | 'needs-check' | 'unavailable';
-
+/** One page, Home, or a glossary entry; Home has id `home`. */
 export interface WikiCard {
   id: string;
   title: string;
-  kind: 'directory' | 'topic' | 'entity' | string;
-  scope: string | null;
-  parentId: string | null;
-  descriptorRevision: number;
-  evidenceCount: number;
-  generation: WikiGeneration;
-  freshness: WikiFreshness;
-  /** The model that wrote the current article; null when there is none or it predates provenance. */
+  kind: 'entity' | 'cluster' | 'code' | 'home' | string;
+  support: number;
+  article: WikiArticleState;
   generatedBy: GeneratedBy | null;
-  excerpt: string | null;
 }
 
-export interface WikiEvidence {
-  ref: string;
-  memoryId: string;
-  content: string;
-  type: string;
-  role: string;
-  validity: TemporalValidity[];
-  truncated: boolean;
-}
-
-export interface WikiJob {
-  id: string;
-  pageId: string;
-  status: 'queued' | 'generating' | 'published' | 'failed' | 'obsolete' | string;
-  attempts: number;
-  errorCode: string | null;
-  versionId: string | null;
-}
-
-export interface WikiPage {
-  state: WikiState;
-  page: WikiCard;
-  body: string | null;
-  versionId: string | null;
-  /** The model that wrote `body`. */
-  generatedBy: GeneratedBy | null;
-  evidence: WikiEvidence[];
-  links: { id: string; title: string; kind: string }[];
-  job: WikiJob | null;
-  totalSources: number;
-  omittedSources: number;
-  addedSources: number;
-  removedSources: number;
-  renderingUpgrade: boolean;
-}
-
-export interface WikiDirectory {
-  state: WikiState;
+/** An outline section; sections nest at most two deep. */
+export interface WikiSection {
+  title: string;
   pages: WikiCard[];
-  nextCursor: string | null;
+  sections: WikiSection[];
 }
 
-export interface WikiSearch {
-  state: WikiState;
-  pages: WikiCard[];
-  unassigned: WikiEvidence[];
-  degraded: boolean;
-  truncated: boolean;
+export interface WikiOverview {
+  enabled: boolean;
+  home: WikiCard;
+  sections: WikiSection[];
+  outlineSource: 'model' | 'fallback' | null;
 }
 
 export interface WikiStatus {
-  state: WikiState;
-  projectionLag: number;
-  unassignedEvidence: number;
-  pagesTotal: number;
-  articlesReady: number;
-  articlesAbsent: number;
-  articlesStale: number;
-  jobsQueued: number;
-  jobsGenerating: number;
-  jobsFailed: number;
+  enabled: boolean;
+  resolvedAt: string | null;
+  subjects: number;
+  pages: number;
+  glossary: number;
+  current: number;
+  stale: number;
+  absent: number;
+  outlineSource: string | null;
+  /** Subject ids a write task is running for. */
+  writing: string[];
 }
 
-/** With `generatedModel`, only pages whose current article that model wrote (directories have none, so they drop out). */
-export function wikiDirectory(profile: string, parent: string | null, cursor?: string | null, signal?: AbortSignal,
-  generatedModel?: string | null): Promise<WikiDirectory> {
-  return request<WikiDirectory>(profilePath(profile, `/wiki${query({ parent, cursor, limit: 100, generatedModel })}`), { signal });
+export interface WikiCitation {
+  ref: string;
+  memoryId: string;
+  excerpt: string;
+  type: string;
+  origin: 'direct' | 'recall' | 'past' | string;
+  validity: TemporalValidity[];
 }
 
-export function wikiSearch(profile: string, q: string, signal?: AbortSignal, generatedModel?: string | null): Promise<WikiSearch> {
-  return request<WikiSearch>(profilePath(profile, `/wiki/search${query({ q, limit: 30, generatedModel })}`), { signal });
+export interface WikiPage {
+  card: WikiCard;
+  aliases: string[];
+  /** Null for a glossary or hidden subject and for a page not yet written. */
+  body: string | null;
+  writtenAt: string | null;
+  citations: WikiCitation[];
+  /** The page a glossary entry belongs to. */
+  parent: WikiCard | null;
+  glossary: WikiCard[];
+  related: WikiCard[];
 }
 
-export function wikiPage(profile: string, id: string, signal?: AbortSignal): Promise<WikiPage> {
-  return request<WikiPage>(profilePath(profile, `/wiki/pages/${encodeURIComponent(id)}`), { signal });
+export interface WikiTaskStarted {
+  taskId: string;
+  alreadyRunning: boolean;
 }
 
-/**
- * Asks for the page's article. `use` writes it with that member of the big slot even when the stored
- * article already covers the same evidence; 409 `no_fallback` when the slot has no fallback.
- */
-export function evaluateWikiPage(profile: string, page: WikiPage, intent: 'initial' | 'refresh' | 'retry', use?: SlotRole) {
-  return request<{ status: string; reason: string | null; job: WikiJob | null; versionId: string | null }>(
-    profilePath(profile, `/wiki/pages/${encodeURIComponent(page.page.id)}/evaluate`),
-    { method: 'POST', json: { expectedDescriptorRevision: page.page.descriptorRevision, expectedVersionId: page.versionId, intent, use } }
-  );
-}
-
-export function wikiJob(profile: string, id: string, signal?: AbortSignal): Promise<WikiJob> {
-  return request<WikiJob>(profilePath(profile, `/wiki/jobs/${encodeURIComponent(id)}`), { signal });
+export function wikiOverview(profile: string, signal?: AbortSignal): Promise<WikiOverview> {
+  return request<WikiOverview>(profilePath(profile, '/wiki'), { signal });
 }
 
 export function wikiStatus(profile: string, signal?: AbortSignal): Promise<WikiStatus> {
   return request<WikiStatus>(profilePath(profile, '/wiki/status'), { signal });
 }
 
-export function buildWiki(profile: string, scope: 'missing' | 'stale'): Promise<{ taskId: string }> {
-  return request<{ taskId: string }>(profilePath(profile, '/wiki/build'), { method: 'POST', json: { scope } });
+export function wikiPage(profile: string, id: string, signal?: AbortSignal): Promise<WikiPage> {
+  return request<WikiPage>(profilePath(profile, `/wiki/pages/${encodeURIComponent(id)}`), { signal });
+}
+
+/** Starts a write task for one page; `use` writes it with that member of the big slot (409 `no_fallback` when there is none). */
+export function writeWikiPage(profile: string, id: string, use?: SlotRole): Promise<WikiTaskStarted> {
+  return request<WikiTaskStarted>(profilePath(profile, `/wiki/pages/${encodeURIComponent(id)}/write`),
+    { method: 'POST', json: use ? { use } : {} });
+}
+
+/** Starts a build; `articles` caps how many articles it writes (0 resolves the outline only). */
+export function buildWiki(profile: string, articles?: number): Promise<WikiTaskStarted> {
+  return request<WikiTaskStarted>(profilePath(profile, `/wiki/build${query({ articles })}`), { method: 'POST', json: {} });
+}
+
+export function searchWiki(profile: string, q: string, limit = 12, signal?: AbortSignal): Promise<WikiCard[]> {
+  return request<WikiCard[]>(profilePath(profile, `/wiki/search${query({ q, limit })}`), { signal });
 }

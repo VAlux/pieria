@@ -43,9 +43,9 @@ export function useNavBadges(profile: string): NavBadges {
   const failed = failures.data?.facets.outcome?.find(f => f.value === 'failure')?.count ?? 0;
   const running = tasks.data?.filter(t => t.status === 'RUNNING').length ?? 0;
   return {
-    wiki: w && w.state.enabled
-      ? w.articlesReady === 0 ? <span className={styles.badgeWarn}>not built</span>
-        : w.articlesStale > 0 ? <span className={styles.badgeNote}>{integer(w.articlesStale)} stale</span> : undefined
+    wiki: w && w.enabled
+      ? w.current + w.stale === 0 ? <span className={styles.badgeWarn}>not built</span>
+        : w.stale > 0 ? <span className={styles.badgeNote}>{integer(w.stale)} stale</span> : undefined
       : undefined,
     activity: failed > 0 ? <span className={styles.badgeFail}>{integer(failed)} failed</span> : undefined,
     tasks: running > 0 ? <span className={styles.badgeRunning}>{integer(running)} running</span> : undefined,

@@ -1,405 +1,336 @@
-import { useEffect, useMemo, useState } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router';
-import { ApiError, errorMessage } from '../../api/client';
-import { generatedByLabel, type SlotRole } from '../../api/models';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { errorMessage } from '../../api/client';
+import type { SlotRole } from '../../api/models';
 import { qk } from '../../api/queries';
+import { getTask } from '../../api/tasks';
 import {
-  buildWiki, evaluateWikiPage, wikiDirectory, wikiJob, wikiPage, wikiSearch, wikiStatus,
-  type WikiCard, type WikiPage as WikiPageData
+  buildWiki, searchWiki, wikiOverview, wikiPage, wikiStatus, writeWikiPage,
+  type WikiCard, type WikiOverview, type WikiPage as WikiPageData, type WikiSection, type WikiStatus
 } from '../../api/wiki';
-import { integer, plural } from '../../lib/format';
+import { plural } from '../../lib/format';
 import { profileUrl } from '../../lib/routes';
 import { Button, LinkButton, SearchField, cx } from '../../ui/controls';
-import { Card, EmptyState, ErrorBanner, Page, PageHeader, Pill, SectionLabel, Skeleton, TypeChip } from '../../ui/display';
+import { EmptyState, ErrorBanner, Page, PageHeader, Pill, SectionLabel, Skeleton, TypeChip } from '../../ui/display';
 import { Markdown } from '../../ui/Markdown';
-import { Dialog, DisabledHint, useToast } from '../../ui/overlay';
-import { RegenerateWith, useSettledFilter, WrittenByInput } from '../models/provenance';
+import { useToast } from '../../ui/overlay';
+import { RegenerateWith } from '../models/provenance';
 import { useProfile } from '../shell/context';
 import styles from './wiki.module.css';
 
-type Freshness = 'fresh' | 'stale' | 'none';
+const HOME = 'home';
+/** A page that stays "writing" this many polls (about ten minutes) is left alone rather than polled forever. */
+const MAX_WRITING_POLLS = 150;
 
-export function freshnessOf(card: Pick<WikiCard, 'generation' | 'freshness'>): Freshness {
-  if (card.generation !== 'ready') return 'none';
-  return card.freshness === 'current' ? 'fresh' : 'stale';
+const STATE_LABEL: Record<WikiCard['article'], string> = {
+  current: 'up to date', stale: 'out of date', absent: 'not written', writing: 'writing'
+};
+
+/** One task the page is following: a write for a page, or a build for the whole wiki. */
+interface Watched {
+  taskId: string;
+  pageId: string | null;
 }
 
 export function WikiPage() {
   const profile = useProfile();
   const navigate = useNavigate();
-  const { pageId } = useParams();
-  const status = useQuery({ queryKey: qk.wikiStatus(profile), queryFn: ({ signal }) => wikiStatus(profile, signal), refetchInterval: 15_000 });
-  const [writtenBy, setWrittenBy] = useState('');
-  const model = useSettledFilter(writtenBy);
-  // A filtered listing keeps the directories that lead to a matching article, so the whole tree filters.
-  const roots = useQuery({
-    queryKey: qk.wikiDir(profile, null, model),
-    queryFn: ({ signal }) => wikiDirectory(profile, null, null, signal, model),
-    placeholderData: keepPreviousData
-  });
-  const enabled = roots.data?.state.enabled ?? status.data?.state.enabled;
+  const client = useQueryClient();
+  const toast = useToast();
+  const pageId = useParams().pageId ?? HOME;
+  const [watched, setWatched] = useState<Watched | null>(null);
 
-  if (roots.isError) return <Page><PageHeader crumb={<>{profile} / Knowledge</>} title="Wiki" /><ErrorBanner error={roots.error} /></Page>;
-  if (enabled === false) {
+  const overview = useQuery({ queryKey: qk.wikiOverview(profile), queryFn: ({ signal }) => wikiOverview(profile, signal) });
+  const status = useQuery({ queryKey: qk.wikiStatus(profile), queryFn: ({ signal }) => wikiStatus(profile, signal), refetchInterval: 15_000 });
+
+  const task = useQuery({
+    queryKey: ['tasks', 'wiki-watch', watched?.taskId],
+    queryFn: ({ signal }) => getTask(watched!.taskId, signal),
+    enabled: Boolean(watched),
+    refetchInterval: query => (query.state.data && query.state.data.status !== 'RUNNING' ? false : 2_000)
+  });
+  const taskStatus = task.data?.status;
+  useEffect(() => {
+    if (!taskStatus || taskStatus === 'RUNNING') return;
+    if (taskStatus === 'FAILED') toast.show('The wiki task failed', task.data?.errorMessage ?? 'See Background tasks for details.', 'error');
+    client.invalidateQueries({ queryKey: ['profile', profile, 'wiki'] });
+    client.invalidateQueries({ queryKey: ['tasks'] });
+    setWatched(null);
+  }, [taskStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const open = (id: string) => navigate(profileUrl(profile, id === HOME ? 'wiki' : `wiki/${encodeURIComponent(id)}`));
+  const crumb = <>{profile} / Knowledge</>;
+
+  if (overview.isError) return <Page><PageHeader crumb={crumb} title="Wiki" /><ErrorBanner error={overview.error} /></Page>;
+  if (overview.data && !overview.data.enabled) {
     return (
       <Page>
-        <PageHeader crumb={<>{profile} / Knowledge</>} title="Wiki" />
+        <PageHeader crumb={crumb} title="Wiki" />
         <EmptyState title="The wiki is off for this profile"
-          actions={<LinkButton variant="primary" to={profileUrl(profile, 'config#section-wiki')}>Enable it in Profile config</LinkButton>}>
-          The wiki groups this profile's memories into topic, entity and code pages, and writes an article for each page from
-          its evidence. Turn on “Enable profile wiki” to start projecting pages; articles are written when you open a page or build the wiki.
+          actions={<LinkButton variant="primary" to={profileUrl(profile, 'config#section-wiki')}>Turn it on in Profile config</LinkButton>}>
+          The wiki turns this profile's memories into an outline of pages, each with a cited article. Switch on “Enable profile wiki” in
+          the profile's config; it then builds during sleep.
         </EmptyState>
       </Page>
     );
   }
 
+  const data = overview.data;
   return (
     <Page className={styles.page}>
-      <PageHeader crumb={<>{profile} / Knowledge</>} title="Wiki" actions={<WikiSearch profile={profile} model={model} onOpen={id => navigate(profileUrl(profile, `wiki/${encodeURIComponent(id)}`))} />} />
-      {status.data && status.data.articlesReady === 0 && <BuildBanner profile={profile} status={status.data} />}
+      <PageHeader crumb={crumb} title="Wiki" actions={<WikiSearch profile={profile} onOpen={open} />} />
+      <Banner profile={profile} status={status.data} empty={Boolean(data) && data!.sections.length === 0}
+        onBuild={taskId => setWatched({ taskId, pageId: null })} building={watched !== null && watched.pageId === null} />
       <div className={styles.layout}>
-        <PageTree profile={profile} roots={roots.data?.pages ?? []} loading={roots.isPending} current={pageId ?? null} built={(status.data?.articlesReady ?? 0) > 0}
-          writtenBy={writtenBy} onWrittenBy={setWrittenBy} model={model} />
-        {pageId
-          ? <Article key={pageId} profile={profile} pageId={pageId} />
-          : <Landing profile={profile} built={(status.data?.articlesReady ?? 0) > 0} unassigned={status.data?.unassignedEvidence ?? 0} />}
+        <Outline profile={profile} overview={data} current={pageId} />
+        <Article key={pageId} profile={profile} pageId={pageId}
+          writingTask={watched !== null && watched.pageId === pageId && taskStatus !== 'FAILED'}
+          onWrite={taskId => setWatched({ taskId, pageId })} onOpen={open} />
       </div>
     </Page>
   );
 }
 
-function BuildBanner({ profile, status }: { profile: string; status: NonNullable<Awaited<ReturnType<typeof wikiStatus>>> }) {
+function Banner({ profile, status, empty, onBuild, building }: {
+  profile: string; status: WikiStatus | undefined; empty: boolean; onBuild: (taskId: string) => void; building: boolean;
+}) {
   const client = useQueryClient();
   const toast = useToast();
-  const [confirming, setConfirming] = useState(false);
   const build = useMutation({
-    mutationFn: () => buildWiki(profile, 'missing'),
-    onSuccess: () => {
+    mutationFn: () => buildWiki(profile),
+    onSuccess: started => {
       toast.show('Wiki build started', 'Articles are written one at a time; follow it in Background tasks.');
       client.invalidateQueries({ queryKey: ['tasks'] });
+      onBuild(started.taskId);
     },
     onError: e => toast.show('Could not start the build', errorMessage(e), 'error')
   });
-  const corpus = status.state.corpusWatermark;
-  const pct = corpus > 0 ? Math.round((status.state.projectionWatermark / corpus) * 100) : 0;
   return (
-    <section aria-label="Wiki build status" className={styles.banner}>
-      <div className={styles.bannerHead}>
-        <div className={styles.bannerText}>
-          <strong>The wiki is enabled for this profile but hasn't been built yet</strong>
-          <span>
-            Building writes an article for each of the {plural(status.pagesTotal, 'topic and entity page')} from its evidence —
-            one big-model call per article, processed one at a time.
-          </span>
-        </div>
-        <Button size="lg" variant="primary" disabled={build.isPending || build.isSuccess || status.pagesTotal === 0} onClick={() => setConfirming(true)}>
-          {build.isSuccess ? 'Build started' : 'Build wiki now'}
-        </Button>
-        {confirming && (
-          <Dialog title="Build the whole wiki?" onClose={() => setConfirming(false)}
-            footer={<><Button onClick={() => setConfirming(false)}>Cancel</Button>
-              <Button variant="primary" onClick={() => { setConfirming(false); build.mutate(); }}>Write {integer(status.articlesAbsent)} articles</Button></>}>
-            <p className={styles.dialogCopy}>
-              This queues {plural(status.articlesAbsent, 'article')}, each one big-model call. The daemon writes them one at a
-              time, so a wiki this size takes a long time and spends tokens on every page. You can cancel it from Background tasks;
-              articles already written are kept.
-            </p>
-            <p className={styles.dialogCopy}>To write just the pages you read, open a page and choose “Write article” instead.</p>
-          </Dialog>
-        )}
+    <section aria-label="Wiki status" className={styles.banner}>
+      <div className={styles.bannerText}>
+        {status
+          ? <strong>{plural(status.pages, 'page')} · {status.current} current · {status.stale} stale{status.absent > 0 ? ` · ${status.absent} not written` : ''}</strong>
+          : <Skeleton height={18} width={260} />}
+        <span>
+          {empty ? 'The wiki builds during sleep, or on demand: build it now to resolve the outline and write the first articles.'
+            : 'It refreshes during sleep; build it now to write the missing and out-of-date articles.'}
+        </span>
       </div>
-      <div className={styles.progress}>
-        <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Evidence projected" className={styles.progressTrack}>
-          <span style={{ width: `${pct}%` }} />
-        </div>
-        <div className={styles.progressMeta}>
-          <span>Evidence projected <span className="mono">{integer(status.state.projectionWatermark)} / {integer(corpus)} · {pct}%</span></span>
-          <span className={styles.grow} />
-          <span>{status.projectionLag > 0 ? 'The build waits for projection to finish, then writes articles · runs as a background task' : 'Runs as a background task · uses the big model'}</span>
-        </div>
-      </div>
+      <Button variant="primary" disabled={build.isPending || building} onClick={() => build.mutate()}>
+        {building ? 'Building…' : 'Build wiki'}
+      </Button>
     </section>
   );
 }
 
-interface TreeProps {
-  profile: string;
-  roots: WikiCard[];
-  loading: boolean;
-  current: string | null;
-  built: boolean;
-  writtenBy: string;
-  onWrittenBy: (value: string) => void;
-  model: string | null;
+function StateDot({ card }: { card: WikiCard }) {
+  return <span role="img" aria-label={`${card.title}: ${STATE_LABEL[card.article]}`} className={cx(styles.dot, styles[card.article])} />;
 }
 
-function PageTree({ profile, roots, loading, current, built, writtenBy, onWrittenBy, model }: TreeProps) {
+function Outline({ profile, overview, current }: { profile: string; overview: WikiOverview | undefined; current: string }) {
   return (
     <nav aria-label="Wiki pages" className={styles.tree}>
-      <WrittenByInput value={writtenBy} onChange={onWrittenBy} className={styles.filter} />
-      {loading && <Skeleton height={160} />}
-      {!loading && model && roots.length === 0 && <span className={styles.emptyGroup}>No articles written by {model}</span>}
-      {roots.map(root => <Directory key={root.id} profile={profile} root={root} current={current} built={built} model={model} />)}
+      {!overview && <Skeleton height={160} />}
+      {overview && (
+        <>
+          <PageLink profile={profile} card={overview.home} current={current} />
+          {overview.sections.map(section => <SectionNode key={section.title} profile={profile} section={section} current={current} />)}
+        </>
+      )}
       <div className={styles.legend}>
-        <span><span aria-hidden="true" className={cx(styles.dot, styles.fresh)} />article fresh</span>
-        <span><span aria-hidden="true" className={cx(styles.dot, styles.stale)} />stale — new evidence since</span>
-        <span><span aria-hidden="true" className={cx(styles.dot, styles.none)} />not written yet</span>
+        <span><span aria-hidden="true" className={cx(styles.dot, styles.current)} />article up to date</span>
+        <span><span aria-hidden="true" className={cx(styles.dot, styles.stale)} />newer evidence since it was written</span>
+        <span><span aria-hidden="true" className={cx(styles.dot, styles.absent)} />not written yet</span>
       </div>
     </nav>
   );
 }
 
-function Directory({ profile, root, current, built, model }: { profile: string; root: WikiCard; current: string | null; built: boolean; model: string | null }) {
-  const unassigned = root.title.toLowerCase().startsWith('unassigned');
-  const children = useQuery({
-    queryKey: qk.wikiDir(profile, root.id, model),
-    queryFn: ({ signal }) => wikiDirectory(profile, root.id, null, signal, model),
-    enabled: !unassigned
-  });
-  const pages = children.data?.pages ?? [];
-  const [expanded, setExpanded] = useState(false);
-  const shown = expanded ? pages : pages.slice(0, 12);
+function PageLink({ profile, card, current }: { profile: string; card: WikiCard; current: string }) {
+  return (
+    <Link to={profileUrl(profile, card.id === HOME ? 'wiki' : `wiki/${encodeURIComponent(card.id)}`)}
+      className={cx(styles.pageLink, current === card.id && styles.pageOn)} aria-current={current === card.id ? 'page' : undefined}>
+      <span className={styles.grow}>{card.title}</span>
+      <StateDot card={card} />
+    </Link>
+  );
+}
+
+function SectionNode({ profile, section, current }: { profile: string; section: WikiSection; current: string }) {
+  const [open, setOpen] = useState(true);
   return (
     <div className={styles.group}>
-      <div className={styles.groupHead}>
-        <span>{root.title}</span>
-        <span className="mono">{unassigned ? integer(root.evidenceCount) : children.data ? integer(pages.length) + (children.data.nextCursor ? '+' : '') : '–'}</span>
-      </div>
-      {unassigned ? (
-        <Link to={profileUrl(profile, `wiki/${encodeURIComponent(root.id)}`)} className={cx(styles.pageLink, current === root.id && styles.pageOn)}>
-          <span className={styles.grow}>{plural(root.evidenceCount, 'memory', 'memories')} fit no page yet</span>
-        </Link>
-      ) : (
-        <>
-          {children.isSuccess && pages.length === 0 && <span className={styles.emptyGroup}>{built ? 'No pages' : 'Appears after projection'}</span>}
-          {shown.map(page => {
-            if (page.kind === 'directory') return <SubDirectory key={page.id} profile={profile} dir={page} current={current} model={model} />;
-            const f = freshnessOf(page);
-            return (
-              <Link key={page.id} to={profileUrl(profile, `wiki/${encodeURIComponent(page.id)}`)} className={cx(styles.pageLink, current === page.id && styles.pageOn)}>
-                <span className={styles.grow}>{page.title}</span>
-                <span aria-label={f === 'fresh' ? 'article fresh' : f === 'stale' ? 'article stale' : 'no article yet'} className={cx(styles.dot, styles[f])} />
-              </Link>
-            );
-          })}
-          {pages.length > 12 && (
-            <button type="button" className={styles.more} onClick={() => setExpanded(e => !e)}>{expanded ? 'Show fewer' : `Show all ${pages.length}`}</button>
-          )}
-        </>
+      <button type="button" aria-expanded={open} className={styles.subdir} onClick={() => setOpen(o => !o)}>
+        <span aria-hidden="true" className={cx(styles.caret, open && styles.caretOpen)}>›</span>
+        <span className={styles.grow}>{section.title}</span>
+        <span className="mono">{section.pages.length}</span>
+      </button>
+      {open && (
+        <div className={styles.nested}>
+          {section.pages.map(card => <PageLink key={card.id} profile={profile} card={card} current={current} />)}
+          {section.sections.map(child => <SectionNode key={child.title} profile={profile} section={child} current={current} />)}
+        </div>
       )}
     </div>
   );
 }
 
-function SubDirectory({ profile, dir, current, model }: { profile: string; dir: WikiCard; current: string | null; model: string | null }) {
-  const [open, setOpen] = useState(false);
-  const children = useQuery({
-    queryKey: qk.wikiDir(profile, dir.id, model),
-    queryFn: ({ signal }) => wikiDirectory(profile, dir.id, null, signal, model),
-    enabled: open
-  });
-  return (
-    <>
-      <button type="button" aria-expanded={open} className={styles.subdir} onClick={() => setOpen(o => !o)}>
-        <span aria-hidden="true" className={cx(styles.caret, open && styles.caretOpen)}>›</span>
-        <span className={styles.grow}>{dir.title}</span>
-        <span className="mono">{integer(dir.evidenceCount)}</span>
-      </button>
-      {open && (
-        <div className={styles.nested}>
-          {children.isPending && <Skeleton height={24} />}
-          {(children.data?.pages ?? []).map(page => page.kind === 'directory'
-            ? <SubDirectory key={page.id} profile={profile} dir={page} current={current} model={model} />
-            : (
-              <Link key={page.id} to={profileUrl(profile, `wiki/${encodeURIComponent(page.id)}`)} className={cx(styles.pageLink, current === page.id && styles.pageOn)}>
-                <span className={styles.grow}>{page.title}</span>
-                <span className={cx(styles.dot, styles[freshnessOf(page)])} />
-              </Link>
-            ))}
-          {children.data?.nextCursor && <span className={styles.emptyGroup}>More pages: use search</span>}
-        </div>
-      )}
-    </>
-  );
-}
-
-function Landing({ profile, built, unassigned }: { profile: string; built: boolean; unassigned: number }) {
-  return (
-    <article className={styles.article}>
-      <div className={styles.prose}>
-        <h2 className={styles.emptyTitle}>{built ? 'Pick a page' : 'No articles yet'}</h2>
-        <p>
-          {built
-            ? 'Choose a topic or entity on the left. Each article is written from its evidence, with every claim linked to the memory it came from.'
-            : 'Once built, each page gets an article written from its evidence, with every claim linked to the memory it came from. Articles are marked stale when new evidence arrives and can be rewritten on demand.'}
-        </p>
-        {unassigned > 0 && <p>{plural(unassigned, 'memory', 'memories')} are waiting under <strong>Unassigned evidence</strong>.</p>}
-        <div><LinkButton to={profileUrl(profile, 'memories')}>Browse memories</LinkButton></div>
-      </div>
-    </article>
-  );
-}
-
-function Article({ profile, pageId }: { profile: string; pageId: string }) {
+function Article({ profile, pageId, writingTask, onWrite, onOpen }: {
+  profile: string; pageId: string; writingTask: boolean; onWrite: (taskId: string) => void; onOpen: (id: string) => void;
+}) {
   const client = useQueryClient();
   const toast = useToast();
-  const page = useQuery({ queryKey: qk.wikiPage(profile, pageId), queryFn: ({ signal }) => wikiPage(profile, pageId, signal) });
-  const data = page.data;
-  const liveJob = data?.job && ['queued', 'generating'].includes(data.job.status) ? data.job : null;
-  const job = useQuery({
-    queryKey: ['profile', profile, 'wiki', 'job', liveJob?.id],
-    queryFn: ({ signal }) => wikiJob(profile, liveJob!.id, signal),
-    enabled: Boolean(liveJob),
-    refetchInterval: 3_000
+  const navigate = useNavigate();
+  const location = useLocation();
+  const page = useQuery({
+    queryKey: qk.wikiPage(profile, pageId),
+    queryFn: ({ signal }) => wikiPage(profile, pageId, signal),
+    refetchInterval: query => (query.state.data?.card.article === 'writing' && query.state.dataUpdateCount < MAX_WRITING_POLLS ? 4_000 : false)
   });
+  const data = page.data;
+
+  const write = useMutation({
+    mutationFn: (use?: SlotRole) => writeWikiPage(profile, pageId, use),
+    onSuccess: started => {
+      onWrite(started.taskId);
+      client.invalidateQueries({ queryKey: ['tasks'] });
+    },
+    onError: e => toast.show('Could not start the article', errorMessage(e), 'error')
+  });
+
+  // An unwritten page is written the first time it is opened; glossary entries have no page of their own.
+  const autoWritten = useRef(false);
   useEffect(() => {
-    if (job.data && !['queued', 'generating'].includes(job.data.status)) {
-      client.invalidateQueries({ queryKey: qk.wikiPage(profile, pageId) });
-      client.invalidateQueries({ queryKey: ['profile', profile, 'wiki', 'dir'] });
+    if (!data || autoWritten.current || data.card.article !== 'absent' || data.parent) return;
+    autoWritten.current = true;
+    write.mutate(undefined);
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A glossary entry is shown inside the page it belongs to.
+  useEffect(() => {
+    if (data?.parent) navigate(`${profileUrl(profile, `wiki/${encodeURIComponent(data.parent.id)}`)}#glossary-${encodeURIComponent(pageId)}`, { replace: true });
+  }, [data?.parent, navigate, profile, pageId]);
+
+  // Moving off "writing" means the outline's dots and the counts changed too.
+  const articleState = data?.card.article;
+  const previousState = useRef(articleState);
+  useEffect(() => {
+    if (previousState.current === 'writing' && articleState !== 'writing') {
+      client.invalidateQueries({ queryKey: qk.wikiOverview(profile) });
       client.invalidateQueries({ queryKey: qk.wikiStatus(profile) });
     }
-  }, [job.data, client, profile, pageId]);
+    previousState.current = articleState;
+  }, [articleState, client, profile]);
 
-  const evaluate = useMutation({
-    // Projection keeps revising pages while it runs; on a stale revision, reload the page and try once more.
-    mutationFn: async ({ intent, use }: { intent: 'initial' | 'refresh' | 'retry'; use?: SlotRole }) => {
-      try {
-        return await evaluateWikiPage(profile, data!, intent, use);
-      } catch (e) {
-        if (!(e instanceof ApiError && e.status === 409) || e.code === 'no_fallback') throw e;
-        return evaluateWikiPage(profile, await wikiPage(profile, pageId), intent, use);
-      }
-    },
-    onSuccess: result => {
-      if (result.status === 'evidence-only') toast.show('Not enough evidence', 'An article needs at least two sources for this page.');
-      client.invalidateQueries({ queryKey: qk.wikiPage(profile, pageId) });
-    },
-    onError: e => {
-      const code = e instanceof ApiError && e.body && typeof e.body === 'object' ? (e.body as { code?: string }).code : undefined;
-      const reasons: Record<string, string> = {
-        queue_full: 'The article queue is full; try again shortly.',
-        projection_not_ready: 'Pages are still being projected from memories; articles can be written once projection catches up.',
-        wiki_disabled: 'The wiki is turned off for this profile.',
-        no_fallback: 'The big slot has no fallback model. Add one on the Models page.'
-      };
-      toast.show('Could not queue the article', (code && reasons[code]) || errorMessage(e), 'error');
-    }
-  });
-  const status = useQuery({ queryKey: qk.wikiStatus(profile), queryFn: ({ signal }) => wikiStatus(profile, signal) });
-  const projecting = status.data ? !status.data.state.initialized || status.data.projectionLag > 0 : false;
-  const projectingHint = status.data
-    ? `Pages are still being projected (${integer(status.data.state.projectionWatermark)} of ${integer(status.data.state.corpusWatermark)}); articles can be written once projection catches up.`
-    : '';
+  useEffect(() => {
+    if (data && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView?.({ block: 'center' });
+  }, [data, location.hash]);
 
-  const refs = useMemo(() => new Set(data?.evidence.map(e => e.ref) ?? []), [data]);
-  const citationHref = useMemo(() => (ref: string) => (refs.has(ref) ? `#source-${ref}` : null), [refs]);
+  const citations = useMemo(() => data?.citations ?? [], [data]);
 
   if (page.isPending) return <article className={styles.article}><Skeleton height={28} width="50%" /><Skeleton height={240} /></article>;
   if (page.isError || !data) return <article className={styles.article}><ErrorBanner error={page.error} /></article>;
+  if (data.parent) return <article className={styles.article}><Skeleton height={28} width="50%" /></article>;
 
-  const f = freshnessOf(data.page);
-  const isDirectory = data.page.kind === 'directory';
-  const writing = Boolean(liveJob) && !(job.data && !['queued', 'generating'].includes(job.data.status));
-  const cited = data.body ? data.evidence.filter(e => data.body!.includes(`#source-${e.ref}`)).length : 0;
-
+  const card = data.card;
+  const writing = card.article === 'writing' || writingTask || write.isPending;
+  const hasArticle = Boolean(data.body);
+  const busy = writing || write.isPending;
   return (
     <>
       <article className={styles.article}>
         <div className={styles.prose}>
           <div className={styles.meta}>
-            <span>{data.page.kind === 'entity' ? 'Entities' : isDirectory ? 'Directories' : 'Topics'}</span>
-            <span aria-hidden="true">›</span>
-            <span className={styles.metaTitle}>{data.page.title}</span>
+            <span>{kindLabel(card.kind)}</span>
             <span className={styles.grow} />
-            {!isDirectory && (f === 'fresh' ? <Pill tone="ok" dot="var(--ok)">fresh</Pill> : f === 'stale' ? <Pill tone="warn" dot="var(--accent)">stale</Pill> : <Pill tone="neutral">no article</Pill>)}
-            <span>{plural(data.totalSources, 'source')}</span>
-            {!isDirectory && data.body && (
+            {hasArticle && card.article === 'stale' && <Pill tone="warn" dot="var(--accent)">out of date</Pill>}
+            <span>{plural(card.support, 'memory', 'memories')}</span>
+            {hasArticle && (
               <>
-                <Button size="sm" disabled={writing || evaluate.isPending} onClick={() => evaluate.mutate({ intent: 'refresh' })}>{writing ? 'Writing…' : 'Regenerate'}</Button>
-                <RegenerateWith disabled={writing || evaluate.isPending} onPick={use => evaluate.mutate({ intent: 'refresh', use })} />
+                <Button size="sm" disabled={busy} onClick={() => write.mutate(undefined)}>Rewrite</Button>
+                <RegenerateWith disabled={busy} onPick={use => write.mutate(use)} />
               </>
             )}
           </div>
-          <h2 className={styles.articleTitle}>{data.page.title}</h2>
-          {data.body && data.generatedBy && <p className={styles.writtenBy}>Written by {generatedByLabel(data.generatedBy)}</p>}
-          {data.renderingUpgrade && data.body && <p className={styles.note}>Written with earlier model settings; regenerate to use the current ones.</p>}
-          {data.body && <Markdown source={data.body} variant="article" citationHref={citationHref} />}
-          {!data.body && !isDirectory && (
+          <h2 className={styles.articleTitle}>{card.title}</h2>
+          {data.aliases.length > 0 && <p className={styles.writtenBy}>Also known as {data.aliases.join(', ')}</p>}
+          {writing && <p className={styles.writing} role="status">Writing…</p>}
+          {data.body && <Markdown source={data.body} variant="article" citations={citations} onWikiLink={onOpen} />}
+          {!hasArticle && !writing && (
             <div className={styles.noArticle}>
-              <p>{writing ? 'The article is being written. This page refreshes when it is ready.' : data.job?.status === 'failed' ? `The last attempt failed${data.job.errorCode ? ` (${data.job.errorCode})` : ''}.` : 'No article has been written for this page yet. Its evidence is listed alongside.'}</p>
-              {(() => {
-                const button = (
-                  <Button variant="primary" disabled={writing || evaluate.isPending || projecting}
-                    onClick={() => evaluate.mutate({ intent: data.job?.status === 'failed' ? 'retry' : 'initial' })}>
-                    {writing ? 'Writing…' : data.job?.status === 'failed' ? 'Try again' : 'Write article'}
-                  </Button>
-                );
-                return projecting ? <DisabledHint reason={projectingHint}>{button}</DisabledHint> : button;
-              })()}
+              <p>No article has been written for this page yet.</p>
+              <Button variant="primary" onClick={() => write.mutate(undefined)}>Write article</Button>
             </div>
           )}
-          {isDirectory && <p className={styles.note}>Memories here did not fit any topic or entity page. They stay searchable and recallable as they are.</p>}
-          {(data.addedSources > 0 || data.removedSources > 0) && data.body && (
-            <p className={styles.note}>Since this article was written: {data.addedSources} new and {data.removedSources} removed sources.</p>
+          {data.glossary.length > 0 && (
+            <section aria-label="Glossary" className={styles.listBlock}>
+              <SectionLabel as="h3">Glossary</SectionLabel>
+              <ul className={styles.glossary}>
+                {data.glossary.map(entry => (
+                  <li key={entry.id} id={`glossary-${encodeURIComponent(entry.id)}`} tabIndex={-1}>
+                    <strong>{entry.title}</strong> <span className={styles.note}>{plural(entry.support, 'memory', 'memories')}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {data.related.length > 0 && (
+            <section aria-label="Related" className={styles.listBlock}>
+              <SectionLabel as="h3">Related</SectionLabel>
+              <div className={styles.chips}>
+                {data.related.map(r => <Link key={r.id} to={profileUrl(profile, `wiki/${encodeURIComponent(r.id)}`)} className={styles.chip}>{r.title}</Link>)}
+              </div>
+            </section>
           )}
         </div>
       </article>
-      <Sources profile={profile} page={data} cited={cited} />
+      <Sources profile={profile} page={data} />
     </>
   );
 }
 
-function Sources({ profile, page, cited }: { profile: string; page: WikiPageData; cited: number }) {
-  const title = page.body ? `Sources · ${cited} cited${page.evidence.length - cited > 0 ? `, ${page.evidence.length - cited} uncited` : ''}` : `Evidence · ${page.totalSources}`;
+function kindLabel(kind: string): string {
+  return kind === 'home' ? 'Home' : kind === 'cluster' ? 'Topic' : kind === 'code' ? 'Code' : 'Entity';
+}
+
+function Sources({ profile, page }: { profile: string; page: WikiPageData }) {
   return (
-    <aside aria-label="Article sources" className={styles.sources}>
-      <h2>{title}</h2>
-      {page.evidence.map(e => (
-        <Link key={e.ref} id={`source-${e.ref}`} to={profileUrl(profile, `memories/${encodeURIComponent(e.memoryId)}`)} className={styles.source}>
-          <span className={styles.ref}>[{e.ref}]</span>
+    <aside aria-label="Sources" className={styles.sources}>
+      <h2>Sources · {page.citations.length}</h2>
+      {page.citations.length === 0 && <span className={styles.note}>This page cites no memories.</span>}
+      {page.citations.map(c => (
+        <Link key={c.ref} id={`source-${c.ref}`} to={profileUrl(profile, `memories/${encodeURIComponent(c.memoryId)}`)} className={styles.source}>
+          <span className={styles.ref}>{c.ref.slice(1)}</span>
           <span className={styles.sourceBody}>
-            <span className={styles.sourceText}>{e.content}</span>
-            <span className={styles.sourceMeta}><TypeChip type={e.type} /> {e.role}</span>
+            <span className={styles.sourceText}>{c.excerpt}</span>
+            <span className={styles.sourceMeta}><TypeChip type={c.type} /> {c.origin}</span>
           </span>
         </Link>
       ))}
-      {page.omittedSources > 0 && <span className={styles.note}>+{integer(page.omittedSources)} more not used in the article</span>}
-      {page.links.length > 0 && (
-        <div className={styles.related}>
-          <SectionLabel>Related</SectionLabel>
-          <div className={styles.chips}>
-            {page.links.map(l => <Link key={l.id} to={profileUrl(profile, `wiki/${encodeURIComponent(l.id)}`)} className={styles.chip}>{l.title}</Link>)}
-          </div>
-        </div>
-      )}
     </aside>
   );
 }
 
-function WikiSearch({ profile, model, onOpen }: { profile: string; model: string | null; onOpen: (id: string) => void }) {
+function WikiSearch({ profile, onOpen }: { profile: string; onOpen: (id: string) => void }) {
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => { const t = setTimeout(() => setQ(text.trim()), 250); return () => clearTimeout(t); }, [text]);
-  const results = useQuery({ queryKey: qk.wikiSearch(profile, q, model), queryFn: ({ signal }) => wikiSearch(profile, q, signal, model), enabled: q.length > 1 });
+  const results = useQuery({ queryKey: qk.wikiSearch(profile, q), queryFn: ({ signal }) => searchWiki(profile, q, 12, signal), enabled: q.length > 1 });
   return (
     <div className={styles.search}>
-      <SearchField label="Search the wiki" value={text} onChange={setText} placeholder="Find a topic, entity or source…" onSurface />
+      <SearchField label="Search the wiki" value={text} onChange={setText} placeholder="Find a page or entity…" onSurface />
       {q.length > 1 && results.data && (
-        <Card className={styles.searchResults} as="div">
-          {results.data.pages.map(p => (
-            <button key={p.id} type="button" className={styles.searchResult} onClick={() => { setText(''); onOpen(p.id); }}>
-              <span className={cx(styles.dot, styles[freshnessOf(p)])} />
-              <span className={styles.grow}>{p.title}</span>
-              <span className="mono">{p.kind}</span>
+        <div className={styles.searchResults}>
+          {results.data.map(card => (
+            <button key={card.id} type="button" className={styles.searchResult} onClick={() => { setText(''); onOpen(card.id); }}>
+              <StateDot card={card} />
+              <span className={styles.grow}>{card.title}</span>
+              <span className="mono">{card.kind}</span>
             </button>
           ))}
-          {results.data.unassigned.length > 0 && <SectionLabel>Unassigned evidence</SectionLabel>}
-          {results.data.unassigned.slice(0, 5).map(e => (
-            <Link key={e.memoryId} to={profileUrl(profile, `memories/${encodeURIComponent(e.memoryId)}`)} className={styles.searchEvidence}>{e.content}</Link>
-          ))}
-          {results.data.pages.length === 0 && results.data.unassigned.length === 0 && <span className={styles.note}>Nothing matches “{q}”.</span>}
-        </Card>
+          {results.data.length === 0 && <span className={styles.note}>Nothing matches “{q}”.</span>}
+        </div>
       )}
     </div>
   );
