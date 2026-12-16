@@ -160,7 +160,7 @@ public class WikiArticleWriter {
 
   private static EvidenceItem item(int n, VisibleMemory v) {
     return new EvidenceItem("E" + n, v.memory().id(), v.memory().content(), v.memory().type().wire(), "direct",
-      v.validity());
+      WikiData.Validity.of(v.validity()));
   }
 
   /** One call, retried once if its reply fails validation; the model is never called inside storage. */

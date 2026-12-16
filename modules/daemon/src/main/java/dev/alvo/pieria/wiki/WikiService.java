@@ -1,6 +1,7 @@
 package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.api.response.GeneratedBy;
+import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.api.response.WikiResponse.Card;
 import dev.alvo.pieria.api.response.WikiResponse.Citation;
 import dev.alvo.pieria.api.response.WikiResponse.Overview;
@@ -126,19 +127,23 @@ public class WikiService {
     Profile profile = profile(name);
     if (!enabled(profile)) throw new WikiException(404, "subject_not_found");
     boolean home = WikiArticleWriter.HOME.equals(id);
-    record Read(View view, Subject subject, Article article, Subject parent, List<Subject> glossary) {}
+    record Read(View view, Subject subject, Article article, List<Citation> citations, Subject parent,
+                List<Subject> glossary) {}
+    TemporalSnapshot now = store.temporalSnapshot(null, null);
     Read read = store.readWiki(w -> {
       Subject subject = home ? null : w.subject(profile.id(), id).orElse(null);
       if (subject == null && !home) return null;
       Subject parent = subject == null || subject.parentId() == null ? null
         : w.subject(profile.id(), subject.parentId()).orElse(null);
       List<Subject> glossary = home ? List.of() : w.glossary(profile.id(), id);
-      return new Read(view(w, profile), subject, w.currentArticle(profile.id(), id).orElse(null), parent, glossary);
+      Article article = w.currentArticle(profile.id(), id).orElse(null);
+      List<Citation> citations = article == null ? List.of() : citations(w, profile.id(), article, now);
+      return new Read(view(w, profile), subject, article, citations, parent, glossary);
     });
     if (read == null) throw new WikiException(404, "subject_not_found");
     View view = read.view();
     Article article = read.article();
-    List<Citation> citations = article == null ? List.of() : citations(profile.id(), article);
+    List<Citation> citations = read.citations();
     String body = article == null ? null : article.body();
     var written = article == null ? null : article.createdAt();
     if (home) {
@@ -222,22 +227,33 @@ public class WikiService {
     return out;
   }
 
-  /** Each cited memory as it reads now; those no longer visible are left out. */
-  private List<Citation> citations(String profileId, Article article) {
-    TemporalSnapshot now = store.temporalSnapshot(null, null);
-    Map<String, VisibleMemory> visible = store.readWiki(w -> w.visible(profileId,
-      article.evidence().stream().map(EvidenceItem::memoryId).filter(m -> m != null).toList(), now)).stream()
+  /**
+   * Each cited memory as it reads now, or, once it is no longer visible (a past value, or a fact superseded since
+   * the article was written), as the article's evidence recorded it. Read with the article: an unsuppressed
+   * article cites no forgotten memory, because every memory it was written from has a citation row.
+   */
+  private static List<Citation> citations(WikiRepository w, String profileId, Article article, TemporalSnapshot now) {
+    Map<String, VisibleMemory> visible = w.visible(profileId,
+        article.evidence().stream().map(EvidenceItem::memoryId).filter(m -> m != null).toList(), now).stream()
       .collect(Collectors.toMap(v -> v.memory().id(), v -> v, (a, b) -> a));
     List<Citation> out = new ArrayList<>();
     for (EvidenceItem item : article.evidence()) {
       VisibleMemory v = visible.get(item.memoryId());
-      if (v == null) continue;
-      String content = v.memory().content() == null ? "" : v.memory().content().strip();
-      out.add(new Citation(item.ref(), item.memoryId(),
-        content.length() > EXCERPT ? content.substring(0, EXCERPT) : content, v.memory().type().wire(),
-        item.origin(), v.validity()));
+      if (v != null) {
+        out.add(new Citation(item.ref(), item.memoryId(), excerpt(v.memory().content()), v.memory().type().wire(),
+          item.origin(), v.validity()));
+      } else if (item.memoryId() != null) {
+        List<TemporalValidity> validity = item.validity().stream().map(d -> new TemporalValidity(null, null,
+          d.validFrom(), d.validTo(), null, null, null, null, null, null)).toList();
+        out.add(new Citation(item.ref(), item.memoryId(), excerpt(item.content()), item.type(), item.origin(), validity));
+      }
     }
     return out;
+  }
+
+  private static String excerpt(String content) {
+    String text = content == null ? "" : content.strip();
+    return text.length() > EXCERPT ? text.substring(0, EXCERPT) : text;
   }
 
   private boolean enabled(Profile profile) {

@@ -130,7 +130,7 @@ public class ArticleEvidence {
     for (Candidate c : kept) {
       positions.put(c.memoryId(), evidence.size() + 1);
       evidence.add(new EvidenceItem("E" + (evidence.size() + 1), c.memoryId(), c.content(), c.type(), c.origin(),
-        c.validity()));
+        WikiData.Validity.of(c.validity())));
     }
     List<String> temporalFacts = new TemporalExtractor()
       .extract("", snapshot.asOf(), kept.stream().map(Candidate::temporal).toList())

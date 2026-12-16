@@ -118,6 +118,34 @@ class WikiArticleWriterTests {
     assertThat(stored.evidence()).extracting(WikiData.EvidenceItem::ref).containsExactly("E1", "E2");
   }
 
+  @Test void storedEvidenceKeepsMemoryIdsAndDatesButNoAssertionProvenance() {
+    save(List.of(subject("s1", "Alpha", 3)), List.of(new Section("All", List.of("s1"), List.of())));
+    model.articleReply = VALID;
+
+    writer.write(profile, "wiki", "s1", null);
+
+    String stored = JdbcClient.create(ds).sql("SELECT evidence FROM wiki_articles WHERE subject_id='s1'").query(String.class).single();
+    assertThat(stored).contains("memoryId").contains("validFrom").doesNotContain("assertionId").doesNotContain("sourcePayload");
+  }
+
+  @Test void theArticleSeesOnlyItsOwnGlossaryEntries() {
+    Subject alpha = subject("s1", "Alpha", 3);
+    Subject beta = subject("s2", "Beta", 3);
+    Subject gamma = glossary(subject("g1", "Gammaword", 1), "s1");
+    Subject delta = glossary(subject("g2", "Deltaword", 1), "s2");
+    save(List.of(alpha, beta, gamma, delta), List.of(new Section("All", List.of("s1", "s2"), List.of())));
+    model.articleReply = VALID;
+
+    writer.write(profile, "wiki", "s1", null);
+
+    assertThat(model.prompts.getFirst()).contains("Gammaword").doesNotContain("Deltaword");
+  }
+
+  private static Subject glossary(Subject s, String parent) {
+    return new Subject(s.id(), s.kind(), s.title(), s.aliases(), s.entityType(), s.entityIds(), s.clusterIds(),
+      s.synthesisIds(), s.memoryIds(), s.support(), 0.1, State.GLOSSARY, parent, s.signature());
+  }
+
   @Test void invalidFirstReplyIsRetriedOnce() {
     save(List.of(subject("s1", "Alpha", 3)), List.of(new Section("All", List.of("s1"), List.of())));
     model.articleReplies.add("Prose without any citation.");

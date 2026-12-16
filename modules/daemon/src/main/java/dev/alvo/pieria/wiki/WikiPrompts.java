@@ -23,13 +23,16 @@ public final class WikiPrompts {
       Map.of("profile", profileName, "entries", JSON.writeValueAsString(entries)));
   }
 
-  /** The article prompt for {@code input}; every evidence item's content reaches it verbatim, JSON-escaped. */
+  /**
+   * The article prompt for {@code input}; every evidence item's content reaches it verbatim, JSON-escaped, with
+   * only its ref, type, origin and validity dates beside it.
+   */
   public static String article(ArticleInput input) {
     Map<String, Object> data = new LinkedHashMap<>();
     var subject = input.subject();
     data.put("subject", Map.of("id", subject.id(), "title", subject.title(), "kind", subject.kind().wire(),
       "aliases", subject.aliases()));
-    data.put("evidence", input.evidence());
+    data.put("evidence", evidence(input.evidence()));
     data.put("temporalFacts", input.temporalFacts());
     data.put("claims", input.claims());
     data.put("links", input.links());
@@ -49,9 +52,27 @@ public final class WikiPrompts {
     Map<String, String> titles = new LinkedHashMap<>();
     pages.forEach((id, page) -> titles.put(id, page.title()));
     data.put("pages", titles);
-    data.put("evidence", evidence);
+    data.put("evidence", evidence(evidence));
     return PromptTemplateLoader.render("wiki-home",
       Map.of("profile", profileName, "data", JSON.writeValueAsString(data)));
+  }
+
+  /** What the model reads of each item: no memory id, assertion ids, fact group or payload. */
+  private static List<Map<String, Object>> evidence(List<EvidenceItem> items) {
+    return items.stream().map(item -> {
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("ref", item.ref());
+      out.put("type", item.type());
+      out.put("origin", item.origin());
+      out.put("content", item.content());
+      out.put("validity", item.validity().stream().map(v -> {
+        Map<String, String> dates = new LinkedHashMap<>();
+        dates.put("validFrom", v.validFrom() == null ? null : v.validFrom().toString());
+        dates.put("validTo", v.validTo() == null ? null : v.validTo().toString());
+        return dates;
+      }).toList());
+      return out;
+    }).toList();
   }
 
   private static Map<String, Object> sectionData(Section section, Map<String, Subject> pages) {

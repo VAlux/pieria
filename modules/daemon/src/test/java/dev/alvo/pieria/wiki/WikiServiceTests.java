@@ -2,7 +2,12 @@ package dev.alvo.pieria.wiki;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.api.response.WikiResponse.Card;
+import dev.alvo.pieria.api.response.WikiResponse.Citation;
+import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryType;
+import java.time.Instant;
 import dev.alvo.pieria.api.response.WikiResponse.Overview;
 import dev.alvo.pieria.api.response.WikiResponse.TaskStarted;
 import dev.alvo.pieria.task.TaskStatus;
@@ -97,6 +102,30 @@ class WikiServiceTests {
     await(started.taskId());
     assertThat(page(fx.service.overview("wiki"), "Kafka").article()).isEqualTo("current");
     assertThat(fx.service.status("wiki").writing()).isEmpty();
+  }
+
+  @Test void aPastValueIsCitedFromTheArticlesEvidenceOnceItIsNoLongerVisible() {
+    seeded();
+    fx.runStage(0);
+    String kafka = fx.id("kafka");
+    Memory old = fx.store.store(fx.profile, Memory.of(MemoryType.FACT, "Kafka ran on version 2", "s", "kafka-version", "{}")
+      .withValidity(Instant.parse("2026-01-01T00:00:00Z"), null, "v2")).stored();
+    Memory now = fx.store.store(fx.profile, Memory.of(MemoryType.FACT, "Kafka runs on version 3", "s", "kafka-version", "{}")
+      .withValidity(Instant.parse("2026-02-01T00:00:00Z"), null, "v3")).stored();
+    var ended = List.of(new WikiData.Validity(Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-02-01T00:00:00Z")));
+    var article = new WikiData.Article("a1", kafka, "Kafka runs on version 3.[^E1] It ran on version 2.[^E2]",
+      List.of(new WikiData.EvidenceItem("E1", now.id(), now.content(), "fact", "direct", List.of()),
+        new WikiData.EvidenceItem("E2", old.id(), old.content(), "fact", "past", ended)),
+      "sig", null, Instant.now());
+    fx.store.writeWiki(w -> { w.saveArticle(fx.profile, article, List.of()); return null; });
+
+    var citations = fx.service.page("wiki", kafka).citations();
+
+    assertThat(citations).extracting(Citation::ref).containsExactly("E1", "E2");
+    assertThat(citations.get(1).excerpt()).isEqualTo("Kafka ran on version 2");
+    assertThat(citations.get(1).origin()).isEqualTo("past");
+    assertThat(citations.get(1).validity()).extracting(TemporalValidity::validTo)
+      .containsExactly(Instant.parse("2026-02-01T00:00:00Z"));
   }
 
   @Test void searchFusesTitleHitsWithTheSubjectsOfMatchingMemories() {

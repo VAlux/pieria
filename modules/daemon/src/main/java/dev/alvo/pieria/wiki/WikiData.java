@@ -72,14 +72,25 @@ public final class WikiData {
       ServedBy generatedBy,
       Instant createdAt) {}
 
-  /** A cited evidence item; {@code origin} is {@code direct}, {@code recall} or {@code past}. */
+  /** When an evidence item held, without its assertion provenance. */
+  public record Validity(Instant validFrom, Instant validTo) {
+
+    public static List<Validity> of(List<TemporalValidity> segments) {
+      return segments.stream().map(v -> new Validity(v.validFrom(), v.validTo())).toList();
+    }
+  }
+
+  /**
+   * An evidence item as the model sees it and as an article stores it: the memory id is kept for citations
+   * and forgetting, the validity only as dates. {@code origin} is {@code direct}, {@code recall} or {@code past}.
+   */
   public record EvidenceItem(
       String ref,
       String memoryId,
       String content,
       String type,
       String origin,
-      List<TemporalValidity> validity) {}
+      List<Validity> validity) {}
 
   /**
    * The newest stored article of a subject, without its body or evidence: enough to tell whether it is

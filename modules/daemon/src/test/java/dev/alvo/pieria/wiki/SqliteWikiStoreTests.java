@@ -97,7 +97,7 @@ class SqliteWikiStoreTests {
   }
 
   private Article article(String id, String subjectId, Memory cited) {
-    var validity = store.selectedValidity(cited.id(), now());
+    var validity = Validity.of(store.selectedValidity(cited.id(), now()));
     return new Article(id, subjectId, "Kyiv is the capital.[^E1]",
       List.of(new EvidenceItem("E1", cited.id(), cited.content(), "fact", "direct", validity)), "sig-" + subjectId, SERVED, AT);
   }
