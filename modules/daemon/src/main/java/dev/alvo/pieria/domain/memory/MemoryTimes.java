@@ -96,7 +96,7 @@ public final class MemoryTimes {
   /**
    * A payload date field as an instant; a bare date is taken as its UTC start of day.
    */
-  private static Instant instantField(String payload, String field) {
+  public static Instant instantField(String payload, String field) {
     String value = rawField(payload, field);
     if (value == null) {
       return null;

@@ -1,6 +1,7 @@
 package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.api.response.TemporalValidity;
+import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.model.slots.ServedBy;
 import java.time.Instant;
 import java.util.List;
@@ -103,6 +104,25 @@ public final class WikiData {
       List<String> aliases,
       List<String> related,
       String sample) {}
+
+  /** A wiki input memory visible at a snapshot, with the validity segments selected there. */
+  public record VisibleMemory(Memory memory, List<TemporalValidity> validity) {}
+
+  /** A page or glossary entry an article may link or mention. */
+  public record LinkTarget(String id, String title) {}
+
+  /** A cluster synthesis claim whose every supporting memory is in the evidence, cited by its refs. */
+  public record ClusterClaim(String text, List<String> refs) {}
+
+  /** Everything one article prompt is rendered from; {@code evidence} refs run E1..En in order. */
+  public record ArticleInput(
+      Subject subject,
+      List<EvidenceItem> evidence,
+      List<String> temporalFacts,
+      List<ClusterClaim> claims,
+      List<LinkTarget> links,
+      List<LinkTarget> glossary,
+      int outputTokens) {}
 
   /** The outline after a refresh; {@code action} is {@code model}, {@code fallback} or {@code kept}. */
   public record Refreshed(Outline outline, String action) {}

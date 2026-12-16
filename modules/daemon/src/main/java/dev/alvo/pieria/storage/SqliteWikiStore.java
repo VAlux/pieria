@@ -2,6 +2,7 @@ package dev.alvo.pieria.storage;
 
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.cluster.ClusterRepository;
+import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.Slot;
@@ -218,5 +219,14 @@ final class SqliteWikiStore implements WikiRepository {
     Comparator<PastValue> newestEnded=Comparator.comparing(v->v.validity().stream().map(TemporalValidity::validTo).max(Comparator.naturalOrder()).orElseThrow());
     past.sort(newestEnded.reversed().thenComparing(PastValue::memoryId));
     return List.copyOf(past.subList(0,Math.min(limit,past.size())));
+  }
+
+  @Override public List<VisibleMemory> visible(String p, Collection<String> memoryIds, TemporalSnapshot s) {
+    if (memoryIds.isEmpty()) return List.of();
+    List<Memory> found=db.sql("SELECT m.id,m.session_id,m.type,m.content,m.topic_key,m.supersedes,m.superseded,m.payload,m.embed_text,"
+        +"m.created_at FROM memories m WHERE m.profile_id=? AND m.id IN (SELECT value FROM json_each(?)) AND "+eligible("m",s)+" ORDER BY m.id")
+      .params(p,json(List.copyOf(memoryIds))).query((r,n)->SqliteMemoryStore.mapMemory(r)).list();
+    SqliteTemporalStore temporal=new SqliteTemporalStore(db);
+    return found.stream().map(m->new VisibleMemory(m,temporal.selected(m.id(),s))).toList();
   }
 }

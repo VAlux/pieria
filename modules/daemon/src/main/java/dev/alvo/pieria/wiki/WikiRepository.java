@@ -7,6 +7,7 @@ import dev.alvo.pieria.wiki.WikiData.EntityStat;
 import dev.alvo.pieria.wiki.WikiData.Outline;
 import dev.alvo.pieria.wiki.WikiData.PastValue;
 import dev.alvo.pieria.wiki.WikiData.Subject;
+import dev.alvo.pieria.wiki.WikiData.VisibleMemory;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -55,4 +56,10 @@ public interface WikiRepository {
 
   /** Ended values of the memory's fact group, newest ended first, at most {@code limit}. */
   List<PastValue> pastValues(String profileId, String memoryId, TemporalSnapshot s, int limit);
+
+  /**
+   * Those of {@code memoryIds} that are this profile's own wiki inputs visible at the snapshot, each with
+   * its selected validity, by id. Forgotten, ended, harvested, child-profile and excluded memories are absent.
+   */
+  List<VisibleMemory> visible(String profileId, Collection<String> memoryIds, TemporalSnapshot s);
 }
