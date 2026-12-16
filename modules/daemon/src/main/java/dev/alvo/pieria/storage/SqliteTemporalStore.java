@@ -253,14 +253,25 @@ final class SqliteTemporalStore {
   }
 
   List<TemporalValidity> selected(String memory, TemporalSnapshot snapshot) {
+    String world = timestamp(snapshot.asOf());
+    return knownSegments(memory, snapshot, "s.valid_from <= ? AND (s.valid_to IS NULL OR ? < s.valid_to)", world, world);
+  }
+
+  /** The memory's segments known at the snapshot whose validity ended at or before its world time. */
+  List<TemporalValidity> ended(String memory, TemporalSnapshot snapshot) {
+    return knownSegments(memory, snapshot, "s.valid_to IS NOT NULL AND s.valid_to <= ?", timestamp(snapshot.asOf()));
+  }
+
+  private List<TemporalValidity> knownSegments(String memory, TemporalSnapshot snapshot, String validity, Object... validityParams) {
     return jdbc.sql("""
       SELECT a.id AS assertion_id, r.id AS revision_id, s.*, r.stated_at, a.source_occurrence, r.source_payload FROM validity_segments s
       JOIN assertion_revisions r ON r.id = s.revision_id JOIN memory_assertions a ON a.id = r.assertion_id
       JOIN memories m ON m.id = r.memory_id WHERE m.id = ? AND m.forgotten = 0
-      AND s.valid_from <= ? AND (s.valid_to IS NULL OR ? < s.valid_to)
+      AND %s
       AND s.recorded_from <= ? AND s.from_sequence <= ?
       AND (s.recorded_to IS NULL OR ? < s.recorded_to OR s.to_sequence > ?)
-      """).params(memory, timestamp(snapshot.asOf()), timestamp(snapshot.asOf()), timestamp(snapshot.knownAsOf()), snapshot.sequence(),
+      ORDER BY s.valid_from
+      """.formatted(validity)).param(memory).params(validityParams).params(timestamp(snapshot.knownAsOf()), snapshot.sequence(),
         timestamp(snapshot.knownAsOf()), snapshot.sequence()).query((rs, _) -> new TemporalValidity(rs.getString("assertion_id"),
           rs.getString("revision_id"), instant(rs.getString("valid_from")), instant(rs.getString("valid_to")),
           instant(rs.getString("recorded_from")), null,

@@ -1,5 +1,8 @@
 package dev.alvo.pieria.wiki;
 
+import dev.alvo.pieria.api.response.TemporalValidity;
+import dev.alvo.pieria.model.slots.ServedBy;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -53,4 +56,41 @@ public final class WikiData {
       State state,
       String parentId,
       String signature) {}
+
+  /** One outline section; nesting is at most two deep. */
+  public record Section(String title, List<String> subjectIds, List<Section> sections) {}
+
+  /**
+   * The profile's navigation. {@code source} is {@code model} or {@code fallback}; {@code
+   * generatedBy} is null for a fallback outline.
+   */
+  public record Outline(
+      List<Section> sections,
+      Set<String> pageIds,
+      String source,
+      ServedBy generatedBy,
+      Instant createdAt) {}
+
+  /** A cited evidence item; {@code origin} is {@code direct}, {@code recall} or {@code past}. */
+  public record EvidenceItem(
+      String ref,
+      String memoryId,
+      String content,
+      String type,
+      String origin,
+      List<TemporalValidity> validity) {}
+
+  /** A written article and the subject signature it was written from. */
+  public record Article(
+      String id,
+      String subjectId,
+      String body,
+      List<EvidenceItem> evidence,
+      String subjectSignature,
+      ServedBy generatedBy,
+      Instant createdAt) {}
+
+  /** An ended, never-forgotten value of a keyed fact, with the validity segments that ended. */
+  public record PastValue(
+      String memoryId, String content, String type, List<TemporalValidity> validity) {}
 }
