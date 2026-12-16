@@ -179,7 +179,7 @@ public class ArticleEvidence {
   }
 
   /** When the memory was stated, else when it happened, else when it was stored. */
-  private static Instant statedTime(VisibleMemory v) {
+  static Instant statedTime(VisibleMemory v) {
     String payload = payload(v.validity(), v.memory().payload());
     Instant stated = MemoryTimes.instantField(payload, MemoryTimes.STATED_AT);
     if (stated != null) return stated;

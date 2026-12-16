@@ -2,7 +2,10 @@ package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.tools.PromptTemplateLoader;
 import dev.alvo.pieria.wiki.WikiData.ArticleInput;
+import dev.alvo.pieria.wiki.WikiData.EvidenceItem;
 import dev.alvo.pieria.wiki.WikiData.OutlineEntry;
+import dev.alvo.pieria.wiki.WikiData.Section;
+import dev.alvo.pieria.wiki.WikiData.Subject;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,10 +23,7 @@ public final class WikiPrompts {
       Map.of("profile", profileName, "entries", JSON.writeValueAsString(entries)));
   }
 
-  /**
-   * The article prompt for {@code input}. A placeholder that renders the input as JSON so evidence
-   * gathering can measure its budget; the article prompt text replaces it.
-   */
+  /** The article prompt for {@code input}; every evidence item's content reaches it verbatim, JSON-escaped. */
   public static String article(ArticleInput input) {
     Map<String, Object> data = new LinkedHashMap<>();
     var subject = input.subject();
@@ -34,7 +34,31 @@ public final class WikiPrompts {
     data.put("claims", input.claims());
     data.put("links", input.links());
     data.put("glossary", input.glossary());
-    data.put("outputTokens", input.outputTokens());
-    return JSON.writeValueAsString(data);
+    return PromptTemplateLoader.render("wiki-article",
+      Map.of("outputTokens", String.valueOf(input.outputTokens()), "data", JSON.writeValueAsString(data)));
+  }
+
+  /**
+   * The home page prompt: the outline's sections, the pages they place (id to title) and one evidence item
+   * per page.
+   */
+  public static String home(String profileName, List<Section> sections, Map<String, Subject> pages,
+                            List<EvidenceItem> evidence) {
+    Map<String, Object> data = new LinkedHashMap<>();
+    data.put("sections", sections.stream().map(s -> sectionData(s, pages)).toList());
+    Map<String, String> titles = new LinkedHashMap<>();
+    pages.forEach((id, page) -> titles.put(id, page.title()));
+    data.put("pages", titles);
+    data.put("evidence", evidence);
+    return PromptTemplateLoader.render("wiki-home",
+      Map.of("profile", profileName, "data", JSON.writeValueAsString(data)));
+  }
+
+  private static Map<String, Object> sectionData(Section section, Map<String, Subject> pages) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("title", section.title());
+    out.put("pages", section.subjectIds());
+    out.put("sections", section.sections().stream().map(s -> sectionData(s, pages)).toList());
+    return out;
   }
 }
