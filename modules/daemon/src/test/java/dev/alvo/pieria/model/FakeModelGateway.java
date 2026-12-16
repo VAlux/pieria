@@ -75,6 +75,24 @@ public class FakeModelGateway implements ModelGateway {
    */
   public final List<List<String>> rerankedContents = new java.util.ArrayList<>();
 
+  /** The reply {@link #writeWikiOutline} returns; {@code null} makes it throw {@link ModelUnavailableException}. */
+  public String outlineReply;
+
+  /** Replies {@link #writeWikiArticle} returns first, in order. */
+  public final java.util.Deque<String> articleReplies = new java.util.concurrent.ConcurrentLinkedDeque<>();
+
+  /** The reply {@link #writeWikiArticle} returns once {@link #articleReplies} is empty; {@code null} throws. */
+  public String articleReply;
+
+  /** Every wiki prompt received, outline and article, in call order. */
+  public final List<String> prompts = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+  /** The highest number of {@link #writeWikiArticle} calls that were in flight at once. */
+  public volatile int maxConcurrentArticleCalls;
+
+  private final java.util.concurrent.atomic.AtomicInteger articleCallsInFlight =
+    new java.util.concurrent.atomic.AtomicInteger();
+
   /** How many times {@link #rerankCandidates} was called. */
   public int rerankCalls;
 
@@ -397,5 +415,45 @@ public class FakeModelGateway implements ModelGateway {
       vector[i] = ((hash + i) % 7) / 7.0f;
     }
     return vector;
+  }
+
+  @Override
+  public String writeWikiOutline(String prompt) {
+    failIfUnavailable();
+    prompts.add(prompt);
+    recordServed(dev.alvo.pieria.model.slots.Slot.BIG);
+    if (outlineReply == null) {
+      throw new ModelUnavailableException("fake wiki outline is unavailable");
+    }
+    return outlineReply;
+  }
+
+  @Override
+  public String writeWikiArticle(String prompt, int maxTokens) {
+    failIfUnavailable();
+    prompts.add(prompt);
+    int inFlight = articleCallsInFlight.incrementAndGet();
+    try {
+      synchronized (this) {
+        maxConcurrentArticleCalls = Math.max(maxConcurrentArticleCalls, inFlight);
+      }
+      // Hold the call briefly so overlapping calls are observable.
+      try {
+        Thread.sleep(15);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      recordServed(dev.alvo.pieria.model.slots.Slot.BIG);
+      String reply = articleReplies.pollFirst();
+      if (reply == null) {
+        reply = articleReply;
+      }
+      if (reply == null) {
+        throw new ModelUnavailableException("fake wiki article is unavailable");
+      }
+      return reply;
+    } finally {
+      articleCallsInFlight.decrementAndGet();
+    }
   }
 }

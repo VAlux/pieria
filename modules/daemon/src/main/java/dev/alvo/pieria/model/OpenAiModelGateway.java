@@ -1299,6 +1299,40 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   @Override
+  public String writeWikiOutline(String prompt) {
+    return wikiCall("writeWikiOutline", prompt, null);
+  }
+
+  @Override
+  public String writeWikiArticle(String prompt, int maxTokens) {
+    return wikiCall("writeWikiArticle", prompt, maxTokens);
+  }
+
+  private String wikiCall(String stage, String prompt, Integer maxTokens) {
+    try {
+      // Exactly one provider attempt per member: the wiki stage owns its retry budget.
+      SlotReply<ChatResponse> reply = slots.callOnce(Slot.BIG, stage, member -> {
+        try {
+          var options = reasoningOptions(member, stage);
+          if (maxTokens != null) {
+            options.maxTokens(maxTokens);
+          }
+          return new SlotReply<>(member, member.wikiChat().prompt().user(prompt).options(options).call().chatResponse());
+        } catch (RuntimeException e) {
+          // A failed attempt still counts as a call against the member that was asked.
+          recordUsage(InferenceTier.SYNTHESIS, member, 0, 0);
+          throw e;
+        }
+      });
+      ChatResponse response = reply.value();
+      logTokenUsage(stage, reply.member(), response);
+      return response == null || response.getResult() == null ? "" : response.getResult().getOutput().getText();
+    } catch (RuntimeException e) {
+      throw new ModelUnavailableException("Wiki provider unavailable", e);
+    }
+  }
+
+  @Override
   public dev.alvo.pieria.cluster.ClusterModelInput.Draft synthesizeCluster(
       dev.alvo.pieria.cluster.ClusterModelInput input) {
     StringBuilder evidence=new StringBuilder();

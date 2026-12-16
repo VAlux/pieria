@@ -93,4 +93,17 @@ public final class WikiData {
   /** An ended, never-forgotten value of a keyed fact, with the validity segments that ended. */
   public record PastValue(
       String memoryId, String content, String type, List<TemporalValidity> validity) {}
+
+  /** One page subject as the outline model sees it. */
+  public record OutlineEntry(
+      String id,
+      String title,
+      String kind,
+      int support,
+      List<String> aliases,
+      List<String> related,
+      String sample) {}
+
+  /** The outline after a refresh; {@code action} is {@code model}, {@code fallback} or {@code kept}. */
+  public record Refreshed(Outline outline, String action) {}
 }

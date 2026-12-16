@@ -46,7 +46,7 @@ public enum InferenceTier {
       return EXTRACTION;
     }
     return switch (stage) {
-      case "synthesizeRecall", "synthesizeWiki", "synthesizeCluster", "summarizeCode", "judgeAnswer",
+      case "synthesizeRecall", "synthesizeWiki", "writeWikiOutline", "writeWikiArticle", "synthesizeCluster", "summarizeCode", "judgeAnswer",
            "judgeEvidenceSupport" -> SYNTHESIS;
       case "embed" -> EMBEDDING;
       default -> EXTRACTION;

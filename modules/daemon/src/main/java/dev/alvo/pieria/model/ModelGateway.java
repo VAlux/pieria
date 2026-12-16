@@ -30,6 +30,16 @@ import java.util.Set;
  * {@link ModelUnavailableException} so the API can map it to 503.
  */
 public interface ModelGateway {
+  /** One big-slot call that groups the wiki's page subjects into an outline; returns the raw reply. */
+  default String writeWikiOutline(String prompt) {
+    throw new UnsupportedOperationException("Wiki outline unavailable");
+  }
+
+  /** One big-slot call that writes one wiki article within {@code maxTokens}; returns the raw reply. */
+  default String writeWikiArticle(String prompt, int maxTokens) {
+    throw new UnsupportedOperationException("Wiki article unavailable");
+  }
+
   /** Large-model cluster synthesis. Citation IDs refer to original memory IDs in the input. */
   default dev.alvo.pieria.cluster.ClusterModelInput.Draft synthesizeCluster(
       dev.alvo.pieria.cluster.ClusterModelInput input) {
