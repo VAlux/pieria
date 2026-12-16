@@ -206,4 +206,48 @@ class SubjectResolverTests {
       assertEquals(expected, resolve(se, sc));
     }
   }
+
+  private static Subject previousSubject(String id, List<String> entityIds, Set<String> mems) {
+    return new Subject(
+        id, Kind.ENTITY, "Old", List.of(), "concept", entityIds, List.of(), List.of(), mems,
+        mems.size(), 0, State.PAGE, null, "x");
+  }
+
+  private static void assertUniqueIds(List<Subject> out) {
+    assertEquals(out.size(), out.stream().map(Subject::id).distinct().count());
+  }
+
+  @Test
+  void splitSubjectKeepsUniqueIds() {
+    String defaultE1 = dev.alvo.pieria.tools.Hash.hash128(PROFILE, "subject", "e1");
+    Subject old = previousSubject(defaultE1, List.of("e1", "e2"), range(1, 12));
+    List<Subject> out =
+        SubjectResolver.resolve(
+            PROFILE,
+            List.of(stat("e1", "alpha", 1, 6), stat("e2", "beta", 20, 28)),
+            List.of(),
+            List.of(old),
+            5,
+            10);
+    assertEquals(2, out.size());
+    assertUniqueIds(out);
+    assertEquals(defaultE1, byTitle(out, "Beta").id());
+    assertNotEquals(defaultE1, byTitle(out, "Alpha").id());
+  }
+
+  @Test
+  void twoGroupsCompetingForOnePreviousIdGetDistinctIds() {
+    Subject old = previousSubject("S1", List.of("e1", "e2"), range(1, 12));
+    List<Subject> out =
+        SubjectResolver.resolve(
+            PROFILE,
+            List.of(stat("e1", "alpha", 1, 6), stat("e2", "beta", 20, 28)),
+            List.of(),
+            List.of(old),
+            5,
+            10);
+    assertUniqueIds(out);
+    assertEquals("S1", byTitle(out, "Beta").id());
+    assertNotEquals("S1", byTitle(out, "Alpha").id());
+  }
 }

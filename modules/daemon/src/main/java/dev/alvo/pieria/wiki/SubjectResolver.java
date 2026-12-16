@@ -66,6 +66,9 @@ public final class SubjectResolver {
               sorted(d.clusterIds), sorted(d.synthesisIds), d.memoryIds, d.memoryIds.size(),
               d.centrality, d.state, d.parentId, signature(d)));
     }
+    if (out.stream().map(Subject::id).distinct().count() != out.size()) {
+      throw new IllegalStateException("duplicate subject id");
+    }
     out.sort(Comparator.comparingDouble(Subject::centrality).reversed().thenComparing(Subject::id));
     return out;
   }
@@ -128,7 +131,6 @@ public final class SubjectResolver {
       groups.computeIfAbsent(find(parent, i), k -> new ArrayList<>()).add(i);
     }
     List<Draft> drafts = new ArrayList<>();
-    List<String> canonicalIds = new ArrayList<>();
     Map<Draft, String> canonicalOf = new LinkedHashMap<>();
     for (List<Integer> members : groups.values()) {
       Draft d = new Draft();
@@ -157,37 +159,62 @@ public final class SubjectResolver {
       drafts.add(d);
       canonicalOf.put(d, canon.entityId());
     }
-    keepExistingIds(drafts, canonicalOf, previous);
+    keepExistingIds(profileId, drafts, canonicalOf, previous);
     return drafts;
   }
 
-  /** Each group keeps the id of the previous subject its entities overlap most. */
+  /**
+   * Each group keeps the id of the previous subject its entities overlap most. An unclaimed group
+   * whose default id was taken by a claim gets a fallback id derived from its entity set.
+   */
   private static void keepExistingIds(
-      List<Draft> drafts, Map<Draft, String> canonicalOf, List<Subject> previous) {
+      String profileId, List<Draft> drafts, Map<Draft, String> canonicalOf, List<Subject> previous) {
+    Map<String, List<Subject>> byEntity = new HashMap<>();
+    for (Subject p : previous) {
+      for (String entityId : p.entityIds()) {
+        byEntity.computeIfAbsent(entityId, k -> new ArrayList<>()).add(p);
+      }
+    }
     List<Draft> order = new ArrayList<>(drafts);
     order.sort(
         Comparator.comparingInt((Draft d) -> -d.memoryIds.size())
             .thenComparing(canonicalOf::get));
     Set<String> claimed = new HashSet<>();
+    Set<String> taken = new HashSet<>();
+    List<Draft> unclaimed = new ArrayList<>();
     for (Draft d : order) {
-      Set<String> mine = new HashSet<>(d.entityIds);
+      Map<Subject, Integer> overlap = new HashMap<>();
+      for (String entityId : d.entityIds) {
+        for (Subject p : byEntity.getOrDefault(entityId, List.of())) {
+          if (!claimed.contains(p.id())) {
+            overlap.merge(p, 1, Integer::sum);
+          }
+        }
+      }
       Subject best = null;
       int bestOverlap = 0;
-      for (Subject p : previous) {
-        if (claimed.contains(p.id())) {
-          continue;
-        }
-        int overlap = (int) p.entityIds().stream().filter(mine::contains).count();
-        if (overlap > bestOverlap
-            || (overlap == bestOverlap && overlap > 0 && p.id().compareTo(best.id()) < 0)) {
-          best = p;
-          bestOverlap = overlap;
+      for (Map.Entry<Subject, Integer> e : overlap.entrySet()) {
+        if (e.getValue() > bestOverlap
+            || (e.getValue() == bestOverlap && e.getKey().id().compareTo(best.id()) < 0)) {
+          best = e.getKey();
+          bestOverlap = e.getValue();
         }
       }
-      if (best != null) {
+      if (best == null) {
+        unclaimed.add(d);
+      } else {
         claimed.add(best.id());
         d.id = best.id();
+        taken.add(d.id);
       }
+    }
+    for (Draft d : unclaimed) {
+      if (taken.contains(d.id)) {
+        d.id =
+            Hash.hash128(
+                profileId, "subject", canonicalOf.get(d), String.join(",", d.entityIds));
+      }
+      taken.add(d.id);
     }
   }
 
