@@ -59,8 +59,9 @@ public class WikiController {
 
   @PostMapping("/build")
   @ResponseStatus(HttpStatus.ACCEPTED)
-  public TaskStarted build(@PathVariable String name, @RequestParam(required = false) Integer articles) {
-    return builds.start(name, articles);
+  public TaskStarted build(@PathVariable String name, @RequestParam(required = false) Integer articles,
+                           @RequestParam(defaultValue = "false") boolean force) {
+    return builds.start(name, articles, force);
   }
 
   @GetMapping("/search")

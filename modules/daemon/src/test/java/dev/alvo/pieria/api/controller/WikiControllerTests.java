@@ -208,6 +208,20 @@ class WikiControllerTests {
     assertThat(fx.store.<java.util.Optional<?>>readWiki(w -> w.outline(fx.profile))).isPresent();
   }
 
+  @Test void buildWithForceRegeneratesAnOutlineThatHasNotDrifted() throws Exception {
+    seeded();
+    fx.runStage(0);
+    assertThat(model.prompts).hasSize(1);
+
+    await(taskId(mvc.perform(post(BASE + "/build").param("articles", "0")).andExpect(status().isAccepted())
+      .andReturn().getResponse().getContentAsString()));
+    assertThat(model.prompts).hasSize(1);
+
+    await(taskId(mvc.perform(post(BASE + "/build").param("articles", "0").param("force", "true"))
+      .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString()));
+    assertThat(model.prompts).hasSize(2);
+  }
+
   @Test void searchMatchesAliasesAndSubjectsOfMatchingMemoriesLimit50() throws Exception {
     seeded();
     fx.runStage(0);

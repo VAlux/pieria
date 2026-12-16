@@ -72,16 +72,23 @@ public class WikiStage {
     }
   }
 
+  /** Runs the stage for {@code profileId} as a sleep does: the outline is regenerated only when it must be. */
+  public SleepResult.Wiki run(String profileId, int articleLimit, BooleanSupplier wake, IngestProgressListener lane) {
+    return run(profileId, articleLimit, false, wake, lane);
+  }
+
   /**
    * Runs the stage for {@code profileId}.
    *
+   * @param forceOutline regenerate the outline with the model even when the pages have not drifted
    * @param wake polled before each article; true ends the run with the rest left pending
    * @param lane ticked through the phases {@code subjects}, {@code outline} and {@code articles}
    */
-  public SleepResult.Wiki run(String profileId, int articleLimit, BooleanSupplier wake, IngestProgressListener lane) {
+  public SleepResult.Wiki run(String profileId, int articleLimit, boolean forceOutline, BooleanSupplier wake,
+                              IngestProgressListener lane) {
     Tally tally = new Tally();
     try {
-      build(profileId, articleLimit, wake, lane, tally);
+      build(profileId, articleLimit, forceOutline, wake, lane, tally);
     } catch (TaskCancelledException e) {
       tally.stopped = "cancelled";
     } catch (RuntimeException e) {
@@ -96,8 +103,8 @@ public class WikiStage {
     return tally.result();
   }
 
-  private void build(String profileId, int articleLimit, BooleanSupplier wake, IngestProgressListener lane,
-                     Tally tally) {
+  private void build(String profileId, int articleLimit, boolean forceOutline, BooleanSupplier wake,
+                     IngestProgressListener lane, Tally tally) {
     WikiProperties cfg = config.resolve(profileId).wiki();
     String profileName = profileName(profileId);
 
@@ -120,7 +127,7 @@ public class WikiStage {
     lane.onPhase(PHASE_SUBJECTS, 1, 1);
 
     lane.onPhase(PHASE_OUTLINE, 0, 1);
-    Refreshed refreshed = outlines.refresh(profileId, profileName, pages, related(pages), false);
+    Refreshed refreshed = outlines.refresh(profileId, profileName, pages, related(pages), forceOutline);
     tally.outline = refreshed.action();
     lane.onPhase(PHASE_OUTLINE, 1, 1);
     if (pages.isEmpty()) {

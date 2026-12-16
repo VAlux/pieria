@@ -67,9 +67,10 @@ public class WikiBuildService {
    *
    * @param articles how many stale or missing articles to write; null means the profile's
    *                 {@code articles-per-run}, 0 resolves subjects and the outline only
+   * @param force    regenerate the outline with the model even when the pages have not drifted
    * @throws WikiException 400 {@code invalid_articles} outside 0 to 500; 409 {@code wiki_disabled}
    */
-  public synchronized TaskStarted start(String name, Integer articles) {
+  public synchronized TaskStarted start(String name, Integer articles, boolean force) {
     Profile profile = profile(name);
     if (articles != null && (articles < 0 || articles > MAX_ARTICLES)) {
       throw new WikiException(400, "invalid_articles");
@@ -82,7 +83,7 @@ public class WikiBuildService {
     }
     UUID id = tasks.submit(BUILD, name, progress -> {
       TaskLane lane = progress.lane("wiki");
-      SleepResult.Wiki result = stage.run(profile.id(), limit, () -> {
+      SleepResult.Wiki result = stage.run(profile.id(), limit, force, () -> {
         progress.checkCancelled();
         return false;
       }, lane);

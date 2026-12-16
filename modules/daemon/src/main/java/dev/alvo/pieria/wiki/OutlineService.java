@@ -1,6 +1,7 @@
 package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.config.EffectiveConfigResolver;
+import dev.alvo.pieria.config.WikiProperties;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.ModelUnavailableException;
@@ -10,6 +11,7 @@ import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.task.TaskCancelledException;
+import dev.alvo.pieria.tools.Tokens;
 import dev.alvo.pieria.wiki.WikiData.Outline;
 import dev.alvo.pieria.wiki.WikiData.OutlineEntry;
 import dev.alvo.pieria.wiki.WikiData.Refreshed;
@@ -35,6 +37,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class OutlineService {
   private static final Logger LOG = LoggerFactory.getLogger(OutlineService.class);
+  private static final String FALLBACK = "fallback";
   private static final int MAX_ALIASES = 5;
   private static final int MAX_RELATED = 5;
   private static final int SAMPLE_CHARS = 200;
@@ -52,39 +55,56 @@ public class OutlineService {
   }
 
   /**
-   * Regenerates the outline when none is stored, when {@code force} is set or when the pages drifted past
-   * {@code outlineDrift}; otherwise reconciles the stored one. A failed or invalid model answer keeps the
-   * previous outline (reconciled) or, with none, uses the fallback; so does a call that outlives
-   * {@code timeoutSeconds}. The model is called outside any storage callback.
+   * Regenerates the outline when none is stored, when the stored one is the fallback, when {@code force} is set
+   * or when the pages drifted past {@code outlineDrift} from the page set the stored outline was generated for;
+   * otherwise reconciles the stored one, which keeps that page set as the baseline. A failed or invalid model
+   * answer keeps the previous model outline (reconciled) or, with none, uses the fallback; so does a call that
+   * outlives {@code timeoutSeconds}. The prompt holds the most central pages that fit {@code inputTokens}; the
+   * rest are placed by reconciliation. The model is called outside any storage callback.
    */
   public Refreshed refresh(String profileId, String profileName, List<Subject> pages,
                            Map<String, List<String>> related, boolean force) {
     Set<String> pageIds = new LinkedHashSet<>();
     pages.forEach(p -> pageIds.add(p.id()));
     if (pages.isEmpty()) {
-      return save(profileId, new Outline(List.of(), pageIds, "fallback", null, Instant.now()), "fallback");
+      return save(profileId, new Outline(List.of(), pageIds, FALLBACK, null, Instant.now()), FALLBACK);
     }
     Outline previous = store.readWiki(w -> w.outline(profileId)).orElse(null);
-    double threshold = config.resolve(profileId).wiki().outlineDrift();
-    boolean regenerate = force || previous == null || Outlines.drift(previous.pageIds(), pageIds) > threshold;
+    WikiProperties cfg = config.resolve(profileId).wiki();
+    boolean regenerate = force || previous == null || FALLBACK.equals(previous.source())
+      || Outlines.drift(previous.pageIds(), pageIds) > cfg.outlineDrift();
     if (!regenerate) {
-      return save(profileId, reconciled(previous, pages, related, pageIds), "kept");
+      return save(profileId, reconciled(previous, pages, related), "kept");
     }
     var usage = new InferenceUsageAccumulator();
     try {
-      String raw = call(WikiPrompts.outline(profileName, entries(pages, related)), usage,
-        config.resolve(profileId).wiki().timeoutSeconds());
-      List<Section> sections = OutlineValidator.parse(raw, pageIds);
+      List<OutlineEntry> entries = budgeted(profileName, entries(pages, related), cfg.inputTokens());
+      Set<String> prompted = new LinkedHashSet<>();
+      entries.forEach(e -> prompted.add(e.id()));
+      String raw = call(WikiPrompts.outline(profileName, entries), usage, cfg.timeoutSeconds());
+      List<Section> sections = Outlines.reconcile(OutlineValidator.parse(raw, prompted), pages, related);
       ServedBy served = usage.servedBy(Slot.BIG).stream().reduce((first, second) -> second).orElse(null);
       return save(profileId, new Outline(sections, pageIds, "model", served, Instant.now()), "model");
     } catch (ModelUnavailableException | WikiException e) {
       LOG.warn("wiki outline for profile={} not generated: {}", profileId, e.getMessage());
     }
-    if (previous != null) {
-      return save(profileId, reconciled(previous, pages, related, pageIds), "kept");
+    if (previous != null && !FALLBACK.equals(previous.source())) {
+      return save(profileId, reconciled(previous, pages, related), "kept");
     }
     return save(profileId,
-      new Outline(OutlineFallback.byKind(pages), pageIds, "fallback", null, Instant.now()), "fallback");
+      new Outline(OutlineFallback.byKind(pages), pageIds, FALLBACK, null, Instant.now()), FALLBACK);
+  }
+
+  /**
+   * The most central entries whose prompt fits {@code inputTokens}: the least central are dropped first. Every
+   * entry is a fixed part of the prompt, so dropping from the end until it fits is exact.
+   */
+  private static List<OutlineEntry> budgeted(String profileName, List<OutlineEntry> entries, int inputTokens) {
+    int n = entries.size();
+    while (n > 0 && Tokens.estimate(WikiPrompts.outline(profileName, entries.subList(0, n))) > inputTokens) {
+      n--;
+    }
+    return List.copyOf(entries.subList(0, n));
   }
 
   /**
@@ -114,9 +134,9 @@ public class OutlineService {
     }
   }
 
-  private static Outline reconciled(Outline previous, List<Subject> pages, Map<String, List<String>> related,
-                                    Set<String> pageIds) {
-    return new Outline(Outlines.reconcile(previous.sections(), pages, related), pageIds, previous.source(),
+  /** The previous outline made current; its page ids stay those it was generated for, the drift baseline. */
+  private static Outline reconciled(Outline previous, List<Subject> pages, Map<String, List<String>> related) {
+    return new Outline(Outlines.reconcile(previous.sections(), pages, related), previous.pageIds(), previous.source(),
       previous.generatedBy(), previous.createdAt());
   }
 
@@ -128,8 +148,10 @@ public class OutlineService {
     return new Refreshed(outline, action);
   }
 
+  /** One entry per page, most central first. */
   private List<OutlineEntry> entries(List<Subject> pages, Map<String, List<String>> related) {
-    return pages.stream().map(p -> new OutlineEntry(p.id(), p.title(), p.kind().wire(), p.support(),
+    return pages.stream().sorted(Comparator.comparingDouble(Subject::centrality).reversed().thenComparing(Subject::id))
+      .map(p -> new OutlineEntry(p.id(), p.title(), p.kind().wire(), p.support(),
       p.aliases().stream().limit(MAX_ALIASES).toList(),
       related.getOrDefault(p.id(), List.of()).stream().limit(MAX_RELATED).toList(), sample(p))).toList();
   }

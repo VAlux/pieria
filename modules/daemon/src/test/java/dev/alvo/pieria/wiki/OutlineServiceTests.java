@@ -111,8 +111,9 @@ class OutlineServiceTests {
     assertThat(result.action()).isEqualTo("kept");
     assertThat(model.prompts).isEmpty();
     assertThat(result.outline().sections().get(0).subjectIds()).contains("p11");
-    assertThat(result.outline().pageIds()).hasSize(11);
-    assertThat(stored().pageIds()).contains("p11");
+    // The page set the model saw stays the drift baseline.
+    assertThat(result.outline().pageIds()).hasSize(10);
+    assertThat(stored().sections().get(0).subjectIds()).contains("p11");
   }
 
   @Test void driftAboveThresholdRegenerates() {
@@ -206,5 +207,65 @@ class OutlineServiceTests {
     assertThat(result.action()).isEqualTo("fallback");
     assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(5));
     assertThat(stored().source()).isEqualTo("fallback");
+  }
+
+  @Test void reconcilingKeepsThePageSetTheModelSawAsTheDriftBaseline() {
+    var existing = pages(1, 10);
+    seed(existing, "model");
+    var now = new ArrayList<>(existing);
+
+    for (int i = 11; i <= 12; i++) {
+      now.add(page("p" + i));
+      assertThat(service.refresh(profile, "wiki", now, Map.of(), false).action()).isEqualTo("kept");
+      assertThat(stored().pageIds()).hasSize(10).doesNotContain("p" + i);
+    }
+    // 10 of 13 pages in common is a drift of 0.23 from what the model saw, though each step was small.
+    now.add(page("p13"));
+    model.outlineReply = reply(now);
+
+    assertThat(service.refresh(profile, "wiki", now, Map.of(), false).action()).isEqualTo("model");
+    assertThat(stored().pageIds()).hasSize(13);
+  }
+
+  @Test void aFallbackOutlineIsReplacedByTheModelOnTheNextRefresh() {
+    var existing = pages(1, 4);
+    seed(existing, "fallback");
+    model.outlineReply = reply(existing);
+
+    var result = service.refresh(profile, "wiki", existing, Map.of(), false);
+
+    assertThat(result.action()).isEqualTo("model");
+    assertThat(stored().source()).isEqualTo("model");
+  }
+
+  @Test void aFallbackOutlineStaysAFreshFallbackWhileTheModelIsDown() {
+    var existing = pages(1, 3);
+    seed(existing, "fallback");
+    model.outlineReply = null;
+
+    var result = service.refresh(profile, "wiki", existing, Map.of(), false);
+
+    assertThat(result.action()).isEqualTo("fallback");
+    assertThat(model.prompts).hasSize(1);
+    assertThat(stored().sections()).extracting(Section::title).containsExactly("Tools");
+  }
+
+  @Test void theOutlinePromptDropsTheLeastCentralPagesUntilItFitsTheInputBudget() {
+    List<Subject> many = IntStream.rangeClosed(1, 40).mapToObj(i -> new Subject("p" + i, Kind.ENTITY,
+      "A long page title that takes up room in the prompt, number " + i + " ".repeat(60), List.of(), "tool",
+      List.of(), List.of(), List.of(), Set.of("m-p" + i), 5, 100 - i, State.PAGE, null, "sig-p" + i)).toList();
+    model.outlineReply = reply(many);
+    var properties = new PieriaProperties(null, null, new PieriaProperties.Model(null, null, null), null, null, null);
+    var wiki = new WikiProperties(true, 5, 200, 20, 1000, 3000, 30, 0.2, 30);
+    var budgeted = new OutlineService(store, model, new EffectiveConfigResolver(properties, null, wiki));
+
+    var result = budgeted.refresh(profile, "wiki", many, Map.of(), false);
+
+    String prompt = model.prompts.getFirst();
+    assertThat(dev.alvo.pieria.tools.Tokens.estimate(prompt)).isLessThanOrEqualTo(1000);
+    assertThat(prompt).contains("\"p1\"").doesNotContain("\"p40\"");
+    assertThat(result.action()).isEqualTo("model");
+    assertThat(result.outline().pageIds()).hasSize(40);
+    assertThat(result.outline().sections().stream().flatMap(s -> s.subjectIds().stream())).hasSize(40);
   }
 }
