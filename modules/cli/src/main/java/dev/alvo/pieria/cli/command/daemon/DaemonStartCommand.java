@@ -33,7 +33,7 @@ public final class DaemonStartCommand implements Callable<Integer> {
   public Integer call() {
     ManagedStack stack = ManagedStack.locate();
     Optional<DockerCli> docker = DockerCli.locate();
-    if (!ManagedStackCommands.requireSetUp(stack, docker, log) || !ManagedStackCommands.preflight(log)) {
+    if (!ManagedStackCommands.requireSetUp(stack, docker, log) || !ManagedStackCommands.preflight(stack, log)) {
       return 1;
     }
     Optional<String> url = new StackLauncher(docker.orElseThrow(), stack, ComposeTemplate.embedded(), log)

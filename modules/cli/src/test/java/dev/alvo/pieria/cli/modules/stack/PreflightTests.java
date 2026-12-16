@@ -97,7 +97,7 @@ class PreflightTests {
   }
 
   @Test
-  void busyPortFailsUnlessPieriaIsRunningThere() throws IOException {
+  void busyPortFailsUnlessAPieriaContainerPublishesIt() throws IOException {
     try (ServerSocket busy = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
       int port = busy.getLocalPort();
 
@@ -109,11 +109,39 @@ class PreflightTests {
         + "https://github.com/VAlux/pieria/blob/main/docs/DOCKER.md#move-an-existing-native-installation. "
         + "Otherwise stop it and run `pieria setup` again.");
 
+      FakeDocker fake = healthy()
+        .on("ps --filter label=com.docker.compose.project=pieria --filter publish=" + port + " --quiet", 0, "3f2a\n");
+      assertThat(preflight(port).run().ok()).isTrue();
+      assertThat(fake.calls()).contains(
+        "ps --filter label=com.docker.compose.project=pieria --filter publish=" + port + " --quiet");
+    }
+  }
+
+  @Test
+  void crashedDaemonDoesNotLockTheUserOut() throws IOException {
+    try (ServerSocket busy = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+      int port = busy.getLocalPort();
+      // Compose reports a project with an exited daemon and a running console as "exited(1), running(1)".
       FakeDocker.reset()
         .on("version --format*", 0, "28.1.1\n")
         .on("compose version --short", 0, "v2.29.1\n")
-        .on("compose ls*", 0, "[{\"Name\":\"pieria\",\"Status\":\"running(2)\",\"ConfigFiles\":\"/srv/compose.yaml\"}]");
+        .on("compose ls*", 0, "[{\"Name\":\"pieria\",\"Status\":\"exited(1), running(1)\",\"ConfigFiles\":\"/srv/compose.yaml\"}]")
+        .on("ps --filter label=com.docker.compose.project=pieria --filter publish=" + port + " --quiet", 0, "3f2a\n");
+
       assertThat(preflight(port).run().ok()).isTrue();
+    }
+  }
+
+  @Test
+  void engineChecksSkipThePort() throws IOException {
+    try (ServerSocket busy = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+      healthy();
+
+      Preflight.Report report = preflight(busy.getLocalPort()).runEngineChecks();
+
+      assertThat(report.ok()).isTrue();
+      assertThat(report.checks()).extracting(Preflight.Check::name)
+        .containsExactly("Docker command", "Docker engine", "Engine version", "Docker Compose");
     }
   }
 

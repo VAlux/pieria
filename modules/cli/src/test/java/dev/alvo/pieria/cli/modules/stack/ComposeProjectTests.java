@@ -128,6 +128,36 @@ class ComposeProjectTests {
       "ps --all --filter label=com.docker.compose.project=pieria --format {{.Image}}");
   }
 
+  @Test
+  void configuredConsolePortReadsTheMergedConfig() {
+    FakeDocker.reset().on("compose * config --format json", 0, "{\"services\":{"
+      + "\"daemon\":{\"image\":\"x\"},"
+      + "\"console\":{\"ports\":[{\"mode\":\"ingress\",\"host_ip\":\"127.0.0.1\",\"target\":8080,"
+      + "\"published\":\"18077\",\"protocol\":\"tcp\"}]}}}");
+
+    assertThat(project().configuredConsolePort()).hasValue(18077);
+  }
+
+  @Test
+  void configuredConsolePortIsEmptyWhenConfigFailsOrPublishesNothing() {
+    FakeDocker.reset().on("compose * config --format json", 1, "no configuration file provided");
+    assertThat(project().configuredConsolePort()).isEmpty();
+
+    FakeDocker.reset().on("compose * config --format json", 0, "{\"services\":{\"console\":{}}}");
+    assertThat(project().configuredConsolePort()).isEmpty();
+  }
+
+  @Test
+  void publishesPortAsksForTheProjectsContainersOnThatPort() {
+    FakeDocker fake = FakeDocker.reset()
+      .on("ps --filter label=com.docker.compose.project=pieria --filter publish=8077 --quiet", 0, "3f2a\n");
+    DockerCli docker = DockerCli.locate().orElseThrow();
+
+    assertThat(ComposeProject.publishesPort(docker, 8077)).isTrue();
+    assertThat(ComposeProject.publishesPort(docker, 9000)).isFalse();
+    assertThat(fake.calls()).hasSize(2);
+  }
+
   private Optional<String> consoleUrlFor(int exit, String output) {
     FakeDocker.reset().on("compose * port console 8080", exit, output);
     return project().consoleUrl();

@@ -54,12 +54,32 @@ public final class Preflight {
     this.port = port;
   }
 
-  /** The checks for this machine, against the console's fixed loopback port. */
-  public static Preflight forThisMachine() {
-    return new Preflight(DockerCli.locate(), OsFamily.detect(), CONSOLE_PORT);
+  /** The checks for this machine, against the loopback port the console publishes. */
+  public static Preflight forThisMachine(int port) {
+    return new Preflight(DockerCli.locate(), OsFamily.detect(), port);
   }
 
+  /** Every check, including that the console's port is free or already Pieria's. */
   public Report run() {
+    Report engine = runEngineChecks();
+    if (!engine.ok()) {
+      return engine;
+    }
+    List<Check> checks = new ArrayList<>(engine.checks());
+    String portName = "Port " + port;
+    if (portFree() || ComposeProject.publishesPort(docker.orElseThrow(), port)) {
+      checks.add(pass(portName));
+    } else {
+      checks.add(fail(portName, "Something other than Pieria's containers is listening on 127.0.0.1:" + port
+        + ". If it is an older native Pieria daemon, see "
+        + "https://github.com/VAlux/pieria/blob/main/docs/DOCKER.md#move-an-existing-native-installation. "
+        + "Otherwise stop it and run `pieria setup` again."));
+    }
+    return new Report(checks);
+  }
+
+  /** The checks that Docker and Compose can run Pieria, without the port: for commands that bind none. */
+  public Report runEngineChecks() {
     List<Check> checks = new ArrayList<>();
     if (docker.isEmpty()) {
       checks.add(fail("Docker command", missingDocker()));
@@ -99,16 +119,6 @@ public final class Preflight {
       return new Report(checks);
     }
     checks.add(pass("Docker Compose"));
-
-    String portName = "Port " + port;
-    if (portFree() || ComposeProject.find(cli).map(ExistingProject::running).orElse(false)) {
-      checks.add(pass(portName));
-    } else {
-      checks.add(fail(portName, "Something other than Pieria's containers is listening on 127.0.0.1:" + port
-        + ". If it is an older native Pieria daemon, see "
-        + "https://github.com/VAlux/pieria/blob/main/docs/DOCKER.md#move-an-existing-native-installation. "
-        + "Otherwise stop it and run `pieria setup` again."));
-    }
     return new Report(checks);
   }
 

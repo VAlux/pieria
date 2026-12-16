@@ -37,7 +37,7 @@ public final class DaemonLogsCommand implements Callable<Integer> {
     Optional<DockerCli> docker = DockerCli.locate();
     if (!ManagedStackCommands.requireSetUp(stack, docker, log) || docker.isEmpty()) {
       if (docker.isEmpty() && stack.isSetUp()) {
-        ManagedStackCommands.preflight(log);
+        ManagedStackCommands.engineChecks(log);
       }
       return 1;
     }

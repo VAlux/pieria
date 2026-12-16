@@ -59,7 +59,8 @@ public final class SetupCommand implements Callable<Integer> {
 
   @Override
   public Integer call() {
-    Preflight.Report report = Preflight.forThisMachine().run();
+    ManagedStack stack = ManagedStack.locate();
+    Preflight.Report report = Preflight.forThisMachine(ManagedStackCommands.consolePort(stack)).run();
     if (check) {
       report.checks().forEach(result -> log.info(result.ok() ? "✓ {}" : "✗ {}: {}", result.name(), result.detail()));
       return report.ok() ? 0 : 1;
@@ -71,7 +72,6 @@ public final class SetupCommand implements Callable<Integer> {
     }
 
     DockerCli docker = DockerCli.locate().orElseThrow();
-    ManagedStack stack = ManagedStack.locate();
     Optional<ExistingProject> existing = ComposeProject.find(docker);
     if (existing.isPresent() && existing.get().directory() != null && !existing.get().managedBy(stack.directory())) {
       if (!adopt(stack, existing.get().directory())) {

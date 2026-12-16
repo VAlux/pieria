@@ -27,7 +27,7 @@ public final class DaemonRestartCommand implements Callable<Integer> {
   public Integer call() {
     ManagedStack stack = ManagedStack.locate();
     Optional<DockerCli> docker = DockerCli.locate();
-    if (!ManagedStackCommands.requireSetUp(stack, docker, log) || !ManagedStackCommands.preflight(log)) {
+    if (!ManagedStackCommands.requireSetUp(stack, docker, log) || !ManagedStackCommands.engineChecks(log)) {
       return 1;
     }
     int code = new ComposeProject(docker.orElseThrow(), stack.directory()).restart("daemon");

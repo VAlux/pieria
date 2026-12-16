@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
  * The {@code pieria} Compose project in the directory this CLI manages. Every call names that
@@ -112,6 +113,38 @@ public final class ComposeProject {
       host = "127.0.0.1";
     }
     return Optional.of("http://" + host + ":" + port);
+  }
+
+  /**
+   * The host port the console publishes in the merged configuration ({@code compose.yaml} plus the
+   * user's override), so checks follow a port the user moved. Empty when Compose cannot say.
+   */
+  public OptionalInt configuredConsolePort() {
+    CommandRunner.Result result = docker.capture(args("config", "--format", "json"));
+    if (!result.ok()) {
+      return OptionalInt.empty();
+    }
+    JsonNode config = readTree(result.output().strip());
+    if (config == null) {
+      return OptionalInt.empty();
+    }
+    for (JsonNode port : config.path("services").path("console").path("ports")) {
+      if (port.path("target").asInt(-1) == 8080) {
+        try {
+          return OptionalInt.of(Integer.parseInt(port.path("published").asString("").strip()));
+        } catch (NumberFormatException e) {
+          return OptionalInt.empty();
+        }
+      }
+    }
+    return OptionalInt.empty();
+  }
+
+  /** Whether a container of the {@code pieria} project publishes {@code port}, running or restarting. */
+  public static boolean publishesPort(DockerCli docker, int port) {
+    CommandRunner.Result result = docker.capture(List.of("ps", "--filter", "label=com.docker.compose.project=" + NAME,
+      "--filter", "publish=" + port, "--quiet"));
+    return result.ok() && !result.output().isBlank();
   }
 
   /** The {@code pieria} project Docker knows about, wherever it runs from, if there is one. */

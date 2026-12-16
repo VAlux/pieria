@@ -55,6 +55,8 @@ class SetupCommandTests {
       .on("version --format*", 0, "28.1.1\n")
       .on("compose version --short", 0, "v2.29.1\n")
       .on("compose ls*", 0, lsJson)
+      // The pieria project's console publishes the port, so the port check counts it as Pieria's.
+      .on("ps --filter label=com.docker.compose.project=pieria --filter publish=* --quiet", 0, "3f2a\n")
       .on("ps --all --filter*", 0, images)
       .on("compose * port console 8080", 0, hostPort(url) + "\n")
       .on("compose * ps --all", 0, "NAME              STATUS\npieria-daemon-1   Exited (1)\n")
@@ -163,6 +165,7 @@ class SetupCommandTests {
         .on("version --format*", 0, "28.1.1\n")
         .on("compose version --short", 0, "v2.29.1\n")
         .on("compose ls*", 0, ls(managed, "running(2)"))
+        .on("ps --filter label=com.docker.compose.project=pieria --filter publish=* --quiet", 0, "3f2a\n")
         .on("compose * port console 8080", 0, hostPort(daemon.baseUrl()) + "\n");
 
       CliRun.Captured out = CliRun.run(new SetupCommand());

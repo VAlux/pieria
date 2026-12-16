@@ -49,6 +49,8 @@ class LifecycleCommandTests {
       .on("version --format*", 0, "28.1.1\n")
       .on("compose version --short", 0, "v2.29.1\n")
       .on("compose ls*", 0, lsJson)
+      // The pieria project's console publishes the port, so the port check counts it as Pieria's.
+      .on("ps --filter label=com.docker.compose.project=pieria --filter publish=* --quiet", 0, "3f2a\n")
       .on("compose * port console 8080", 0, url.substring("http://".length()) + "\n");
   }
 
@@ -112,7 +114,27 @@ class LifecycleCommandTests {
 
     assertThat(out.code()).isEqualTo(1);
     assertThat(out.stderr()).contains("Docker is installed but not running.");
-    assertThat(composeVerbs(fake)).isEmpty();
+    assertThat(composeVerbs(fake)).noneMatch(verb -> verb.startsWith("up"));
+  }
+
+  @Test
+  void startChecksThePortTheConsolePublishes() throws IOException {
+    setUp("x\n");
+    try (java.net.ServerSocket busy = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+      int port = busy.getLocalPort();
+      // Nothing of Pieria's publishes the port: another program holds it.
+      FakeDocker fake = FakeDocker.reset()
+        .on("version --format*", 0, "28.1.1\n")
+        .on("compose version --short", 0, "v2.29.1\n")
+        .on("compose * config --format json", 0, "{\"services\":{\"console\":{\"ports\":[{\"target\":8080,"
+          + "\"published\":\"" + port + "\"}]}}}");
+
+      CliRun.Captured out = CliRun.run(new DaemonStartCommand());
+
+      assertThat(out.code()).isEqualTo(1);
+      assertThat(out.stderr()).contains("listening on 127.0.0.1:" + port);
+      assertThat(composeVerbs(fake)).doesNotContain("up -d --pull missing");
+    }
   }
 
   @Test
