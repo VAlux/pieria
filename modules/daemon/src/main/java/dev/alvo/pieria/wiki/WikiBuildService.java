@@ -152,7 +152,7 @@ public class WikiBuildService {
       Outline outline = w.outline(profile.id()).orElse(null);
       if (outline == null) return new Home(null, null);
       Map<String, Subject> byId = new HashMap<>();
-      w.subjects(profile.id()).forEach(s -> byId.put(s.id(), s));
+      w.pages(profile.id()).forEach(s -> byId.put(s.id(), s));
       String signature = WikiArticleWriter.homeSignature(
         WikiArticleWriter.homePages(outline.sections(), byId).values());
       return new Home(w.currentArticle(profile.id(), WikiArticleWriter.HOME).orElse(null), signature);

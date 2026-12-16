@@ -81,6 +81,12 @@ public final class WikiData {
       String origin,
       List<TemporalValidity> validity) {}
 
+  /**
+   * The newest stored article of a subject, without its body or evidence: enough to tell whether it is
+   * current. {@code suppressed} when a memory it was written from has been forgotten.
+   */
+  public record ArticleHead(String subjectSignature, boolean suppressed, ServedBy generatedBy) {}
+
   /** A written article and the subject signature it was written from. */
   public record Article(
       String id,

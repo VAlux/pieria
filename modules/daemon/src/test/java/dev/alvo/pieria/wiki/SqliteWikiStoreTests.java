@@ -193,7 +193,7 @@ class SqliteWikiStoreTests {
     store.writeWiki(w -> { w.replaceSubjects(profile, List.of(s), AT); return null; });
     Article written = article("a1", "s-ukraine", m1);
 
-    store.writeWiki(w -> { w.saveArticle(profile, written); return null; });
+    store.writeWiki(w -> { w.saveArticle(profile, written, List.of()); return null; });
 
     assertThat(written.evidence().getFirst().validity()).isNotEmpty();
     assertThat(current("s-ukraine")).contains(written);
@@ -207,7 +207,7 @@ class SqliteWikiStoreTests {
     Memory m1 = fact("Kyiv is the capital");
     Article older = article("a1", "s", m1);
     Article newer = new Article("a2", "s", "Newer.[^E1]", older.evidence(), "sig-2", null, AT.plusSeconds(5));
-    store.writeWiki(w -> { w.saveArticle(profile, newer); w.saveArticle(profile, older); return null; });
+    store.writeWiki(w -> { w.saveArticle(profile, newer, List.of()); w.saveArticle(profile, older, List.of()); return null; });
 
     assertThat(current("s")).contains(newer);
   }
@@ -215,7 +215,7 @@ class SqliteWikiStoreTests {
   @Test void forgettingACitedMemorySuppressesTheArticleAndLeavesItsSubjects() {
     Memory m1 = fact("Kyiv is the capital"), m2 = fact("Lviv is in the west");
     Subject s = subject("s-ukraine", "Ukraine", List.of(), Set.of(m1.id(), m2.id()), 1);
-    store.writeWiki(w -> { w.replaceSubjects(profile, List.of(s), AT); w.saveArticle(profile, article("a1", "s-ukraine", m1)); return null; });
+    store.writeWiki(w -> { w.replaceSubjects(profile, List.of(s), AT); w.saveArticle(profile, article("a1", "s-ukraine", m1), List.of()); return null; });
 
     store.forgetMemory(profile, m1.id());
 
@@ -231,7 +231,7 @@ class SqliteWikiStoreTests {
     Article written = article("a1", "s", m1);
     store.forgetMemory(profile, m1.id());
 
-    store.writeWiki(w -> { w.saveArticle(profile, written); return null; });
+    store.writeWiki(w -> { w.saveArticle(profile, written, List.of()); return null; });
 
     assertThat(current("s")).isEmpty();
     assertThat(jdbc.sql("SELECT body FROM wiki_articles WHERE id='a1'").query(String.class).single()).isEmpty();
@@ -270,6 +270,119 @@ class SqliteWikiStoreTests {
   private Memory keyed(String content, String from) {
     return store.store(profile, Memory.of(MemoryType.FACT, content, "s", "capital", "{}")
       .withValidity(Instant.parse(from), null, content)).stored();
+  }
+
+  private Subject withState(Subject s, State state, String parent) {
+    return new Subject(s.id(), s.kind(), s.title(), s.aliases(), s.entityType(), s.entityIds(), s.clusterIds(),
+      s.synthesisIds(), s.memoryIds(), s.support(), s.centrality(), state, parent, s.signature());
+  }
+
+  private void save(Article article, List<String> consulted) {
+    store.writeWiki(w -> { w.saveArticle(profile, article, consulted); return null; });
+  }
+
+  private List<String> rows(String sql) { return jdbc.sql(sql).query(String.class).list(); }
+
+  @Test void savingAnArticleReplacesTheSubjectsEarlierArticlesAndTheirCitations() {
+    Memory m1 = fact("Kyiv is the capital"), m2 = fact("Lviv is in the west");
+    save(article("a1", "s", m1), List.of());
+    save(article("a0", "other", m1), List.of());
+    Article newer = new Article("a2", "s", "Newer.[^E1]", article("x", "s", m2).evidence(), "sig-2", null, AT.plusSeconds(5));
+
+    save(newer, List.of());
+
+    assertThat(current("s")).contains(newer);
+    assertThat(rows("SELECT id FROM wiki_articles ORDER BY id")).containsExactly("a0", "a2");
+    assertThat(rows("SELECT article_id||':'||memory_id FROM wiki_article_citations ORDER BY article_id"))
+      .containsExactly("a0:" + m1.id(), "a2:" + m2.id());
+  }
+
+  @Test void everyConsultedMemoryIsRecordedSoForgettingAnUncitedOneSuppressesTheArticle() {
+    Memory cited = fact("Kyiv is the capital"), uncited = fact("Lviv is in the west");
+    save(article("a1", "s", cited), List.of(cited.id(), uncited.id()));
+    assertThat(rows("SELECT memory_id FROM wiki_article_citations WHERE article_id='a1'"))
+      .containsExactlyInAnyOrder(cited.id(), uncited.id());
+
+    store.forgetMemory(profile, uncited.id());
+
+    assertThat(current("s")).isEmpty();
+  }
+
+  @Test void replaceSubjectsDropsTheArticlesOfVanishedSubjectsButKeepsHome() {
+    Memory m1 = fact("Kyiv is the capital"), m2 = fact("Python has a GIL");
+    Subject a = subject("s-a", "Ukraine", List.of(), Set.of(m1.id()), 2);
+    Subject b = subject("s-b", "Python", List.of(), Set.of(m2.id()), 1);
+    store.writeWiki(w -> { w.replaceSubjects(profile, List.of(a, b), AT); return null; });
+    save(article("a-a", "s-a", m1), List.of());
+    save(article("a-b", "s-b", m2), List.of());
+    save(article("a-home", WikiArticleWriter.HOME, m1), List.of());
+
+    store.writeWiki(w -> { w.replaceSubjects(profile, List.of(a), AT.plusSeconds(60)); return null; });
+
+    assertThat(rows("SELECT id FROM wiki_articles ORDER BY id")).containsExactly("a-a", "a-home");
+    assertThat(rows("SELECT DISTINCT article_id FROM wiki_article_citations ORDER BY article_id")).containsExactly("a-a", "a-home");
+  }
+
+  @Test void anUnchangedSubjectSetIsNotRewrittenButIsRestamped() {
+    Memory m1 = fact("Kyiv is the capital");
+    Subject a = subject("s-a", "Ukraine", List.of("ua"), Set.of(m1.id()), 2);
+    store.writeWiki(w -> { w.replaceSubjects(profile, List.of(a), AT); return null; });
+    jdbc.sql("CREATE TABLE subject_writes(n INTEGER)").update();
+    jdbc.sql("CREATE TRIGGER subject_write AFTER INSERT ON wiki_subjects BEGIN INSERT INTO subject_writes VALUES(1); END").update();
+
+    store.writeWiki(w -> { w.replaceSubjects(profile, List.of(a), AT.plusSeconds(60)); return null; });
+
+    assertThat(jdbc.sql("SELECT COUNT(*) FROM subject_writes").query(Integer.class).single()).isZero();
+    assertThat(resolvedAt()).isEqualTo(AT.plusSeconds(60));
+    assertThat(search("ua")).containsExactly("s-a");
+
+    Subject moved = new Subject(a.id(), a.kind(), a.title(), a.aliases(), a.entityType(), a.entityIds(), a.clusterIds(),
+      a.synthesisIds(), a.memoryIds(), a.support(), 3.0, a.state(), a.parentId(), a.signature());
+    store.writeWiki(w -> { w.replaceSubjects(profile, List.of(moved), AT.plusSeconds(120)); return null; });
+    assertThat(jdbc.sql("SELECT COUNT(*) FROM subject_writes").query(Integer.class).single()).isEqualTo(1);
+    assertThat(subjects()).containsExactly(moved);
+  }
+
+  @Test void replaceSubjectsWritesMoreRowsThanOneStatementHolds() {
+    Memory m1 = fact("Kyiv is the capital"), m2 = fact("Lviv is in the west");
+    List<Subject> many = java.util.stream.IntStream.range(0, 1201)
+      .mapToObj(i -> subject("s-%04d".formatted(i), "Subject " + i, List.of("alias" + i), Set.of(m1.id(), m2.id()), 1201 - i))
+      .toList();
+
+    store.writeWiki(w -> { w.replaceSubjects(profile, many, AT); return null; });
+
+    assertThat(subjects()).isEqualTo(many);
+    assertThat(jdbc.sql("SELECT COUNT(*) FROM wiki_subject_memories").query(Integer.class).single()).isEqualTo(2402);
+    assertThat(search("alias1200")).containsExactly("s-1200");
+  }
+
+  @Test void pagesGlossaryCountsAndSignaturesReadOnlyWhatTheyName() {
+    Memory m1 = fact("Kyiv is the capital"), m2 = fact("Lviv is in the west"), m3 = fact("Odesa is a port");
+    Subject page = subject("s-page", "Ukraine", List.of(), Set.of(m1.id(), m2.id()), 3);
+    Subject other = subject("s-other", "Poland", List.of(), Set.of(m3.id()), 2);
+    Subject glossary = withState(subject("s-gloss", "Kyiv", List.of(), Set.of(m1.id()), 1), State.GLOSSARY, "s-page");
+    Subject elsewhere = withState(subject("s-else", "Krakow", List.of(), Set.of(m3.id()), 1), State.GLOSSARY, "s-other");
+    Subject hidden = withState(subject("s-hidden", "Odesa", List.of(), Set.of(m3.id()), 0.5), State.HIDDEN, null);
+    store.writeWiki(w -> { w.replaceSubjects(profile, List.of(page, other, glossary, elsewhere, hidden), AT); return null; });
+
+    assertThat(store.<List<Subject>>readWiki(w -> w.pages(profile))).containsExactly(page, other);
+    assertThat(store.<Map<String, String>>readWiki(w -> w.pageSignatures(profile)))
+      .containsExactly(Map.entry("s-page", "sig-s-page"), Map.entry("s-other", "sig-s-other"));
+    assertThat(store.<Map<State, Integer>>readWiki(w -> w.stateCounts(profile)))
+      .isEqualTo(Map.of(State.PAGE, 2, State.GLOSSARY, 2, State.HIDDEN, 1));
+    assertThat(store.<List<Subject>>readWiki(w -> w.glossary(profile, "s-page"))).containsExactly(glossary);
+  }
+
+  @Test void articleHeadsAreTheNewestArticleOfEachSubjectWithoutItsEvidence() {
+    Memory m1 = fact("Kyiv is the capital"), m2 = fact("Lviv is in the west");
+    save(article("a1", "s1", m1), List.of());
+    save(article("a2", "s2", m2), List.of());
+    store.forgetMemory(profile, m2.id());
+
+    Map<String, ArticleHead> heads = store.readWiki(w -> w.articleHeads(profile));
+
+    assertThat(heads).isEqualTo(Map.of("s1", new ArticleHead("sig-s1", false, SERVED),
+      "s2", new ArticleHead("sig-s2", true, SERVED)));
   }
 
   @Test void outlineRoundTrips() {

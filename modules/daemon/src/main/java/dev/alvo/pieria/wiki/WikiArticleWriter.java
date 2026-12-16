@@ -88,8 +88,9 @@ public class WikiArticleWriter {
     ServedBy served = usage.servedBy(Slot.BIG).stream().reduce((first, second) -> second).orElse(null);
     Article article = new Article(UUID.randomUUID().toString(), subjectId, body, used, plan.signature(), served,
       Instant.now());
+    List<String> consulted = plan.input().evidence().stream().map(EvidenceItem::memoryId).filter(m -> m != null).toList();
     store.writeWiki(w -> {
-      w.saveArticle(profileId, article);
+      w.saveArticle(profileId, article, consulted);
       return null;
     });
     return article;
@@ -100,9 +101,8 @@ public class WikiArticleWriter {
     Context context = store.readWiki(w -> {
       Subject subject = w.subject(profileId, subjectId).orElseThrow(() -> new WikiException(404, "subject_not_found"));
       Outline outline = w.outline(profileId).orElse(null);
-      List<Subject> all = w.subjects(profileId);
       Map<String, Subject> byId = new LinkedHashMap<>();
-      all.forEach(s -> byId.put(s.id(), s));
+      w.pages(profileId).forEach(s -> byId.put(s.id(), s));
       // Pages in the subject's own section come first, then the rest of the outline.
       List<String> ordered = new ArrayList<>();
       if (outline != null) {
@@ -114,7 +114,8 @@ public class WikiArticleWriter {
       }
       List<LinkTarget> links = ordered.stream().filter(id -> !id.equals(subjectId) && byId.containsKey(id))
         .limit(MAX_LINKS).map(id -> new LinkTarget(id, byId.get(id).title())).toList();
-      List<LinkTarget> glossary = all.stream().filter(s -> s.state() == State.GLOSSARY && !s.id().equals(subjectId))
+      // Only this page's own glossary entries: the article may mention them, never another page's.
+      List<LinkTarget> glossary = w.glossary(profileId, subjectId).stream()
         .limit(MAX_GLOSSARY).map(s -> new LinkTarget(s.id(), s.title())).toList();
       return new Context(subject, links, glossary);
     });
@@ -128,7 +129,7 @@ public class WikiArticleWriter {
     Context context = store.readWiki(w -> {
       Outline outline = w.outline(profileId).orElseThrow(() -> new WikiException(409, "no_outline"));
       Map<String, Subject> byId = new LinkedHashMap<>();
-      w.subjects(profileId).forEach(s -> byId.put(s.id(), s));
+      w.pages(profileId).forEach(s -> byId.put(s.id(), s));
       Map<String, Subject> pages = homePages(outline.sections(), byId);
       List<EvidenceItem> items = new ArrayList<>();
       Set<String> used = new LinkedHashSet<>();
@@ -203,7 +204,7 @@ public class WikiArticleWriter {
     }
   }
 
-  /** The outline's pages that exist among {@code subjects}, each once, in outline order. */
+  /** The outline's pages that exist among {@code subjects} (the page subjects), each once, in outline order. */
   static Map<String, Subject> homePages(List<Section> sections, Map<String, Subject> subjects) {
     Map<String, Subject> pages = new LinkedHashMap<>();
     for (String id : flatten(sections)) {

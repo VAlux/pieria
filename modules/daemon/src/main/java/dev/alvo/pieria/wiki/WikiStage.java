@@ -10,7 +10,7 @@ import dev.alvo.pieria.ingestion.IngestProgressListener;
 import dev.alvo.pieria.model.ModelUnavailableException;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.task.TaskCancelledException;
-import dev.alvo.pieria.wiki.WikiData.Article;
+import dev.alvo.pieria.wiki.WikiData.ArticleHead;
 import dev.alvo.pieria.wiki.WikiData.ClusterStat;
 import dev.alvo.pieria.wiki.WikiData.EntityStat;
 import dev.alvo.pieria.wiki.WikiData.Refreshed;
@@ -127,7 +127,7 @@ public class WikiStage {
       return;
     }
 
-    List<String> queue = queue(profileId, subjects, pages, refreshed, articleLimit, tally);
+    List<String> queue = queue(profileId, pages, refreshed, articleLimit, tally);
     for (int i = 0; i < queue.size(); i++) {
       tally.stopped = next(profileId, profileName, queue.get(i), i, queue.size(), wake, lane, tally);
       if (tally.stopped != null) {
@@ -142,15 +142,16 @@ public class WikiStage {
    * Home first when its signature moved, then the stale or missing pages in centrality order, cut to
    * {@code articleLimit} (none at all, Home included, for 0); the stale pages the limit leaves out are counted as pending.
    */
-  private List<String> queue(String profileId, List<Subject> subjects, List<Subject> pages, Refreshed refreshed,
+  private List<String> queue(String profileId, List<Subject> pages, Refreshed refreshed,
                              int articleLimit, Tally tally) {
     Map<String, Subject> byId = new HashMap<>();
-    subjects.forEach(s -> byId.put(s.id(), s));
+    pages.forEach(s -> byId.put(s.id(), s));
     String home = WikiArticleWriter.homeSignature(
       WikiArticleWriter.homePages(refreshed.outline().sections(), byId).values());
+    Map<String, ArticleHead> heads = store.readWiki(w -> w.articleHeads(profileId));
     record Current(boolean homeStale, List<String> stalePages) {}
-    Current current = store.readWiki(w -> new Current(stale(w, profileId, WikiArticleWriter.HOME, home),
-      pages.stream().filter(p -> stale(w, profileId, p.id(), p.signature())).map(Subject::id).toList()));
+    Current current = new Current(stale(heads, WikiArticleWriter.HOME, home),
+      pages.stream().filter(p -> stale(heads, p.id(), p.signature())).map(Subject::id).toList());
     List<String> queue = new ArrayList<>();
     // A limit of zero resolves and outlines only; it leaves Home alone too.
     if (current.homeStale() && articleLimit > 0) {
@@ -162,9 +163,10 @@ public class WikiStage {
     return queue;
   }
 
-  private static boolean stale(WikiRepository wiki, String profileId, String subjectId, String signature) {
-    return wiki.currentArticle(profileId, subjectId).map(Article::subjectSignature)
-      .map(stored -> !stored.equals(signature)).orElse(true);
+  /** Missing, suppressed or written from another signature. */
+  private static boolean stale(Map<String, ArticleHead> heads, String subjectId, String signature) {
+    ArticleHead head = heads.get(subjectId);
+    return head == null || head.suppressed() || !head.subjectSignature().equals(signature);
   }
 
   /**

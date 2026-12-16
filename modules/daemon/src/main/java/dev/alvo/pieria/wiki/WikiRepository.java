@@ -2,10 +2,12 @@ package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.wiki.WikiData.Article;
+import dev.alvo.pieria.wiki.WikiData.ArticleHead;
 import dev.alvo.pieria.wiki.WikiData.ClusterStat;
 import dev.alvo.pieria.wiki.WikiData.EntityStat;
 import dev.alvo.pieria.wiki.WikiData.Outline;
 import dev.alvo.pieria.wiki.WikiData.PastValue;
+import dev.alvo.pieria.wiki.WikiData.State;
 import dev.alvo.pieria.wiki.WikiData.Subject;
 import dev.alvo.pieria.wiki.WikiData.VisibleMemory;
 import java.time.Instant;
@@ -32,7 +34,23 @@ public interface WikiRepository {
 
   Optional<Subject> subject(String profileId, String id);
 
-  /** Replaces the profile's whole subject set, its memory index and its search index. */
+  /** The page subjects with their memories, by centrality descending, then id. */
+  List<Subject> pages(String profileId);
+
+  /** Each page subject's id and signature, without reading memberships. */
+  Map<String, String> pageSignatures(String profileId);
+
+  /** How many subjects are in each state; a state with none is absent. */
+  Map<State, Integer> stateCounts(String profileId);
+
+  /** The glossary subjects whose parent is {@code parentId}, by centrality descending, then id. */
+  List<Subject> glossary(String profileId, String parentId);
+
+  /**
+   * Replaces the profile's whole subject set, its memory index and its search index, and drops the
+   * articles of subjects that no longer exist (Home's excepted). An unchanged set only restamps
+   * {@code resolvedAt}.
+   */
   void replaceSubjects(String profileId, List<Subject> subjects, Instant resolvedAt);
 
   /** When the subjects were last resolved; null if never. */
@@ -45,8 +63,15 @@ public interface WikiRepository {
   /** The subject's newest article, empty when none exists or the newest one is suppressed. */
   Optional<Article> currentArticle(String profileId, String subjectId);
 
-  /** Stores the article and a citation for every evidence memory. */
-  void saveArticle(String profileId, Article article);
+  /** The newest stored article of each subject that has one, by subject id; suppressed ones included. */
+  Map<String, ArticleHead> articleHeads(String profileId);
+
+  /**
+   * Stores the article as its subject's only one, replacing the earlier ones, with a citation row for every
+   * memory in its evidence and in {@code consulted} (every memory the model was shown), so that forgetting
+   * any of them suppresses it.
+   */
+  void saveArticle(String profileId, Article article, Collection<String> consulted);
 
   /** Subject ids matching an FTS5 MATCH expression over titles and aliases. */
   List<String> searchSubjects(String profileId, String ftsMatch, int limit);

@@ -15,6 +15,7 @@ import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.tools.FtsQuery;
 import dev.alvo.pieria.wiki.WikiData.Article;
+import dev.alvo.pieria.wiki.WikiData.ArticleHead;
 import dev.alvo.pieria.wiki.WikiData.EvidenceItem;
 import dev.alvo.pieria.wiki.WikiData.Outline;
 import dev.alvo.pieria.wiki.WikiData.State;
@@ -57,53 +58,62 @@ public class WikiService {
     this.builds = builds;
   }
 
-  /** What one read sees: the subjects, the outline and the profile's current articles by subject id. */
-  private record View(Profile profile, List<Subject> subjects, Map<String, Subject> byId, Outline outline,
-                      Map<String, Article> articles, Set<String> writing, boolean building) {
+  /**
+   * What one read sees: the page subjects, the outline and the newest unsuppressed article of each subject that
+   * has one.
+   */
+  private record View(Profile profile, Map<String, Subject> pages, Outline outline, Map<String, ArticleHead> articles,
+                      Set<String> writing, boolean building) {
 
     Card card(Subject s) {
       return card(s.id(), s.title(), s.kind().wire(), s.support(), s.signature());
     }
 
     Card home() {
-      List<Subject> pages = outline == null ? List.of()
-        : WikiArticleWriter.homePages(outline.sections(), byId).values().stream().toList();
-      String signature = outline == null ? null : WikiArticleWriter.homeSignature(pages);
-      return card(WikiArticleWriter.HOME, "Home", "home", pages.size(), signature);
+      List<Subject> homePages = outline == null ? List.of()
+        : WikiArticleWriter.homePages(outline.sections(), pages).values().stream().toList();
+      String signature = outline == null ? null : WikiArticleWriter.homeSignature(homePages);
+      return card(WikiArticleWriter.HOME, "Home", "home", homePages.size(), signature);
     }
 
     private Card card(String id, String title, String kind, int support, String signature) {
-      Article article = articles.get(id);
-      String state = article == null ? ABSENT : article.subjectSignature().equals(signature) ? CURRENT : STALE;
+      ArticleHead article = articles.get(id);
+      String state = articleState(article, signature);
       if (writing.contains(id) || building && !CURRENT.equals(state)) state = WRITING;
       GeneratedBy by = article == null || article.generatedBy() == null ? null : article.generatedBy().toGeneratedBy();
       return new Card(id, title, kind, support, state, by);
     }
   }
 
+  private static String articleState(ArticleHead article, String signature) {
+    return article == null ? ABSENT : article.subjectSignature().equals(signature) ? CURRENT : STALE;
+  }
+
   public Overview overview(String name) {
     Profile profile = profile(name);
     if (!enabled(profile)) return new Overview(false, null, List.of(), null);
-    View view = view(profile);
+    View view = store.readWiki(w -> view(w, profile));
     List<Section> sections = view.outline() == null ? List.of() : sections(view.outline().sections(), view);
     return new Overview(true, view.home(), sections, view.outline() == null ? null : view.outline().source());
   }
 
+  /** Counts read in SQL: no membership and no article body or evidence is loaded. */
   public Status status(String name) {
     Profile profile = profile(name);
     if (!enabled(profile)) return new Status(false, null, 0, 0, 0, 0, 0, 0, null, List.of());
-    View plain = view(profile);
+    record Read(Map<State, Integer> counts, Map<String, String> pages, Map<String, ArticleHead> articles,
+                Outline outline, java.time.Instant resolvedAt) {}
+    Read read = store.readWiki(w -> new Read(w.stateCounts(profile.id()), w.pageSignatures(profile.id()),
+      current(w.articleHeads(profile.id())), w.outline(profile.id()).orElse(null), w.resolvedAt(profile.id())));
     // Counts follow what each article is, not whether a task is running for it.
-    View view = new View(plain.profile(), plain.subjects(), plain.byId(), plain.outline(), plain.articles(), Set.of(),
-      false);
-    List<Subject> pages = plain.subjects().stream().filter(s -> s.state() == State.PAGE).toList();
-    Map<String, Long> states = pages.stream().collect(Collectors.groupingBy(s -> view.card(s).article(),
-      Collectors.counting()));
-    return new Status(true, store.readWiki(w -> w.resolvedAt(profile.id())), plain.subjects().size(), pages.size(),
-      (int) plain.subjects().stream().filter(s -> s.state() == State.GLOSSARY).count(),
+    Map<String, Long> states = read.pages().entrySet().stream()
+      .collect(Collectors.groupingBy(e -> articleState(read.articles().get(e.getKey()), e.getValue()), Collectors.counting()));
+    int subjects = read.counts().values().stream().mapToInt(Integer::intValue).sum();
+    return new Status(true, read.resolvedAt(), subjects, read.counts().getOrDefault(State.PAGE, 0),
+      read.counts().getOrDefault(State.GLOSSARY, 0),
       states.getOrDefault(CURRENT, 0L).intValue(), states.getOrDefault(STALE, 0L).intValue(),
-      states.getOrDefault(ABSENT, 0L).intValue(), plain.outline() == null ? null : plain.outline().source(),
-      List.copyOf(plain.writing()));
+      states.getOrDefault(ABSENT, 0L).intValue(), read.outline() == null ? null : read.outline().source(),
+      List.copyOf(builds.writing(profile.id())));
   }
 
   /**
@@ -115,26 +125,32 @@ public class WikiService {
   public Page page(String name, String id) {
     Profile profile = profile(name);
     if (!enabled(profile)) throw new WikiException(404, "subject_not_found");
-    View view = view(profile);
     boolean home = WikiArticleWriter.HOME.equals(id);
-    Subject subject = view.byId().get(id);
-    if (subject == null && !home) throw new WikiException(404, "subject_not_found");
-    Article article = view.articles().get(id);
+    record Read(View view, Subject subject, Article article, Subject parent, List<Subject> glossary) {}
+    Read read = store.readWiki(w -> {
+      Subject subject = home ? null : w.subject(profile.id(), id).orElse(null);
+      if (subject == null && !home) return null;
+      Subject parent = subject == null || subject.parentId() == null ? null
+        : w.subject(profile.id(), subject.parentId()).orElse(null);
+      List<Subject> glossary = home ? List.of() : w.glossary(profile.id(), id);
+      return new Read(view(w, profile), subject, w.currentArticle(profile.id(), id).orElse(null), parent, glossary);
+    });
+    if (read == null) throw new WikiException(404, "subject_not_found");
+    View view = read.view();
+    Article article = read.article();
     List<Citation> citations = article == null ? List.of() : citations(profile.id(), article);
     String body = article == null ? null : article.body();
     var written = article == null ? null : article.createdAt();
     if (home) {
       return new Page(view.home(), List.of(), body, written, citations, null, List.of(), List.of());
     }
-    Card parent = subject.parentId() == null || !view.byId().containsKey(subject.parentId()) ? null
-      : view.card(view.byId().get(subject.parentId()));
-    List<Card> glossary = view.subjects().stream()
-      .filter(s -> s.state() == State.GLOSSARY && id.equals(s.parentId())).map(view::card).toList();
+    Subject subject = read.subject();
+    Card parent = read.parent() == null ? null : view.card(read.parent());
+    List<Card> glossary = read.glossary().stream().map(view::card).toList();
     List<Card> related = List.of();
     if (subject.state() == State.PAGE) {
-      List<Subject> pages = view.subjects().stream().filter(s -> s.state() == State.PAGE).toList();
-      related = WikiStage.related(pages).getOrDefault(id, List.of()).stream().map(view.byId()::get)
-        .map(view::card).toList();
+      related = WikiStage.related(List.copyOf(view.pages().values())).getOrDefault(id, List.of()).stream()
+        .map(view.pages()::get).map(view::card).toList();
     } else {
       body = null;
       written = null;
@@ -170,33 +186,40 @@ public class WikiService {
     for (List<String> ranking : List.of(bySubject, byMemory)) {
       for (int i = 0; i < ranking.size(); i++) scores.merge(ranking.get(i), 1.0 / (RRF_K + i + 1), Double::sum);
     }
-    View view = view(profile);
-    return scores.entrySet().stream()
+    List<String> ranked = scores.entrySet().stream()
       .sorted(Map.Entry.<String, Double>comparingByValue(Comparator.reverseOrder()).thenComparing(Map.Entry.comparingByKey()))
-      .map(e -> view.byId().get(e.getKey())).filter(s -> s != null).limit(limit).map(view::card).toList();
+      .map(Map.Entry::getKey).toList();
+    return store.readWiki(w -> {
+      View view = view(w, profile);
+      List<Card> cards = new ArrayList<>();
+      for (String id : ranked) {
+        if (cards.size() == limit) break;
+        w.subject(profile.id(), id).map(view::card).ifPresent(cards::add);
+      }
+      return cards;
+    });
   }
 
   private List<Section> sections(List<WikiData.Section> sections, View view) {
     return sections.stream().map(s -> new Section(s.title(),
-      s.subjectIds().stream().map(view.byId()::get).filter(p -> p != null).map(view::card).toList(),
+      s.subjectIds().stream().map(view.pages()::get).filter(p -> p != null).map(view::card).toList(),
       sections(s.sections(), view))).toList();
   }
 
-  private View view(Profile profile) {
-    record Read(List<Subject> subjects, Outline outline, Map<String, Article> articles) {}
-    Read read = store.readWiki(w -> {
-      List<Subject> subjects = w.subjects(profile.id());
-      Map<String, Article> articles = new HashMap<>();
-      for (String id : subjects.stream().filter(s -> s.state() == State.PAGE).map(Subject::id).toList()) {
-        w.currentArticle(profile.id(), id).ifPresent(a -> articles.put(id, a));
-      }
-      w.currentArticle(profile.id(), WikiArticleWriter.HOME).ifPresent(a -> articles.put(WikiArticleWriter.HOME, a));
-      return new Read(subjects, w.outline(profile.id()).orElse(null), articles);
+  private View view(WikiRepository w, Profile profile) {
+    Map<String, Subject> pages = new LinkedHashMap<>();
+    w.pages(profile.id()).forEach(s -> pages.put(s.id(), s));
+    return new View(profile, pages, w.outline(profile.id()).orElse(null), current(w.articleHeads(profile.id())),
+      builds.writing(profile.id()), builds.building(profile.id()));
+  }
+
+  /** A suppressed newest article reads as no article, as {@link WikiRepository#currentArticle} does. */
+  private static Map<String, ArticleHead> current(Map<String, ArticleHead> heads) {
+    Map<String, ArticleHead> out = new HashMap<>();
+    heads.forEach((id, head) -> {
+      if (!head.suppressed()) out.put(id, head);
     });
-    Map<String, Subject> byId = new LinkedHashMap<>();
-    read.subjects().forEach(s -> byId.put(s.id(), s));
-    return new View(profile, read.subjects(), byId, read.outline(), read.articles(), builds.writing(profile.id()),
-      builds.building(profile.id()));
+    return out;
   }
 
   /** Each cited memory as it reads now; those no longer visible are left out. */

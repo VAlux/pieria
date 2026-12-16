@@ -7,6 +7,7 @@ import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.slots.SlotRole;
+import dev.alvo.pieria.wiki.WikiArticleWriter;
 import dev.alvo.pieria.wiki.WikiRepository;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.core.type.TypeReference;
@@ -109,35 +110,84 @@ final class SqliteWikiStore implements WikiRepository {
       members.getOrDefault(id,new LinkedHashSet<>()),r.getInt("support"),r.getDouble("centrality"),
       State.valueOf(r.getString("state").toUpperCase(Locale.ROOT)),r.getString("parent_id"),r.getString("signature"));
   }
-  private Map<String,Set<String>> members(String p, String subjectId) {
+  /** The subjects matching {@code where} (over {@code s}), with their memories, by centrality descending, then id. */
+  private List<Subject> select(String where, Object... params) {
     Map<String,Set<String>> members=new HashMap<>();
-    db.sql("SELECT subject_id,memory_id FROM wiki_subject_memories WHERE profile_id=? AND (? IS NULL OR subject_id=?) ORDER BY memory_id")
-      .params(p,subjectId,subjectId).query((r,n)->Map.entry(r.getString(1),r.getString(2))).list()
+    db.sql("SELECT m.subject_id,m.memory_id FROM wiki_subject_memories m JOIN wiki_subjects s ON s.profile_id=m.profile_id"
+        +" AND s.id=m.subject_id WHERE "+where+" ORDER BY m.memory_id")
+      .params(params).query((r,n)->Map.entry(r.getString(1),r.getString(2))).list()
       .forEach(e->members.computeIfAbsent(e.getKey(),k->new LinkedHashSet<>()).add(e.getValue()));
-    return members;
-  }
-  @Override public List<Subject> subjects(String p) {
-    Map<String,Set<String>> members=members(p,null);
-    return db.sql("SELECT * FROM wiki_subjects WHERE profile_id=? ORDER BY centrality DESC,id").param(p)
+    return db.sql("SELECT * FROM wiki_subjects s WHERE "+where+" ORDER BY s.centrality DESC,s.id").params(params)
       .query((r,n)->subject(r,members)).list();
   }
+  @Override public List<Subject> subjects(String p) {
+    return select("s.profile_id=?",p);
+  }
   @Override public Optional<Subject> subject(String p, String id) {
-    Map<String,Set<String>> members=members(p,id);
-    return db.sql("SELECT * FROM wiki_subjects WHERE profile_id=? AND id=?").params(p,id).query((r,n)->subject(r,members)).optional();
+    return select("s.profile_id=? AND s.id=?",p,id).stream().findFirst();
+  }
+  @Override public List<Subject> pages(String p) {
+    return select("s.profile_id=? AND s.state=?",p,State.PAGE.wire());
+  }
+  @Override public Map<String,String> pageSignatures(String p) {
+    Map<String,String> out=new LinkedHashMap<>();
+    db.sql("SELECT id,signature FROM wiki_subjects WHERE profile_id=? AND state=? ORDER BY centrality DESC,id")
+      .params(p,State.PAGE.wire()).query((r,n)->Map.entry(r.getString(1),r.getString(2))).list()
+      .forEach(e->out.put(e.getKey(),e.getValue()));
+    return out;
+  }
+  @Override public Map<State,Integer> stateCounts(String p) {
+    Map<State,Integer> out=new EnumMap<>(State.class);
+    db.sql("SELECT state,COUNT(*) FROM wiki_subjects WHERE profile_id=? GROUP BY state").param(p)
+      .query((r,n)->Map.entry(State.valueOf(r.getString(1).toUpperCase(Locale.ROOT)),r.getInt(2))).list()
+      .forEach(e->out.put(e.getKey(),e.getValue()));
+    return out;
+  }
+  @Override public List<Subject> glossary(String p, String parentId) {
+    return select("s.profile_id=? AND s.state=? AND s.parent_id=?",p,State.GLOSSARY.wire(),parentId);
+  }
+
+  /** Rows per multi-row INSERT; 15 columns a row stays far below SQLite's 32766 bound parameters. */
+  private static final int CHUNK=500;
+  private void insert(String table, String columns, List<Object[]> rows) {
+    for (int from=0; from<rows.size(); from+=CHUNK) {
+      List<Object[]> part=rows.subList(from,Math.min(rows.size(),from+CHUNK));
+      int width=part.getFirst().length;
+      String row="("+"?,".repeat(width-1)+"?)";
+      List<Object> params=new ArrayList<>(part.size()*width);
+      part.forEach(r->params.addAll(Arrays.asList(r)));
+      db.sql("INSERT INTO "+table+"("+columns+") VALUES "+String.join(",",Collections.nCopies(part.size(),row)))
+        .params(params).update();
+    }
   }
   @Override public void replaceSubjects(String p, List<Subject> subjects, Instant resolvedAt) {
-    for (String table : new String[]{"wiki_subjects","wiki_subject_memories","wiki_fts"})
-      db.sql("DELETE FROM "+table+" WHERE profile_id=?").param(p).update();
-    for (Subject s : subjects) {
-      db.sql("INSERT INTO wiki_subjects(profile_id,id,kind,title,aliases,entity_type,entity_ids,cluster_ids,synthesis_ids,"
-          +"support,centrality,state,parent_id,signature,resolved_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .params(p,s.id(),s.kind().wire(),s.title(),json(s.aliases()),s.entityType(),json(s.entityIds()),json(s.clusterIds()),
-          json(s.synthesisIds()),s.support(),s.centrality(),s.state().wire(),s.parentId(),s.signature(),time(resolvedAt)).update();
-      for (String memory : s.memoryIds())
-        db.sql("INSERT INTO wiki_subject_memories(profile_id,subject_id,memory_id) VALUES(?,?,?)").params(p,s.id(),memory).update();
-      db.sql("INSERT INTO wiki_fts(title,aliases,profile_id,subject_id) VALUES(?,?,?,?)")
-        .params(s.title(),String.join("\n",s.aliases()),p,s.id()).update();
+    Map<String,Subject> stored=new HashMap<>();
+    subjects(p).forEach(s->stored.put(s.id(),s));
+    boolean unchanged=stored.size()==subjects.size() && subjects.stream().allMatch(s->s.equals(stored.get(s.id())));
+    if (unchanged) {
+      db.sql("UPDATE wiki_subjects SET resolved_at=? WHERE profile_id=?").params(time(resolvedAt),p).update();
+    } else {
+      for (String table : new String[]{"wiki_subjects","wiki_subject_memories","wiki_fts"})
+        db.sql("DELETE FROM "+table+" WHERE profile_id=?").param(p).update();
+      List<Object[]> rows=new ArrayList<>(), memberships=new ArrayList<>(), fts=new ArrayList<>();
+      for (Subject s : subjects) {
+        rows.add(new Object[]{p,s.id(),s.kind().wire(),s.title(),json(s.aliases()),s.entityType(),json(s.entityIds()),
+          json(s.clusterIds()),json(s.synthesisIds()),s.support(),s.centrality(),s.state().wire(),s.parentId(),s.signature(),
+          time(resolvedAt)});
+        for (String memory : s.memoryIds()) memberships.add(new Object[]{p,s.id(),memory});
+        fts.add(new Object[]{s.title(),String.join("\n",s.aliases()),p,s.id()});
+      }
+      insert("wiki_subjects","profile_id,id,kind,title,aliases,entity_type,entity_ids,cluster_ids,synthesis_ids,"
+        +"support,centrality,state,parent_id,signature,resolved_at",rows);
+      insert("wiki_subject_memories","profile_id,subject_id,memory_id",memberships);
+      insert("wiki_fts","title,aliases,profile_id,subject_id",fts);
     }
+    // An article whose subject vanished can never be shown again; Home has no subject row.
+    String orphans="SELECT a.id FROM wiki_articles a WHERE a.profile_id=? AND a.subject_id<>? AND NOT EXISTS"
+      +" (SELECT 1 FROM wiki_subjects s WHERE s.profile_id=a.profile_id AND s.id=a.subject_id)";
+    db.sql("DELETE FROM wiki_article_citations WHERE profile_id=? AND article_id IN ("+orphans+")")
+      .params(p,p,WikiArticleWriter.HOME).update();
+    db.sql("DELETE FROM wiki_articles WHERE profile_id=? AND id IN ("+orphans+")").params(p,p,WikiArticleWriter.HOME).update();
   }
   @Override public Instant resolvedAt(String p) {
     return db.sql("SELECT resolved_at FROM wiki_subjects WHERE profile_id=? ORDER BY resolved_at DESC LIMIT 1").param(p)
@@ -173,14 +223,32 @@ final class SqliteWikiStore implements WikiRepository {
         r.getString("subject_signature"),generatedBy(r),instant(r.getString("created_at")))))
       .optional().flatMap(article->article);
   }
-  @Override public void saveArticle(String p, Article a) {
+  @Override public Map<String,ArticleHead> articleHeads(String p) {
+    Map<String,ArticleHead> heads=new HashMap<>();
+    db.sql("""
+      SELECT subject_id,subject_signature,suppressed,generated_role,generated_provider,generated_model FROM (
+        SELECT a.*,ROW_NUMBER() OVER (PARTITION BY a.subject_id ORDER BY a.created_at DESC,a.rowid DESC) AS n
+        FROM wiki_articles a WHERE a.profile_id=?
+      ) WHERE n=1
+      """).param(p).query((r,n)->Map.entry(r.getString("subject_id"),
+        new ArticleHead(r.getString("subject_signature"),r.getBoolean("suppressed"),generatedBy(r)))).list()
+      .forEach(e->heads.put(e.getKey(),e.getValue()));
+    return heads;
+  }
+  @Override public void saveArticle(String p, Article a, Collection<String> consulted) {
     db.sql("INSERT INTO wiki_articles(profile_id,id,subject_id,body,evidence,subject_signature,generated_role,generated_provider,"
         +"generated_model,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
       .params(p,a.id(),a.subjectId(),a.body(),json(a.evidence()),a.subjectSignature()).params(provenance(a.generatedBy()))
       .param(time(a.createdAt())).update();
-    for (EvidenceItem item : a.evidence())
-      if (item.memoryId()!=null)
-        db.sql("INSERT OR IGNORE INTO wiki_article_citations(profile_id,article_id,memory_id) VALUES(?,?,?)").params(p,a.id(),item.memoryId()).update();
+    Set<String> memories=new TreeSet<>(consulted);
+    a.evidence().stream().map(EvidenceItem::memoryId).filter(Objects::nonNull).forEach(memories::add);
+    insert("wiki_article_citations","profile_id,article_id,memory_id",memories.stream().map(m->new Object[]{p,a.id(),m}).toList());
+    // A subject keeps only its newest article; the older ones and their citations go.
+    String older="SELECT id FROM wiki_articles WHERE profile_id=? AND subject_id=? AND id<>(SELECT id FROM wiki_articles"
+      +" WHERE profile_id=? AND subject_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1)";
+    db.sql("DELETE FROM wiki_article_citations WHERE profile_id=? AND article_id IN ("+older+")")
+      .params(p,p,a.subjectId(),p,a.subjectId()).update();
+    db.sql("DELETE FROM wiki_articles WHERE profile_id=? AND id IN ("+older+")").params(p,p,a.subjectId(),p,a.subjectId()).update();
     // Evidence gathered before a forget is written after it: the trigger has already fired, so suppress here.
     db.sql("UPDATE wiki_articles SET suppressed=1,body='',evidence='[]' WHERE profile_id=? AND id=? AND EXISTS (SELECT 1 FROM"
         +" wiki_article_citations c JOIN memories m ON m.id=c.memory_id WHERE c.profile_id=? AND c.article_id=? AND m.forgotten=1)")
