@@ -6,6 +6,9 @@
       },
       {
         "pattern": "version.txt"
+      },
+      {
+        "pattern": "compose/.*"
       }
     ]
   }
