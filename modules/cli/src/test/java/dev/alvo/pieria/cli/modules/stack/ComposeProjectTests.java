@@ -117,6 +117,17 @@ class ComposeProjectTests {
     assertThat(ComposeProject.find(DockerCli.locate().orElseThrow())).isEmpty();
   }
 
+  @Test
+  void projectImagesNeedNoComposeFile() {
+    FakeDocker fake = FakeDocker.reset().on("ps --all --filter label=com.docker.compose.project=pieria*", 0,
+      "ghcr.io/valux/pieria-daemon:v0.3.0.0\nghcr.io/valux/pieria-console:v0.3.0.0\n");
+
+    assertThat(ComposeProject.projectImages(DockerCli.locate().orElseThrow()))
+      .containsExactly("ghcr.io/valux/pieria-daemon:v0.3.0.0", "ghcr.io/valux/pieria-console:v0.3.0.0");
+    assertThat(fake.calls()).containsExactly(
+      "ps --all --filter label=com.docker.compose.project=pieria --format {{.Image}}");
+  }
+
   private Optional<String> consoleUrlFor(int exit, String output) {
     FakeDocker.reset().on("compose * port console 8080", exit, output);
     return project().consoleUrl();

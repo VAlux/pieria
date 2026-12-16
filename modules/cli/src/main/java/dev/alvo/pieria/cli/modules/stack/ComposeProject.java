@@ -134,6 +134,20 @@ public final class ComposeProject {
     return Optional.empty();
   }
 
+  /**
+   * The images of every container labelled as part of the {@code pieria} project, wherever it was
+   * started from. Read through plain {@code docker ps}, so it works before this CLI has written a
+   * Compose file, which is when the downgrade check needs it.
+   */
+  public static List<String> projectImages(DockerCli docker) {
+    CommandRunner.Result result = docker.capture(List.of("ps", "--all", "--filter",
+      "label=com.docker.compose.project=" + NAME, "--format", "{{.Image}}"));
+    if (!result.ok()) {
+      return List.of();
+    }
+    return result.output().lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
+  }
+
   private List<String> args(String... rest) {
     List<String> args = new ArrayList<>(List.of(
       "compose", "--project-directory", directory.toString(), "--project-name", NAME));

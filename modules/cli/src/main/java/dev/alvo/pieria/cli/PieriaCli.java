@@ -7,6 +7,7 @@ import dev.alvo.pieria.cli.command.daemon.DaemonLogsCommand;
 import dev.alvo.pieria.cli.command.daemon.DaemonRestartCommand;
 import dev.alvo.pieria.cli.command.daemon.DaemonStartCommand;
 import dev.alvo.pieria.cli.command.daemon.DaemonStatusCommand;
+import dev.alvo.pieria.cli.command.daemon.SetupCommand;
 import dev.alvo.pieria.cli.command.daemon.DaemonStopCommand;
 import dev.alvo.pieria.cli.command.harness.HarnessCommand;
 import dev.alvo.pieria.cli.command.hook.HookCommand;
@@ -43,6 +44,7 @@ import picocli.CommandLine.Command;
     NowCommand.class,
     AssessCommand.class,
     TaskCommand.class,
+    SetupCommand.class,
     DaemonStatusCommand.class,
     DaemonStartCommand.class,
     DaemonStopCommand.class,
