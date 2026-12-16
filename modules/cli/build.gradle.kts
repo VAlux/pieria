@@ -39,6 +39,14 @@ tasks.test {
 	// want a daemon point at a StubDaemon through an explicit URL, so this only affects the
 	// env-var fallback in DaemonUrls.resolve.
 	environment("PIERIA_DAEMON_URL", "http://127.0.0.1:1")
+	// Commands that drive Docker run against a fake `docker` (testsupport.FakeDocker writes it) placed
+	// first on the PATH, so tests exercise the real subprocess path without a production switch.
+	val fakeDocker = layout.buildDirectory.dir("fake-docker").get().asFile
+	environment("FAKE_DOCKER_DIR", fakeDocker.absolutePath)
+	environment("PATH", fakeDocker.resolve("bin").absolutePath + File.pathSeparator + System.getenv("PATH"))
+	// Blank counts as unset, so a developer's own PIERIA_HOME never leaks in: the CLI's install root then
+	// comes from user.home, which each stack test points at a temporary directory.
+	environment("PIERIA_HOME", "")
 }
 
 // --- Embed harness command templates as classpath resources ---
