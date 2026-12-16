@@ -182,6 +182,8 @@ jobs:
           PY
           cd dist
           sha256sum compose.yaml pieria-cli-* > checksums.txt
+      - name: Run pieria setup against the published images, logged out
+        run: bash .github/scripts/smoke-setup.sh dist "$PIERIA_VERSION"
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
