@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.config.WikiProperties;
 import dev.alvo.pieria.model.FakeModelGateway;
 import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.storage.MemoryStore;
@@ -180,5 +181,30 @@ class OutlineServiceTests {
     assertThat(result.action()).isEqualTo("fallback");
     assertThat(result.outline().sections()).isEmpty();
     assertThat(model.prompts).isEmpty();
+  }
+
+  @Test void aModelCallThatOutlivesTheTimeoutIsTreatedAsAFailure() {
+    var slow = new FakeModelGateway() {
+      @Override public String writeWikiOutline(String prompt) {
+        try {
+          Thread.sleep(10_000);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+        return super.writeWikiOutline(prompt);
+      }
+    };
+    var pages = pages(1, 3);
+    slow.outlineReply = reply(pages);
+    var properties = new PieriaProperties(null, null, new PieriaProperties.Model(null, null, null), null, null, null);
+    var wiki = new WikiProperties(true, 5, 200, 20, 12000, 3000, 1, 0.2, 30);
+    var bounded = new OutlineService(store, slow, new EffectiveConfigResolver(properties, null, wiki));
+    long started = System.nanoTime();
+
+    var result = bounded.refresh(profile, "wiki", pages, Map.of(), false);
+
+    assertThat(result.action()).isEqualTo("fallback");
+    assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(5));
+    assertThat(stored().source()).isEqualTo("fallback");
   }
 }

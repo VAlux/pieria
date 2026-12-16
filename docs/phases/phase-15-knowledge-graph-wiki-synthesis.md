@@ -1,5 +1,9 @@
 # Phase 15 — Lazy Profile Wiki
 
+> **Superseded by [Phase 22](phase-22-wiki-v2.md).** The projection worker, page model and article
+> pipeline described here are removed; the wiki is now a stage of sleep. This document is kept as
+> history.
+
 Status: opt-in implementation available; release quality evaluation remains pending.
 
 Updated: 2026-09-27.

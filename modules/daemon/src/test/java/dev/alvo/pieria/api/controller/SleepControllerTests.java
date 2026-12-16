@@ -8,6 +8,7 @@ import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.SleepProperties;
 import dev.alvo.pieria.config.VerifyMode;
 import dev.alvo.pieria.config.WikiProperties;
+import dev.alvo.pieria.wiki.WikiTestSupport;
 import dev.alvo.pieria.domain.graph.GraphFragment;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
@@ -105,7 +106,7 @@ class SleepControllerTests {
       null, null);
     EffectiveConfigResolver config = new EffectiveConfigResolver(props, store, WikiProperties.DEFAULT, sleep);
     SleepRunner runner = new SleepRunner(store, new GraphAdoptionService(store, model, sleep),
-      new ContradictionStage(store, model, sleep), new ClusterStage(store), config);
+      new ContradictionStage(store, model, sleep), new ClusterStage(store), WikiTestSupport.stage(store, model, config), config);
     JsonMapper mapper = JsonMapper.builder().build();
     SleepService service = new SleepService(store, tasks, runner, model, config, new SleepActivityTracker(), mapper);
     mvc = MockMvcBuilders.standaloneSetup(new SleepController(service, new SleepRunResponseConverter(mapper)))

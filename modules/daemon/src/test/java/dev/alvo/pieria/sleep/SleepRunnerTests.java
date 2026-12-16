@@ -19,6 +19,7 @@ import dev.alvo.pieria.model.ModelUnavailableException;
 import dev.alvo.pieria.sleep.SleepRunner.Lanes;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import dev.alvo.pieria.task.TaskCancelledException;
+import dev.alvo.pieria.wiki.WikiTestSupport;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -99,7 +100,7 @@ class SleepRunnerTests {
       new PieriaProperties.Model(null, null, null),
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70),
-      null,
+      WikiTestSupport.retrieval(),
       null);
   }
 
@@ -109,9 +110,31 @@ class SleepRunnerTests {
   }
 
   private SleepRunner runner(SleepProperties sleep) {
+    return runner(sleep, WikiProperties.DEFAULT);
+  }
+
+  private SleepRunner runner(SleepProperties sleep, WikiProperties wiki) {
+    EffectiveConfigResolver config = new EffectiveConfigResolver(props(), store, wiki, sleep);
     return new SleepRunner(store, new GraphAdoptionService(store, model, sleep),
-      new ContradictionStage(store, model, sleep), new ClusterStage(store),
-      new EffectiveConfigResolver(props(), store, WikiProperties.DEFAULT, sleep));
+      new ContradictionStage(store, model, sleep), new ClusterStage(store), WikiTestSupport.stage(store, model, config),
+      config);
+  }
+
+  /** The default runner with the wiki on, where two memories make a page. */
+  private SleepRunner wikiRunner() {
+    return runner(sleep(8, 8, 0), new WikiProperties(true, 2, 200, 20, 12000, 3000, 300, 0.2, 30));
+  }
+
+  /** Stores {@code count} facts whose graph links kafka and postgres, so both become wiki pages. */
+  private void seedTools(int count) {
+    seedTools(0, count);
+  }
+
+  private void seedTools(int from, int count) {
+    for (int i = from; i < from + count; i++) {
+      store.insertMemory(p, new Memory(null, "s", MemoryType.FACT, "kafka postgres note " + i + " about order flow",
+        null, null, false, "{}", null, BASE.plusSeconds(i)));
+    }
   }
 
   /** The default runner: one chunk holds 64 memories and a cluster run is not followed. */
@@ -164,7 +187,8 @@ class SleepRunnerTests {
       if (forgotten.getAndIncrement() == 0) {
         assertTrue(store.forgetMemory(p, ids.get(2)));
       }
-    }, IngestProgressListener.noop(), IngestProgressListener.noop());
+    }, IngestProgressListener.noop(), IngestProgressListener.noop(),
+      IngestProgressListener.noop());
 
     SleepResult r = runner().run(p, "run-1", MANUAL, T, null, () -> false, lanes);
 
@@ -212,7 +236,8 @@ class SleepRunnerTests {
       if (done > 2) {
         throw new TaskCancelledException();
       }
-    }, IngestProgressListener.noop(), IngestProgressListener.noop());
+    }, IngestProgressListener.noop(), IngestProgressListener.noop(),
+      IngestProgressListener.noop());
 
     assertThrows(TaskCancelledException.class,
       () -> smallChunks().run(p, "run-1", MANUAL, T, null, () -> false, lanes));
@@ -231,7 +256,8 @@ class SleepRunnerTests {
       if (done == 2 && atChunkBoundary.incrementAndGet() == 3) {
         model.setUnavailable(true);
       }
-    }, IngestProgressListener.noop(), IngestProgressListener.noop());
+    }, IngestProgressListener.noop(), IngestProgressListener.noop(),
+      IngestProgressListener.noop());
 
     assertThrows(ModelUnavailableException.class,
       () -> smallChunks().run(p, "run-1", MANUAL, T, null, () -> false, lanes));
@@ -260,7 +286,8 @@ class SleepRunnerTests {
       if (done == 2 && atChunkBoundary.incrementAndGet() == 3) {
         model.setExtractionModelMissing(true);
       }
-    }, IngestProgressListener.noop(), IngestProgressListener.noop());
+    }, IngestProgressListener.noop(), IngestProgressListener.noop(),
+      IngestProgressListener.noop());
 
     assertThrows(ModelUnavailableException.class,
       () -> smallChunks().run(p, "run-1", MANUAL, T, null, () -> false, lanes));
@@ -326,7 +353,8 @@ class SleepRunnerTests {
     List<int[]> graphTicks = new ArrayList<>();
     List<int[]> contradictionTicks = new ArrayList<>();
     Lanes lanes = new Lanes((phase, done, total) -> graphTicks.add(new int[]{done, total}),
-      (phase, done, total) -> contradictionTicks.add(new int[]{done, total}), IngestProgressListener.noop());
+      (phase, done, total) -> contradictionTicks.add(new int[]{done, total}), IngestProgressListener.noop(),
+      IngestProgressListener.noop());
 
     smallChunks().run(p, "run-1", MANUAL, T, null, () -> false, lanes);
 
@@ -427,5 +455,49 @@ class SleepRunnerTests {
     assertEquals(2, r.memoriesSlept());
     assertNull(r.clusters().runId());
     assertThat(store.<List<ClusterRepository.Run>>readClusters(repo -> repo.runs(p, 10))).isEmpty();
+  }
+
+  @Test
+  void wikiStageRunsAfterClustersWhenEnabled() {
+    seedTools(3);
+    model.articleReply = "Lead sentence.[^E1]\n\n## Details\n\nMore detail.[^E2]";
+
+    SleepResult r = sleepAll(wikiRunner());
+
+    assertEquals(3, r.memoriesSlept());
+    assertThat(r.clusters().runId()).isNotNull();
+    assertThat(r.wiki().pages()).isEqualTo(2);
+    assertThat(r.wiki().outline()).isEqualTo("fallback");
+    assertThat(r.wiki().written()).isEqualTo(3);
+    assertNull(r.wiki().stopped());
+  }
+
+  @Test
+  void wikiStageIsSkippedWhenDisabledOrWokeEarly() {
+    seedTools(3);
+
+    assertEquals(SleepResult.Wiki.SKIPPED, smallChunks().run(p, "run-1", MANUAL, T, null, () -> false, Lanes.noop()).wiki());
+
+    seedTools(3, 3);
+    AtomicInteger polls = new AtomicInteger();
+    SleepResult woke = runner(sleep(1, 2, 0), new WikiProperties(true, 2, 200, 20, 12000, 3000, 300, 0.2, 30))
+      .run(p, "run-2", AUTO, T, null, () -> polls.incrementAndGet() > 1, Lanes.noop());
+
+    assertTrue(woke.wokeEarly());
+    assertEquals(SleepResult.Wiki.SKIPPED, woke.wiki());
+    assertThat(model.prompts).isEmpty();
+  }
+
+  @Test
+  void wikiModelOutageDoesNotFailTheSleep() {
+    seedTools(3);
+    model.articleReply = null;
+
+    SleepResult r = sleepAll(wikiRunner());
+
+    assertEquals(3, r.memoriesSlept());
+    assertEquals(0L, store.countUnslept(p, false));
+    assertThat(r.wiki().stopped()).isEqualTo("model-unavailable");
+    assertThat(r.wiki().written()).isZero();
   }
 }

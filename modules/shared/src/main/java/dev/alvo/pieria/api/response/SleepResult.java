@@ -14,10 +14,11 @@ import java.time.Instant;
  * @param graph               graph adoption totals
  * @param contradictions      contradiction check totals
  * @param clusters            the cluster run that followed, if any
+ * @param wiki                what the wiki stage did, or {@link Wiki#SKIPPED}
  */
 public record SleepResult(String runId, String trigger, Instant sleptAt, int memoriesSlept,
                           long neverSleptRemaining, boolean wokeEarly, Graph graph,
-                          Contradictions contradictions, Clusters clusters) {
+                          Contradictions contradictions, Clusters clusters, Wiki wiki) {
 
   /**
    * @param scanned  memories that needed adoption
@@ -45,5 +46,21 @@ public record SleepResult(String runId, String trigger, Instant sleptAt, int mem
    */
   public record Clusters(String runId, String state, boolean stillRunning) {
     public static final Clusters SKIPPED = new Clusters(null, null, false);
+  }
+
+  /**
+   * @param subjects every subject the stage resolved
+   * @param pages    the subjects that are pages
+   * @param outline  how the outline was refreshed: {@code model}, {@code fallback}, {@code kept}, or
+   *                 {@code skipped} when the stage did not run
+   * @param written  articles written, the Home article included
+   * @param failed   articles whose write failed
+   * @param pending  stale or missing articles left for a later run
+   * @param stopped  why writing stopped early: {@code model-unavailable}, {@code woke}, {@code cancelled},
+   *                 or null when it did not
+   */
+  public record Wiki(int subjects, int pages, String outline, int written, int failed, int pending,
+                     String stopped) {
+    public static final Wiki SKIPPED = new Wiki(0, 0, "skipped", 0, 0, 0, null);
   }
 }

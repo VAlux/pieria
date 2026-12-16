@@ -25,6 +25,7 @@ import dev.alvo.pieria.wiki.WikiData.Subject;
 import dev.alvo.pieria.wiki.WikiData.VisibleMemory;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -126,8 +127,9 @@ public class WikiArticleWriter {
     TemporalSnapshot snapshot = store.temporalSnapshot(null, null);
     Context context = store.readWiki(w -> {
       Outline outline = w.outline(profileId).orElseThrow(() -> new WikiException(409, "no_outline"));
-      Map<String, Subject> pages = new LinkedHashMap<>();
-      for (String id : flatten(outline.sections())) w.subject(profileId, id).ifPresent(s -> pages.putIfAbsent(id, s));
+      Map<String, Subject> byId = new LinkedHashMap<>();
+      w.subjects(profileId).forEach(s -> byId.put(s.id(), s));
+      Map<String, Subject> pages = homePages(outline.sections(), byId);
       List<EvidenceItem> items = new ArrayList<>();
       Set<String> used = new LinkedHashSet<>();
       for (Subject page : pages.values()) {
@@ -148,16 +150,11 @@ public class WikiArticleWriter {
       n--;
     }
     List<EvidenceItem> items = List.copyOf(context.evidence().subList(0, n));
-    List<String> parts = new ArrayList<>();
-    context.pages().forEach((id, page) -> {
-      parts.add(id);
-      parts.add(page.signature());
-    });
     Subject home = new Subject(HOME, Kind.HOME, profileName, List.of(), null, List.of(), List.of(), List.of(), Set.of(),
       context.pages().size(), 0, State.PAGE, null, "");
     List<LinkTarget> links = context.pages().values().stream().map(p -> new LinkTarget(p.id(), p.title())).toList();
     ArticleInput input = new ArticleInput(home, items, List.of(), List.of(), links, List.of(), cfg.outputTokens());
-    return new Plan(input, WikiPrompts.home(profileName, context.sections(), context.pages(), items), Hash.hash128(parts.toArray(String[]::new)));
+    return new Plan(input, WikiPrompts.home(profileName, context.sections(), context.pages(), items), homeSignature(context.pages().values()));
   }
 
   private static EvidenceItem item(int n, VisibleMemory v) {
@@ -204,6 +201,29 @@ public class WikiArticleWriter {
       if (e.getCause() instanceof RuntimeException runtime) throw runtime;
       throw new IllegalStateException(e.getCause());
     }
+  }
+
+  /** The outline's pages that exist among {@code subjects}, each once, in outline order. */
+  static Map<String, Subject> homePages(List<Section> sections, Map<String, Subject> subjects) {
+    Map<String, Subject> pages = new LinkedHashMap<>();
+    for (String id : flatten(sections)) {
+      Subject subject = subjects.get(id);
+      if (subject != null) pages.putIfAbsent(id, subject);
+    }
+    return pages;
+  }
+
+  /**
+   * The signature the Home article is written from: each of {@link #homePages} in order, by id and subject
+   * signature. Home is stale exactly when this differs from its stored article's.
+   */
+  static String homeSignature(Collection<Subject> pages) {
+    List<String> parts = new ArrayList<>();
+    for (Subject page : pages) {
+      parts.add(page.id());
+      parts.add(page.signature());
+    }
+    return Hash.hash128(parts.toArray(String[]::new));
   }
 
   /** Page ids in outline order: a section's own pages, then its sub-sections. */

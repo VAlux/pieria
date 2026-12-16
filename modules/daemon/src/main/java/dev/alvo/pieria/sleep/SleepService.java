@@ -22,6 +22,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -47,6 +48,7 @@ public class SleepService {
   private static final String STAGE_GRAPH = "graph";
   private static final String STAGE_CONTRADICTIONS = "contradictions";
   private static final String STAGE_CLUSTERS = "clusters";
+  private static final String STAGE_WIKI = "wiki";
 
   /** The profile's sleep as seen by the status endpoint and the scheduler. */
   public record Status(long neverSlept, long neverSleptCounted, SleepProperties settings, SleepRun lastRun,
@@ -197,26 +199,30 @@ public class SleepService {
   private JsonNode runSleep(Profile profile, SleepTrigger trigger, Integer limit, UUID taskId, TaskProgress progress) {
     String profileId = profile.id();
     boolean clusters = config.resolve(profileId).sleep().clusters();
+    boolean wiki = config.resolve(profileId).wiki().enabled();
     String runId = UUID.randomUUID().toString();
     Instant sleptAt = Instant.now();
     long before = store.countUnslept(profileId, false);
     store.insertSleepRun(new SleepRun(runId, profileId, trigger, taskId.toString(), sleptAt, null, "running", limit,
-      0, false, clusters ? List.of(STAGE_GRAPH, STAGE_CONTRADICTIONS, STAGE_CLUSTERS)
-      : List.of(STAGE_GRAPH, STAGE_CONTRADICTIONS), null, null));
+      0, false, stages(clusters, wiki), null, null));
 
     TaskLane graph = progress.lane(STAGE_GRAPH);
     TaskLane contradictions = progress.lane(STAGE_CONTRADICTIONS);
     TaskLane clusterLane = clusters ? progress.lane(STAGE_CLUSTERS) : null;
+    TaskLane wikiLane = wiki ? progress.lane(STAGE_WIKI) : null;
     try {
       graph.start();
       contradictions.start();
       SleepResult result = runner.run(profileId, runId, trigger, sleptAt, limit,
         () -> activity.lastActivity().isAfter(sleptAt),
-        new SleepRunner.Lanes(graph, contradictions, clusterLane == null ? IngestProgressListener.noop() : clusterLane));
+        new SleepRunner.Lanes(graph, contradictions, orNoop(clusterLane), orNoop(wikiLane)));
       graph.complete();
       contradictions.complete();
       if (clusterLane != null) {
         clusterLane.complete();
+      }
+      if (wikiLane != null) {
+        wikiLane.complete();
       }
       JsonNode tree = mapper.valueToTree(result);
       String json = mapper.writeValueAsString(result);
@@ -233,6 +239,21 @@ public class SleepService {
         cancelled ? "cancelled" : ModelFailures.forUser(e));
       throw e;
     }
+  }
+
+  private static List<String> stages(boolean clusters, boolean wiki) {
+    List<String> stages = new ArrayList<>(List.of(STAGE_GRAPH, STAGE_CONTRADICTIONS));
+    if (clusters) {
+      stages.add(STAGE_CLUSTERS);
+    }
+    if (wiki) {
+      stages.add(STAGE_WIKI);
+    }
+    return List.copyOf(stages);
+  }
+
+  private static IngestProgressListener orNoop(TaskLane lane) {
+    return lane == null ? IngestProgressListener.noop() : lane;
   }
 
   /**

@@ -6,6 +6,7 @@ import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.SleepProperties;
 import dev.alvo.pieria.config.VerifyMode;
 import dev.alvo.pieria.config.WikiProperties;
+import dev.alvo.pieria.wiki.WikiTestSupport;
 import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.domain.graph.GraphFragment;
 import dev.alvo.pieria.domain.memory.Memory;
@@ -129,7 +130,7 @@ class SleepServiceTests {
   private SleepService service(SleepProperties sleep) {
     EffectiveConfigResolver config = new EffectiveConfigResolver(props(), store, WikiProperties.DEFAULT, sleep);
     SleepRunner runner = new SleepRunner(store, new GraphAdoptionService(store, model, sleep),
-      new ContradictionStage(store, model, sleep), new ClusterStage(store), config);
+      new ContradictionStage(store, model, sleep), new ClusterStage(store), WikiTestSupport.stage(store, model, config), config);
     return new SleepService(store, tasks, runner, model, config, tracker, JsonMapper.builder().build());
   }
 

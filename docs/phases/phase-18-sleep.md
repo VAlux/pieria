@@ -18,8 +18,10 @@ and marks every memory it looked at.
 
 - **A stamp, not a flag.** `memories.slept_at` (the run's start instant) and `sleep_run_id`. NULL
   means never slept. Only never-slept memories are selected.
-- **Three stages per run:** graph links, contradictions re-checked without ingest's 3-second limit,
-  then a cluster run. Sleep never deletes or hides a memory.
+- **Four stages per run:** graph links, contradictions re-checked without ingest's 3-second limit,
+  a cluster run, then, when `wiki.enabled`, the wiki ([Phase 22](phase-22-wiki-v2.md)). The wiki
+  stage runs only if the run did not wake early, stamps nothing, and never fails the sleep. Sleep
+  never deletes or hides a memory.
 - **Due and idle, not a clock time.** An automatic sleep starts for a profile that is at least 20
   hours past its last one and has at least 25 new memories, once the daemon has seen no ingest,
   recall or remember for 15 minutes. It takes the newest 500 and yields to activity at a chunk

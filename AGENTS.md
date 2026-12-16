@@ -86,7 +86,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   the subtree the same way, through the same `ProfileScope`. Deleting a
   profile moves its children up to its parent. See `docs/phases/phase-17-hierarchical-profiles.md`.
 - **Sleep stamps what it looked at, and only once**: a `sleep` run covers memories that have never
-  slept, through graph, then contradictions, then clusters. Each memory gets `slept_at` = the run's
+  slept, through graph, then contradictions, then clusters, then the wiki when it is enabled. Each memory gets `slept_at` = the run's
   start instant (one run is one "night") and `sleep_run_id`, written per chunk after that chunk's
   stages, so a cancelled or failed run leaves finished chunks stamped and the next run resumes where
   it stopped. A chunk is never stamped if the provider was lost or stopped serving the extraction
@@ -100,6 +100,20 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   boundary; on-demand runs never yield. `graph_adopted_at` stays the graph stage's own idempotence
   mark, which onboarding and harvest still set through `GraphAdoptionService`. See
   `docs/phases/phase-18-sleep.md`.
+- **Wiki is a sleep stage**: it runs after clusters, once every chunk is stamped, and stamps nothing;
+  `POST /wiki/build` runs the same stage on demand, and no worker or change log watches the store.
+  A lost model ends the writing as `model-unavailable` and never fails the sleep. Pages are
+  subjects: graph entities merged in Java by `SubjectResolver`, with `topic_key` playing no part.
+  A subject is a page only with at least `minPageSupport` distinct memories, at most `maxPages` by
+  centrality, and generic names never become subjects. One big-slot call writes the outline, which
+  Java validates and regenerates only when the page set drifts past `outlineDrift`; without a model
+  a fallback outline by kind is used. Each run writes Home when stale, then up to `articlesPerRun`
+  stale or missing pages by centrality. An article stores the subject signature it was written from
+  and is stale exactly when that differs, so no recall decides freshness. Articles are Markdown
+  citing `[^En]`, and Java repairs them rather than rejecting them. Evidence reads one snapshot
+  through the shared temporal predicate, forgetting suppresses every article citing the memory,
+  harvested, trace, task and cluster memories stay out, the wiki stays per profile, and every
+  article records `generated_by`. See `docs/phases/phase-22-wiki-v2.md`.
 - **Urgency is computed at read time, never stored**: the assessment worker stores only an importance
   label and a time anchor per memory. The model quotes a date phrase, and Java resolves it with
   `DatePhrases` against the day the memory was stated; a phrase that is not in the memory's content,
@@ -125,8 +139,8 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
-  Harvested memories are excluded from cluster and wiki inputs, because those features would strip
-  the untrusted label.
+  Harvested memories are excluded from cluster inputs and from wiki subjects and evidence, because
+  those features would strip the untrusted label.
 
 ### REST API surface (`/v1/profiles/{name}`)
 

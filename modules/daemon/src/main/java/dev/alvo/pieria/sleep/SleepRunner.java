@@ -2,6 +2,7 @@ package dev.alvo.pieria.sleep;
 
 import dev.alvo.pieria.api.response.SleepResult;
 import dev.alvo.pieria.config.EffectiveConfigResolver;
+import dev.alvo.pieria.config.ResolvedConfig;
 import dev.alvo.pieria.config.SleepProperties;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.sleep.SleepTrigger;
@@ -9,6 +10,7 @@ import dev.alvo.pieria.graph.GraphAdoptionResult;
 import dev.alvo.pieria.graph.GraphAdoptionService;
 import dev.alvo.pieria.ingestion.IngestProgressListener;
 import dev.alvo.pieria.storage.MemoryStore;
+import dev.alvo.pieria.wiki.WikiStage;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -21,7 +23,8 @@ import java.util.function.BooleanSupplier;
  * chunk is one full fan-out of graph batches; its graph adoption and contradiction check run to the
  * end, and only then are its memories stamped. A run that is cancelled, loses its model provider or
  * wakes early therefore leaves every finished chunk stamped and every other memory untouched, and
- * the next run resumes from there.
+ * the next run resumes from there. With the wiki enabled, a run that did not wake early ends with the
+ * wiki stage, after the cluster stage.
  *
  * <p>The lanes' ticks carry progress across the whole selection and are the cancellation
  * checkpoints: a lane throws to stop the run. Synchronous and free of task plumbing, so the task
@@ -34,10 +37,10 @@ public class SleepRunner {
 
   /** Where each stage reports progress; each doubles as that stage's cancellation checkpoint. */
   public record Lanes(IngestProgressListener graph, IngestProgressListener contradictions,
-                      IngestProgressListener clusters) {
+                      IngestProgressListener clusters, IngestProgressListener wiki) {
     public static Lanes noop() {
       IngestProgressListener noop = IngestProgressListener.noop();
-      return new Lanes(noop, noop, noop);
+      return new Lanes(noop, noop, noop, noop);
     }
   }
 
@@ -45,14 +48,16 @@ public class SleepRunner {
   private final GraphAdoptionService graph;
   private final ContradictionStage contradictions;
   private final ClusterStage clusters;
+  private final WikiStage wiki;
   private final EffectiveConfigResolver config;
 
   public SleepRunner(MemoryStore store, GraphAdoptionService graph, ContradictionStage contradictions,
-                     ClusterStage clusters, EffectiveConfigResolver config) {
+                     ClusterStage clusters, WikiStage wiki, EffectiveConfigResolver config) {
     this.store = store;
     this.graph = graph;
     this.contradictions = contradictions;
     this.clusters = clusters;
+    this.wiki = wiki;
     this.config = config;
   }
 
@@ -61,12 +66,13 @@ public class SleepRunner {
    * {@code runId} once its chunk is done.
    *
    * @param limit the newest this many never-slept memories; null means all of them
-   * @param wake  polled at every chunk boundary of an {@link SleepTrigger#AUTO} run, never of a
-   *              manual one; true ends the run early with the finished chunks kept
+   * @param wake  polled at every chunk boundary of an {@link SleepTrigger#AUTO} run, and before each wiki
+   *              article, never in a manual one; true ends the run early with the finished chunks kept
    */
   public SleepResult run(String profileId, String runId, SleepTrigger trigger, Instant sleptAt, Integer limit,
                          BooleanSupplier wake, Lanes lanes) {
-    SleepProperties sleep = config.resolve(profileId).sleep();
+    ResolvedConfig resolved = config.resolve(profileId);
+    SleepProperties sleep = resolved.sleep();
     List<Memory> selection = store.findUnslept(profileId, limit == null ? Integer.MAX_VALUE : limit);
     int total = selection.size();
     int chunkSize = sleep.chunkSize();
@@ -99,10 +105,16 @@ public class SleepRunner {
     if (!wokeEarly && slept > 0 && sleep.clusters()) {
       followed = clusters.startAndFollow(profileId, sleep.clusterFollowMinutes(), lanes.clusters());
     }
+    // The wiki reads what the stages above settled; it stamps nothing and never fails the sleep.
+    SleepResult.Wiki written = SleepResult.Wiki.SKIPPED;
+    if (!wokeEarly && resolved.wiki().enabled()) {
+      BooleanSupplier wakeWiki = trigger == SleepTrigger.AUTO ? wake : () -> false;
+      written = wiki.run(profileId, resolved.wiki().articlesPerRun(), wakeWiki, lanes.wiki());
+    }
     return new SleepResult(runId, trigger.wire(), sleptAt, slept, store.countUnslept(profileId, false), wokeEarly,
       new SleepResult.Graph(adopted.memoriesScanned(), adopted.memoriesAdopted(), adopted.entitiesAdded(),
         adopted.edgesAdded()),
-      new SleepResult.Contradictions(checked, replaced, corrected), followed);
+      new SleepResult.Contradictions(checked, replaced, corrected), followed, written);
   }
 
   /**
