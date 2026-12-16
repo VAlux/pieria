@@ -20,7 +20,8 @@ const KIND_DESCRIPTIONS: Record<string, string> = {
   onboard: 'Onboarding documents and sources into memories.',
   'onboard-graph': 'Adding the onboarded memories to the entity graph.',
   sleep: 'Consolidating new memories: graph links, contradictions and clusters.',
-  'wiki-build': 'Writing wiki articles, one page at a time.'
+  'wiki-build': 'Writing wiki articles, one page at a time.',
+  'wiki-write': 'Writing one wiki article.'
 };
 
 /** A running task whose lanes have all yet to start is waiting, not working. */

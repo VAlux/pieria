@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WikiPage } from './WikiPage';
-import { mockApi, renderAt } from '../../test/render';
+import { mockApi, renderAt, reply } from '../../test/render';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -88,6 +88,19 @@ describe('WikiPage', () => {
     await vi.waitFor(() => expect(pageGets()).toBeGreaterThan(before));
     const write = calls.find(c => c.url.pathname.endsWith('/s2/write'))!;
     expect(write.init?.method).toBe('POST');
+  });
+
+  it('stops polling a task that cannot be read', async () => {
+    const calls = show({
+      '/v1/profiles/p/wiki/pages/s2': page(console_),
+      '/v1/profiles/p/wiki/pages/s2/write': { taskId: 't3', alreadyRunning: false },
+      '/v1/tasks/t3': reply(404, { error: 'not_found' })
+    }, '/p/p/wiki/s2');
+    await userEvent.click(await screen.findByRole('button', { name: 'Rewrite' }));
+    await vi.waitFor(() => expect(calls.filter(c => c.url.pathname === '/v1/tasks/t3').length).toBe(1));
+    await new Promise(r => setTimeout(r, 2500));
+    expect(calls.filter(c => c.url.pathname === '/v1/tasks/t3')).toHaveLength(1);
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Rewrite' })).toBeEnabled());
   });
 
   it('glossary entries are listed on their page and a glossary subject opens its parent', async () => {

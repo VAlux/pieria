@@ -22,6 +22,8 @@ import styles from './wiki.module.css';
 const HOME = 'home';
 /** A page that stays "writing" this many polls (about ten minutes) is left alone rather than polled forever. */
 const MAX_WRITING_POLLS = 150;
+/** A watched task still running after this many polls (about ten minutes) stops being followed. */
+const MAX_TASK_POLLS = 300;
 
 const STATE_LABEL: Record<WikiCard['article'], string> = {
   current: 'up to date', stale: 'out of date', absent: 'not written', writing: 'writing'
@@ -48,9 +50,20 @@ export function WikiPage() {
     queryKey: ['tasks', 'wiki-watch', watched?.taskId],
     queryFn: ({ signal }) => getTask(watched!.taskId, signal),
     enabled: Boolean(watched),
-    refetchInterval: query => (query.state.data && query.state.data.status !== 'RUNNING' ? false : 2_000)
+    refetchInterval: query => (query.state.status === 'error' || (query.state.data && query.state.data.status !== 'RUNNING') ? false : 2_000)
   });
   const taskStatus = task.data?.status;
+  // A task that cannot be read (expired, daemon restarted) or never finishes is dropped instead of polled forever.
+  const taskPolls = useRef(0);
+  useEffect(() => {
+    if (!watched) { taskPolls.current = 0; return; }
+    if (task.isError) {
+      client.invalidateQueries({ queryKey: ['profile', profile, 'wiki'] });
+      setWatched(null);
+    } else if (task.dataUpdatedAt && ++taskPolls.current >= MAX_TASK_POLLS) {
+      setWatched(null);
+    }
+  }, [task.isError, task.dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!taskStatus || taskStatus === 'RUNNING') return;
     if (taskStatus === 'FAILED') toast.show('The wiki task failed', task.data?.errorMessage ?? 'See Background tasks for details.', 'error');
