@@ -75,4 +75,26 @@ class ArticleValidatorTests {
       assertThat(e.getMessage()).isEqualTo("invalid_article");
     });
   }
+
+  @Test void autolinksSurviveOnlyIfInCitedEvidence() {
+    assertThat(clean("See <https://example.com/docs> and <https://evil.com/x> now.[^E1]"))
+      .isEqualTo("See <https://example.com/docs> and  now.[^E1]");
+  }
+
+  @Test void linkReferenceDefinitionsAreStrippedAndReferenceLinksBecomeText() {
+    String out = clean("A [site][1] and [other][] here.[^E1]\n\n[1]: https://evil.com\n[other]: https://example.com/docs \"T\"");
+    assertThat(out).isEqualTo("A site and other here.[^E1]");
+  }
+
+  @Test void referenceImagesAreStripped() {
+    assertThat(clean("Pic ![alt][1] here.[^E1]\n\n[1]: https://evil.com/i.png")).isEqualTo("Pic  here.[^E1]");
+  }
+
+  @Test void bareUrlsSurviveOnlyIfInCitedEvidence() {
+    assertThat(clean("Docs at https://example.com/docs. Bad https://evil.com/x, ok.[^E1]"))
+      .isEqualTo("Docs at https://example.com/docs. Bad , ok.[^E1]");
+    assertThat(clean("Uncited https://other.org/x here.[^E1]")).isEqualTo("Uncited  here.[^E1]");
+    String code = "Run `curl https://evil.com` now.[^E1]";
+    assertThat(clean(code)).isEqualTo(code);
+  }
 }
