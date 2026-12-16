@@ -104,4 +104,12 @@ class ArticleValidatorTests {
     assertThat(clean("Ok (https://example.com/docs) here.[^E1]")).isEqualTo("Ok (https://example.com/docs) here.[^E1]");
     assertThat(clean("Ok [t](https://example.com/docs) here.[^E1]")).isEqualTo("Ok [t](https://example.com/docs) here.[^E1]");
   }
+
+  @Test void malformedLinkShapesDoNotShelterUrls() {
+    assertThat(clean("x](https://evil.com here.[^E1]")).isEqualTo("x]( here.[^E1]");
+    assertThat(clean("[t](https://evil.com/a b) here.[^E1]")).isEqualTo("[t]( b) here.[^E1]");
+    assertThat(clean("<https://evil.com here.[^E1]")).isEqualTo("< here.[^E1]");
+    assertThat(clean("[t](https://example.com/docs) and [u](https://example.com/docs).[^E1]"))
+      .isEqualTo("[t](https://example.com/docs) and [u](https://example.com/docs).[^E1]");
+  }
 }

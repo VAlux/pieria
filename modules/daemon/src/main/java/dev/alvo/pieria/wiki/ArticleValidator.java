@@ -26,7 +26,7 @@ public final class ArticleValidator {
   private static final Pattern IMAGE = Pattern.compile("!\\[[^\\]]*](\\([^)]*\\)|\\[[^\\]]*])");
   private static final Pattern REFERENCE_LINK = Pattern.compile("\\[(?!\\^)([^\\]]+)]\\[(?!\\^)[^\\]]*]");
   private static final Pattern AUTOLINK = Pattern.compile("<(https?://[^>\\s]+)>");
-  private static final Pattern BARE_URL = Pattern.compile("(?<!\\]\\(|<)https?://[^\\s<>)\\]]+");
+  private static final Pattern BARE_URL = Pattern.compile("https?://[^\\s<>)\\]\\u0000]+");
   private static final Pattern WIKI_LINK = Pattern.compile("\\[\\[([^\\]|]+)(?:\\|([^\\]]*))?]]");
   private static final Pattern LINK = Pattern.compile("\\[([^\\]]+)]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)");
   private static final Pattern CODE_SPAN = Pattern.compile("`[^`]*`");
@@ -106,7 +106,7 @@ public final class ArticleValidator {
   }
 
   private static String links(String text, Map<String, LinkTarget> targets, Set<String> pages, List<String> citedContent) {
-    String plain = REFERENCE_LINK.matcher(text).replaceAll(m -> Matcher.quoteReplacement(m.group(1)));
+    String plain = REFERENCE_LINK.matcher(text.replace("\u0000", "")).replaceAll(m -> Matcher.quoteReplacement(m.group(1)));
     String wiki = WIKI_LINK.matcher(plain).replaceAll(m -> {
       String id = m.group(1).strip();
       String label = m.group(2) == null || m.group(2).isBlank() ? null : m.group(2).strip();
@@ -114,19 +114,32 @@ public final class ArticleValidator {
       String shown = label != null ? label : target != null ? target.title() : id;
       return Matcher.quoteReplacement(pages.contains(id) ? "[" + shown + "](wiki:" + id + ")" : shown);
     });
+    // Kept links are set aside behind opaque tokens, so every http(s) URL left afterwards is checked.
+    List<String> kept = new ArrayList<>();
     String inline = LINK.matcher(wiki).replaceAll(m -> {
       String url = m.group(2);
       boolean keep = url.startsWith("wiki:") ? pages.contains(url.substring("wiki:".length()))
-        : (url.startsWith("http://") || url.startsWith("https://")) && citedContent.stream().anyMatch(c -> c != null && c.contains(url));
-      return Matcher.quoteReplacement(keep ? m.group() : m.group(1));
+        : (url.startsWith("http://") || url.startsWith("https://")) && inEvidence(url, citedContent);
+      return Matcher.quoteReplacement(keep ? hold(kept, m.group()) : m.group(1));
     });
     String auto = AUTOLINK.matcher(inline).replaceAll(m ->
-      Matcher.quoteReplacement(inEvidence(m.group(1), citedContent) ? m.group() : ""));
-    return BARE_URL.matcher(auto).replaceAll(m -> {
+      Matcher.quoteReplacement(inEvidence(m.group(1), citedContent) ? hold(kept, m.group()) : ""));
+    String checked = BARE_URL.matcher(auto).replaceAll(m -> {
       String url = m.group().replaceAll("[.,;:!?_*~]+$", "");
       String tail = m.group().substring(url.length());
       return Matcher.quoteReplacement(inEvidence(url, citedContent) ? m.group() : tail);
     });
+    for (int i = 0; i < kept.size(); i++) checked = checked.replace(token(i), kept.get(i));
+    return checked;
+  }
+
+  private static String hold(List<String> kept, String markdown) {
+    kept.add(markdown);
+    return token(kept.size() - 1);
+  }
+
+  private static String token(int i) {
+    return "\u0000" + i + "\u0000";
   }
 
   private static boolean inEvidence(String url, List<String> citedContent) {
