@@ -129,4 +129,4 @@ if (-not $NoPath) {
 }
 
 Write-Step "Pieria CLI installed at $cliExe."
-Write-Step "Start Pieria from the directory containing compose.yaml with 'docker compose up -d'."
+Write-Step "Run 'pieria setup' to start Pieria."

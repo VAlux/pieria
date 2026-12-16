@@ -236,9 +236,7 @@ The repository is split into Gradle modules under `modules/`:
 
 ### Quick install
 
-Download the matching `compose.yaml` and `checksums.txt` from the [release page](https://github.com/VAlux/pieria/releases). Follow the [Compose setup guide](docs/DOCKER.md) to verify the download, start Pieria and connect Ollama. The console is at [127.0.0.1:8077/console/](http://127.0.0.1:8077/console/).
-
-Install the CLI for MCP, harness hooks and terminal commands.
+Pieria runs in Docker. Install [Docker Desktop](https://docs.docker.com/desktop/) (or OrbStack or Colima on macOS, Docker Engine on Linux), then install the `pieria` CLI. The CLI starts and controls Pieria's containers, and provides MCP, harness hooks and terminal commands.
 
 **macOS ARM64 and Linux x86-64**
 
@@ -254,7 +252,15 @@ Invoke-WebRequest https://raw.githubusercontent.com/VAlux/pieria/main/packaging/
 .\install.ps1 -Version vX.Y.Z
 ```
 
-Replace `vX.Y.Z` with the Compose release tag. The installers verify the CLI archive checksum and add the executable to your PATH. Use `--dry-run` or `-DryRun` to preview the installation. If you already ran Pieria as a native service, follow the [migration instructions](docs/DOCKER.md#move-an-existing-native-installation).
+Replace `vX.Y.Z` with the release tag. The installers verify the CLI archive checksum and add the executable to your PATH. Use `--dry-run` or `-DryRun` to preview the installation.
+
+Then start Pieria:
+
+```bash
+pieria setup
+```
+
+`setup` checks Docker, pulls the images for the CLI's release, starts them and waits until Pieria answers. If something is missing, `pieria setup --check` lists each check and how to fix it. The console is at [127.0.0.1:8077/console/](http://127.0.0.1:8077/console/), where you configure a model provider under Models (or use `pieria models`). `pieria update` later moves the CLI and the containers to a new release together. See [docs/DOCKER.md](docs/DOCKER.md) for the files the CLI manages, taking over a manual Compose install, and running Compose yourself. If you already ran Pieria as a native service, follow the [migration instructions](docs/DOCKER.md#move-an-existing-native-installation).
 
 ### Wire a harness
 
@@ -471,7 +477,7 @@ Harvesters run with the daemon container’s permissions. Install only ones you 
 pieria update --version vX.Y.Z
 ```
 
-The updater verifies the matching archive and replaces the CLI. Restart your harness to load the new MCP executable. To update the containers, download the desired release's pinned Compose file, then run `docker compose pull` and `docker compose up -d` from the Compose directory.
+The updater verifies the matching archive and replaces the CLI, then starts the containers of the same release when the CLI manages them (`--cli-only` skips that). Restart your harness to load the new MCP executable. If you run Compose yourself, download the desired release's pinned Compose file, then run `docker compose pull` and `docker compose up -d` from the Compose directory.
 
 ### Build from source
 
@@ -479,8 +485,10 @@ The updater verifies the matching archive and replaces the CLI. Restart your har
 ./gradlew test
 ./gradlew :daemon:bootJar :harvesters:bootJar       # JDK 25
 ./gradlew :cli:cliDist                             # GraalVM 25
-docker compose -f compose.yaml -f packaging/docker/build.compose.yaml up --build -d
+docker compose -f compose.yaml -f packaging/docker/build.compose.yaml build
 ```
+
+The build tags both images `dev`. A CLI built without `-PpieriaVersion` is pinned to `dev` too, so `pieria setup` runs those local images.
 
 For console development, run `npm ci` and `npm run dev` from `console/`. Vite proxies `/v1`, `/pieria-health`, and `/pieria-status` to the local API endpoint. Use `npm test` and `npm run build` to verify console changes.
 
