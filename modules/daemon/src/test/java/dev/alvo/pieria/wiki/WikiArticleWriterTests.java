@@ -51,6 +51,8 @@ class WikiArticleWriterTests {
   MemoryStore store;
   FakeModelGateway model;
   WikiArticleWriter writer;
+  EffectiveConfigResolver config;
+  RetrievalService retrievalService;
   String profile;
 
   @BeforeEach void setup() {
@@ -68,10 +70,10 @@ class WikiArticleWriterTests {
     PieriaProperties props = new PieriaProperties(null, null, null,
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70), retrieval, null);
-    var config = EffectiveConfigResolver.withoutOverrides(props);
+    config = EffectiveConfigResolver.withoutOverrides(props);
     model = new FakeModelGateway();
     model.setServingRole(SlotRole.PRIMARY);
-    var retrievalService = new RetrievalService(store, model, new DeterministicQueryAnalyzer(),
+    retrievalService = new RetrievalService(store, model, new DeterministicQueryAnalyzer(),
       new NoOpCodeIndexStore(), config, TraceProperties.defaults());
     writer = new WikiArticleWriter(store, model, config, new ArticleEvidence(store, retrievalService));
     profile = store.getOrCreateProfile("wiki").id();
@@ -108,7 +110,7 @@ class WikiArticleWriterTests {
     save(List.of(s), List.of(new Section("All", List.of("s1"), List.of())));
     model.articleReply = VALID;
 
-    var result = writer.write(profile, "wiki", "s1", null);
+    var result = writer.write(profile, "wiki", "s1", null, false).article();
 
     var stored = article("s1").orElseThrow();
     assertThat(stored.id()).isEqualTo(result.id());
@@ -122,7 +124,7 @@ class WikiArticleWriterTests {
     save(List.of(subject("s1", "Alpha", 3)), List.of(new Section("All", List.of("s1"), List.of())));
     model.articleReply = VALID;
 
-    writer.write(profile, "wiki", "s1", null);
+    writer.write(profile, "wiki", "s1", null, false);
 
     String stored = JdbcClient.create(ds).sql("SELECT evidence FROM wiki_articles WHERE subject_id='s1'").query(String.class).single();
     assertThat(stored).contains("memoryId").contains("validFrom").doesNotContain("assertionId").doesNotContain("sourcePayload");
@@ -136,7 +138,7 @@ class WikiArticleWriterTests {
     save(List.of(alpha, beta, gamma, delta), List.of(new Section("All", List.of("s1", "s2"), List.of())));
     model.articleReply = VALID;
 
-    writer.write(profile, "wiki", "s1", null);
+    writer.write(profile, "wiki", "s1", null, false);
 
     assertThat(model.prompts.getFirst()).contains("Gammaword").doesNotContain("Deltaword");
   }
@@ -151,7 +153,7 @@ class WikiArticleWriterTests {
     model.articleReplies.add("Prose without any citation.");
     model.articleReply = VALID;
 
-    writer.write(profile, "wiki", "s1", null);
+    writer.write(profile, "wiki", "s1", null, false);
 
     assertThat(model.prompts).hasSize(2);
     assertThat(article("s1").orElseThrow().body()).isEqualTo(VALID);
@@ -161,7 +163,7 @@ class WikiArticleWriterTests {
     save(List.of(subject("s1", "Alpha", 3)), List.of(new Section("All", List.of("s1"), List.of())));
     model.articleReply = "Prose without any citation.";
 
-    assertThatThrownBy(() -> writer.write(profile, "wiki", "s1", null))
+    assertThatThrownBy(() -> writer.write(profile, "wiki", "s1", null, false))
       .isInstanceOfSatisfying(WikiException.class, e -> assertThat(e.status()).isEqualTo(422));
     assertThat(model.prompts).hasSize(2);
     assertThat(article("s1")).isEmpty();
@@ -171,7 +173,7 @@ class WikiArticleWriterTests {
     save(List.of(subject("s1", "Alpha", 3)), List.of(new Section("All", List.of("s1"), List.of())));
     model.articleReply = null;
 
-    assertThatThrownBy(() -> writer.write(profile, "wiki", "s1", null)).isInstanceOf(ModelUnavailableException.class);
+    assertThatThrownBy(() -> writer.write(profile, "wiki", "s1", null, false)).isInstanceOf(ModelUnavailableException.class);
     assertThat(article("s1")).isEmpty();
   }
 
@@ -184,7 +186,7 @@ class WikiArticleWriterTests {
     for (String id : List.of("s1", "s2")) {
       threads.add(Thread.ofVirtual().start(() -> {
         try { start.await(); } catch (InterruptedException e) { return; }
-        writer.write(profile, "wiki", id, null);
+        writer.write(profile, "wiki", id, null, false);
       }));
     }
     start.countDown();
@@ -195,6 +197,57 @@ class WikiArticleWriterTests {
     assertThat(article("s2")).isPresent();
   }
 
+  @Test void aWriteThatFindsTheArticleAlreadyCurrentStoresNothingUnlessForced() {
+    save(List.of(subject("s1", "Alpha", 3)), List.of(new Section("All", List.of("s1"), List.of())));
+    model.articleReply = VALID;
+    var first = writer.write(profile, "wiki", "s1", null, false);
+
+    var again = writer.write(profile, "wiki", "s1", null, false);
+
+    assertThat(first.written()).isTrue();
+    assertThat(again.written()).isFalse();
+    assertThat(again.article().id()).isEqualTo(first.article().id());
+    assertThat(model.prompts).hasSize(1);
+
+    var forced = writer.write(profile, "wiki", "s1", null, true);
+
+    assertThat(forced.written()).isTrue();
+    assertThat(article("s1").orElseThrow().id()).isEqualTo(forced.article().id()).isNotEqualTo(first.article().id());
+    assertThat(model.prompts).hasSize(2);
+  }
+
+  @Test void aWriteWaitingForItsTurnEndsWhenInterrupted() throws Exception {
+    save(List.of(subject("s1", "Alpha", 3), subject("s2", "Beta", 3)),
+      List.of(new Section("All", List.of("s1", "s2"), List.of())));
+    var held = new HeldArticleGateway();
+    held.setServingRole(SlotRole.PRIMARY);
+    held.articleReply = VALID;
+    held.hold = new CountDownLatch(1);
+    var heldWriter = new WikiArticleWriter(store, held, config, new ArticleEvidence(store, retrievalService));
+    Thread first = Thread.ofVirtual().start(() -> heldWriter.write(profile, "wiki", "s1", null, false));
+    while (held.prompts.isEmpty()) Thread.sleep(10);
+    var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+    Thread second = Thread.ofVirtual().start(() -> {
+      try {
+        heldWriter.write(profile, "wiki", "s2", null, false);
+      } catch (Throwable t) {
+        failure.set(t);
+      }
+    });
+    Thread.sleep(200);
+
+    second.interrupt();
+    second.join(2_000);
+
+    assertThat(second.isAlive()).isFalse();
+    assertThat(failure.get()).isInstanceOfSatisfying(WikiException.class,
+      e -> assertThat(e.getMessage()).isEqualTo("interrupted"));
+    held.hold.countDown();
+    first.join(5_000);
+    assertThat(article("s1")).isPresent();
+    assertThat(article("s2")).isEmpty();
+  }
+
   @Test void homeArticleLinksTopLevelSections() {
     Subject a = subject("s1", "Alpha", 2);
     Subject b = subject("s2", "Beta", 2);
@@ -202,7 +255,7 @@ class WikiArticleWriterTests {
       new Section("Concepts", List.of("s2"), List.of())));
     model.articleReply = "Intro.[^E1]\n\n## Tools\n\nSee [[s1]].[^E1]\n\n## Concepts\n\nSee [[s2]].[^E2]";
 
-    var result = writer.write(profile, "wiki", "home", null);
+    var result = writer.write(profile, "wiki", "home", null, false).article();
 
     String prompt = model.prompts.getFirst();
     assertThat(prompt).contains("Tools").contains("Concepts").contains("s1").contains("s2");
@@ -215,7 +268,7 @@ class WikiArticleWriterTests {
     save(List.of(subject("s1", "Alpha", 1)), List.of(new Section("All", List.of("s1"), List.of())));
     model.articleReply = VALID;
 
-    assertThatThrownBy(() -> writer.write(profile, "wiki", "s1", null))
+    assertThatThrownBy(() -> writer.write(profile, "wiki", "s1", null, false))
       .isInstanceOfSatisfying(WikiException.class, e -> {
         assertThat(e.status()).isEqualTo(422);
         assertThat(e.getMessage()).isEqualTo("insufficient_evidence");

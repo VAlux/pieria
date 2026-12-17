@@ -53,11 +53,16 @@ public record SleepResult(String runId, String trigger, Instant sleptAt, int mem
    * @param pages    the subjects that are pages
    * @param outline  how the outline was refreshed: {@code model}, {@code fallback}, {@code kept}, or
    *                 {@code skipped} when the stage did not run
-   * @param written  articles written, the Home article included
-   * @param failed   articles whose write failed
+   * @param written  articles written, the Home article included; one a parallel write had already made
+   *                 current is skipped and not counted
+   * @param failed   articles whose write failed. One whose reply failed validation twice is queued after
+   *                 every other stale article (remembered in memory only, until the daemon restarts) until its
+   *                 subject's signature changes, so pages that always fail cannot starve the rest
    * @param pending  stale or missing articles left for a later run
-   * @param stopped  why writing stopped early: {@code model-unavailable}, {@code woke}, {@code cancelled},
-   *                 {@code failed} (resolution or the outline failed unexpectedly), or null when it did not
+   * @param stopped  why writing stopped early: {@code model-unavailable} (the model is lost, or an article call
+   *                 outlived {@code timeout-seconds}, since every later call would wait as long), {@code woke},
+   *                 {@code cancelled}, {@code failed} (resolution or the outline failed unexpectedly), or null
+   *                 when it did not
    */
   public record Wiki(int subjects, int pages, String outline, int written, int failed, int pending,
                      String stopped) {

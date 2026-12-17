@@ -23,6 +23,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,8 +33,8 @@ import org.springframework.stereotype.Component;
 /**
  * The wiki as a sleep stage: resolves the profile's subjects, refreshes the outline, then writes the Home
  * article when it is stale and up to {@code articleLimit} stale or missing pages, most central first. It
- * stamps nothing and never fails the sleep: a lost model ends the writing with {@code model-unavailable},
- * and any other failure of one article is counted and the next one is written.
+ * stamps nothing and never fails the sleep: a lost or timed-out model ends the writing with
+ * {@code model-unavailable}, and any other failure of one article is counted and the next one is written.
  */
 @Component
 public class WikiStage {
@@ -42,11 +44,20 @@ public class WikiStage {
   static final String PHASE_ARTICLES = "articles";
   private static final int RELATED = 5;
   private static final String INSUFFICIENT = "insufficient_evidence";
+  private static final String INVALID = "invalid_article";
+  private static final String TIMEOUT = "model_timeout";
 
   private final MemoryStore store;
   private final OutlineService outlines;
   private final WikiArticleWriter writer;
   private final EffectiveConfigResolver config;
+  /**
+   * Articles whose model reply failed validation twice, at the signature they were written from. Held in memory
+   * only: such a page goes to the end of the queue until its signature changes, so it cannot starve the rest.
+   */
+  private final Set<Failure> invalid = ConcurrentHashMap.newKeySet();
+
+  private record Failure(String profileId, String subjectId, String signature) {}
 
   public WikiStage(MemoryStore store, OutlineService outlines, WikiArticleWriter writer,
                    EffectiveConfigResolver config) {
@@ -134,9 +145,12 @@ public class WikiStage {
       return;
     }
 
-    List<String> queue = queue(profileId, pages, refreshed, articleLimit, tally);
+    Map<String, String> signatures = new HashMap<>();
+    pages.forEach(p -> signatures.put(p.id(), p.signature()));
+    List<String> queue = queue(profileId, pages, refreshed, articleLimit, signatures, tally);
     for (int i = 0; i < queue.size(); i++) {
-      tally.stopped = next(profileId, profileName, queue.get(i), i, queue.size(), wake, lane, tally);
+      String id = queue.get(i);
+      tally.stopped = next(profileId, profileName, id, signatures.get(id), i, queue.size(), wake, lane, tally);
       if (tally.stopped != null) {
         tally.pending += queue.size() - i;
         return;
@@ -147,27 +161,43 @@ public class WikiStage {
 
   /**
    * Home first when its signature moved, then the stale or missing pages in centrality order, cut to
-   * {@code articleLimit} (none at all, Home included, for 0); the stale pages the limit leaves out are counted as pending.
+   * {@code articleLimit} (none at all, Home included, for 0); the stale pages the limit leaves out are counted as
+   * pending. An article that last failed validation at its current signature goes after all the others.
    */
-  private List<String> queue(String profileId, List<Subject> pages, Refreshed refreshed,
-                             int articleLimit, Tally tally) {
+  private List<String> queue(String profileId, List<Subject> pages, Refreshed refreshed, int articleLimit,
+                             Map<String, String> signatures, Tally tally) {
     Map<String, Subject> byId = new HashMap<>();
     pages.forEach(s -> byId.put(s.id(), s));
     String home = WikiArticleWriter.homeSignature(
       WikiArticleWriter.homePages(refreshed.outline().sections(), byId).values());
+    signatures.put(WikiArticleWriter.HOME, home);
+    // A failure is forgotten once its subject's signature moves on (or the subject is gone).
+    invalid.removeIf(f -> f.profileId().equals(profileId) && !f.signature().equals(signatures.get(f.subjectId())));
     Map<String, ArticleHead> heads = store.readWiki(w -> w.articleHeads(profileId));
-    record Current(boolean homeStale, List<String> stalePages) {}
-    Current current = new Current(stale(heads, WikiArticleWriter.HOME, home),
-      pages.stream().filter(p -> stale(heads, p.id(), p.signature())).map(Subject::id).toList());
+    List<String> stale = pages.stream().filter(p -> stale(heads, p.id(), p.signature())).map(Subject::id).toList();
+    List<String> fresh = new ArrayList<>();
+    List<String> failed = new ArrayList<>();
+    stale.forEach(id -> (failedBefore(profileId, id, signatures.get(id)) ? failed : fresh).add(id));
+    List<String> ordered = new ArrayList<>(fresh);
+    ordered.addAll(failed);
     List<String> queue = new ArrayList<>();
     // A limit of zero resolves and outlines only; it leaves Home alone too.
-    if (current.homeStale() && articleLimit > 0) {
+    boolean homeStale = stale(heads, WikiArticleWriter.HOME, home) && articleLimit > 0;
+    boolean homeFailed = failedBefore(profileId, WikiArticleWriter.HOME, home);
+    if (homeStale && !homeFailed) {
       queue.add(WikiArticleWriter.HOME);
     }
-    int taken = Math.min(articleLimit, current.stalePages().size());
-    queue.addAll(current.stalePages().subList(0, taken));
-    tally.pending = current.stalePages().size() - taken;
+    int taken = Math.min(articleLimit, ordered.size());
+    queue.addAll(ordered.subList(0, taken));
+    if (homeStale && homeFailed) {
+      queue.add(WikiArticleWriter.HOME);
+    }
+    tally.pending = ordered.size() - taken;
     return queue;
+  }
+
+  private boolean failedBefore(String profileId, String subjectId, String signature) {
+    return invalid.contains(new Failure(profileId, subjectId, signature));
   }
 
   /** Missing, suppressed or written from another signature. */
@@ -177,25 +207,36 @@ public class WikiStage {
   }
 
   /**
-   * Ticks the lane, checks {@code wake}, then writes one article and counts how it ended.
+   * Ticks the lane, checks {@code wake}, then writes one article and counts how it ended. An article already
+   * written from the same signature by a parallel write is skipped and not counted.
    *
-   * @return why writing must stop, leaving this article and the rest pending, or null to go on
+   * @return why writing must stop, leaving this article and the rest pending, or null to go on; a model call that
+   *     outlives {@code timeoutSeconds} stops the run as {@code model-unavailable}, since every later call would
+   *     wait as long
    */
-  private String next(String profileId, String profileName, String subjectId, int done, int total,
+  private String next(String profileId, String profileName, String subjectId, String signature, int done, int total,
                       BooleanSupplier wake, IngestProgressListener lane, Tally tally) {
     try {
       lane.onPhase(PHASE_ARTICLES, done, total);
       if (wake.getAsBoolean()) {
         return "woke";
       }
-      writer.write(profileId, profileName, subjectId, null);
-      tally.written++;
+      if (writer.write(profileId, profileName, subjectId, null, false).written()) {
+        tally.written++;
+      }
+      invalid.remove(new Failure(profileId, subjectId, signature));
       return null;
     } catch (ModelUnavailableException e) {
       return "model-unavailable";
     } catch (WikiException e) {
       if (INSUFFICIENT.equals(e.getMessage())) {
         return null;
+      }
+      if (TIMEOUT.equals(e.getMessage())) {
+        return "model-unavailable";
+      }
+      if (INVALID.equals(e.getMessage())) {
+        invalid.add(new Failure(profileId, subjectId, signature));
       }
       return failed(profileId, subjectId, e, tally);
     } catch (TaskCancelledException e) {

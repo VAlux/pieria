@@ -72,28 +72,56 @@ public class WikiArticleWriter {
   /** What one write is made from: the model input, its prompt and the signature the article is stored under. */
   private record Plan(ArticleInput input, String prompt, String signature) {}
 
+  /** The subject's current article, and whether this call wrote it ({@code false} when it was already current). */
+  public record Outcome(Article article, boolean written) {}
+
   /**
    * Writes and stores the article for {@code subjectId}, or the Home article for {@code "home"}. {@code use}
-   * forces a slot role for the call, null leaves the slot to choose.
+   * forces a slot role for the call, null leaves the slot to choose. Unless {@code force} is set, a write that
+   * finds, once it holds the daemon-wide write turn, an article already written from the same signature (by a
+   * parallel build or write) stores nothing and returns that article.
+   *
+   * @throws WikiException 503 {@code interrupted} when the thread is interrupted while waiting for its turn or
+   *     for the model
    */
-  public Article write(String profileId, String profileName, String subjectId, SlotRole use) {
+  public Outcome write(String profileId, String profileName, String subjectId, SlotRole use, boolean force) {
     WikiProperties cfg = config.resolve(profileId).wiki();
     Plan plan = HOME.equals(subjectId) ? homePlan(profileId, profileName, cfg) : subjectPlan(profileId, profileName, subjectId, cfg);
     if (plan.input().evidence().size() < MIN_EVIDENCE) throw new WikiException(422, "insufficient_evidence");
 
-    var usage = new InferenceUsageAccumulator();
-    String body = generate(plan, cfg, use, usage);
-    Set<String> cited = ArticleValidator.citedRefs(body);
-    List<EvidenceItem> used = plan.input().evidence().stream().filter(e -> cited.contains(e.ref())).toList();
-    ServedBy served = usage.servedBy(Slot.BIG).stream().reduce((first, second) -> second).orElse(null);
-    Article article = new Article(UUID.randomUUID().toString(), subjectId, body, used, plan.signature(), served,
-      Instant.now());
-    List<String> consulted = plan.input().evidence().stream().map(EvidenceItem::memoryId).filter(m -> m != null).toList();
-    store.writeWiki(w -> {
-      w.saveArticle(profileId, article, consulted);
-      return null;
-    });
-    return article;
+    acquire();
+    try {
+      if (!force) {
+        Article existing = store.readWiki(w -> w.currentArticle(profileId, subjectId)).orElse(null);
+        if (existing != null && existing.subjectSignature().equals(plan.signature())) return new Outcome(existing, false);
+      }
+      var usage = new InferenceUsageAccumulator();
+      String body = generate(plan, cfg, use, usage);
+      Set<String> cited = ArticleValidator.citedRefs(body);
+      List<EvidenceItem> used = plan.input().evidence().stream().filter(e -> cited.contains(e.ref())).toList();
+      ServedBy served = usage.servedBy(Slot.BIG).stream().reduce((first, second) -> second).orElse(null);
+      Article article = new Article(UUID.randomUUID().toString(), subjectId, body, used, plan.signature(), served,
+        Instant.now());
+      List<String> consulted = plan.input().evidence().stream().map(EvidenceItem::memoryId).filter(m -> m != null).toList();
+      // Stored before the turn is released, so the next write in line sees it.
+      store.writeWiki(w -> {
+        w.saveArticle(profileId, article, consulted);
+        return null;
+      });
+      return new Outcome(article, true);
+    } finally {
+      SERIAL.release();
+    }
+  }
+
+  /** Waits for the daemon-wide write turn; an interrupt ends the wait as a cancellation. */
+  private static void acquire() {
+    try {
+      SERIAL.acquire();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new WikiException(503, "interrupted");
+    }
   }
 
   private Plan subjectPlan(String profileId, String profileName, String subjectId, WikiProperties cfg) {
@@ -165,21 +193,16 @@ public class WikiArticleWriter {
 
   /** One call, retried once if its reply fails validation; the model is never called inside storage. */
   private String generate(Plan plan, WikiProperties cfg, SlotRole use, InferenceUsageAccumulator usage) {
-    SERIAL.acquireUninterruptibly();
-    try {
-      WikiException last = null;
-      for (int attempt = 0; attempt < 2; attempt++) {
-        String raw = call(plan.prompt(), cfg, use, usage);
-        try {
-          return ArticleValidator.clean(raw, plan.input());
-        } catch (WikiException e) {
-          last = e;
-        }
+    WikiException last = null;
+    for (int attempt = 0; attempt < 2; attempt++) {
+      String raw = call(plan.prompt(), cfg, use, usage);
+      try {
+        return ArticleValidator.clean(raw, plan.input());
+      } catch (WikiException e) {
+        last = e;
       }
-      throw last;
-    } finally {
-      SERIAL.release();
     }
+    throw last;
   }
 
   private String call(String prompt, WikiProperties cfg, SlotRole use, InferenceUsageAccumulator usage) {

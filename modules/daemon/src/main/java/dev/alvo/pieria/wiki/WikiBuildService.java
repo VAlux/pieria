@@ -120,7 +120,8 @@ public class WikiBuildService {
     UUID id = tasks.submit(WRITE, name, progress -> {
       TaskLane lane = progress.lane("article");
       lane.onPhase("writing", 0, 1);
-      Article article = writer.write(profile.id(), name, subjectId, role);
+      // An explicit write always writes, even over an article that is already current.
+      Article article = writer.write(profile.id(), name, subjectId, role, true).article();
       String home = WikiArticleWriter.HOME.equals(subjectId) ? "written" : refreshHome(profile, progress, role);
       lane.complete();
       return JsonNodeFactory.instance.objectNode().put("subjectId", subjectId).put("articleId", article.id())
@@ -162,7 +163,7 @@ public class WikiBuildService {
       return "current";
     }
     try {
-      writer.write(profile.id(), profile.name(), WikiArticleWriter.HOME, role);
+      writer.write(profile.id(), profile.name(), WikiArticleWriter.HOME, role, false);
       return "written";
     } catch (TaskCancelledException e) {
       throw e;

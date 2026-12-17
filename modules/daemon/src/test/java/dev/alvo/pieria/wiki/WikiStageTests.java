@@ -41,16 +41,30 @@ class WikiStageTests {
   private static final String ARTICLE = "You are writing one wiki article";
   private static final String HOME = "You are writing the home page";
 
-  /** Answers every article about Redis without a citation, so it fails validation both times. */
-  private static final class UncitedRedisGateway extends FakeModelGateway {
+  /** Answers every article about one title without a citation, so it fails validation both times. */
+  private static final class UncitedGateway extends FakeModelGateway {
+    private final String title;
+
+    UncitedGateway(String title) {
+      this.title = title;
+    }
+
     @Override
     public String writeWikiArticle(String prompt, int maxTokens) {
       String reply = super.writeWikiArticle(prompt, maxTokens);
-      if (!prompt.startsWith(ARTICLE)) return reply;
+      return about(prompt, title) ? "Prose without any citation." : reply;
+    }
+
+    /** Whether {@code prompt} is the article prompt for {@code subject}. */
+    static boolean about(String prompt, String subject) {
+      if (!prompt.startsWith(ARTICLE)) return false;
       // The subject object comes first in the data; link targets carry titles too.
       int start = prompt.indexOf("\"subject\":{");
-      String subject = prompt.substring(start, prompt.indexOf('}', start));
-      return subject.contains("\"title\":\"Redis\"") ? "Prose without any citation." : reply;
+      return prompt.substring(start, prompt.indexOf('}', start)).contains("\"title\":\"" + subject + "\"");
+    }
+
+    long promptsAbout(String subject) {
+      return prompts.stream().filter(p -> about(p, subject)).count();
     }
   }
 
@@ -80,12 +94,16 @@ class WikiStageTests {
   @AfterEach void close() { ds.close(); }
 
   private void use(FakeModelGateway gateway) {
+    use(gateway, 300);
+  }
+
+  private void use(FakeModelGateway gateway, int timeoutSeconds) {
     model = gateway;
     model.setServingRole(SlotRole.PRIMARY);
     PieriaProperties props = new PieriaProperties(null, null, null,
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70), WikiTestSupport.retrieval(), null);
-    var wiki = new WikiProperties(true, 2, 200, 20, 12000, 3000, 300, 0.2, 30);
+    var wiki = new WikiProperties(true, 2, 200, 20, 12000, 3000, timeoutSeconds, 0.2, 30);
     stage = WikiTestSupport.stage(store, model, new EffectiveConfigResolver(props, null, wiki));
   }
 
@@ -237,7 +255,7 @@ class WikiStageTests {
   }
 
   @Test void invalidArticleCountsAsFailedAndTheRunContinues() {
-    use(new UncitedRedisGateway());
+    use(new UncitedGateway("Redis"));
     seedThreeTools();
     model.outlineReply = outlineReply();
     model.articleReply = VALID;
@@ -248,6 +266,53 @@ class WikiStageTests {
     assertThat(article(id("redis"))).isEmpty();
     assertThat(article(id("kafka"))).isPresent();
     assertThat(article(id("postgres"))).isPresent();
+  }
+
+  @Test void anArticleCallThatTimesOutStopsTheRunAsModelUnavailable() {
+    var slow = new FakeModelGateway() {
+      @Override public String writeWikiArticle(String prompt, int maxTokens) {
+        try {
+          Thread.sleep(10_000);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+        return super.writeWikiArticle(prompt, maxTokens);
+      }
+    };
+    use(slow, 1);
+    seedThreeTools();
+    model.outlineReply = outlineReply();
+    model.articleReply = VALID;
+    long started = System.nanoTime();
+
+    SleepResult.Wiki result = run(20);
+
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, "model", 0, 0, 4, "model-unavailable"));
+    assertThat(prompts(HOME) + prompts(ARTICLE)).isEqualTo(1);
+    assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(8));
+  }
+
+  @Test void anArticleThatFailedValidationGoesLastUntilItsSignatureChanges() {
+    UncitedGateway gateway = new UncitedGateway("Kafka");
+    use(gateway);
+    seedThreeTools();
+    model.outlineReply = outlineReply();
+    model.articleReply = VALID;
+
+    // Home, then Kafka, the most central page, which fails both attempts.
+    assertThat(run(1)).isEqualTo(new SleepResult.Wiki(3, 3, "model", 1, 1, 2, null));
+    assertThat(gateway.promptsAbout("Kafka")).isEqualTo(2);
+
+    // Kafka failed at this signature, so Postgres is written first and Kafka waits.
+    assertThat(run(1)).isEqualTo(new SleepResult.Wiki(3, 3, "kept", 1, 0, 2, null));
+    assertThat(article(id("postgres"))).isPresent();
+    assertThat(gateway.promptsAbout("Kafka")).isEqualTo(2);
+
+    // A new memory changes Kafka's signature, which puts it back in centrality order.
+    link("kafka", "zookeeper", "Kafka brokers elect a controller through Zookeeper");
+    run(1);
+    assertThat(gateway.promptsAbout("Kafka")).isEqualTo(4);
+    assertThat(article(id("redis"))).isEmpty();
   }
 
   /** Fails the outline call with an error the outline service does not handle. */
