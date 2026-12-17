@@ -249,6 +249,38 @@ The code settled these where the spec was silent or wrong:
   importance, then the most recently stated; the spec ordered by anchor date and recency only.
 - A down daemon makes `pieria now` and `pieria assess` exit 3, not 1.
 
+## Known limits and follow-ups
+
+The final review found these and left them for later on purpose. Each is small or rare today.
+
+- **No back-off while the model is unusable.** With model work pending, the worker checks the
+  provider's model list every `poll-ms`. That is free on local Ollama, but about 17,000 list calls a
+  day on a hosted provider. Add a back-off when a hosted classifier (Jev) arrives, together with
+  failure handling for a classifier that throws.
+- **A priorities edit during a batch.** Re-queueing skips rows the worker has already taken, and the
+  save then removes them. So up to `batch-size` memories keep a judgement made with the old note
+  until the next Re-assess. `priorities_hash` records which note each judgement saw. A fix would
+  re-queue after the save when the hash differs.
+- **A retried re-assess runs outside the running claim.** Retrying an `assessment` task from the tasks
+  page runs its work again, but status does not report it as `runningTaskId`, and it can overlap a
+  new Re-assess. Cancelling either one can take rows the other queued back off the queue. Re-queueing
+  is idempotent, so the worst case is pressing Re-assess again. A fix would take the claim inside the
+  task's work.
+- **Relative phrases use the UTC day.** A quoted phrase resolves against the UTC date of `stated_at`,
+  as at ingest. "Tomorrow" said in the evening west of UTC lands a day late. Most relative phrases
+  are already rewritten to ISO dates by `TranscriptNormalizer`.
+- **Code and trace memories appear in group 4.** Their rule rows (`low`, no date) place them under
+  "Neither", which the console shows collapsed, and on a coding space they outnumber everything else
+  there. Only clusters are left off the screen. If the group gets noisy, leave `code:*` and
+  `trace:*` out of `nowRows`.
+- **Corrections around a revise or a failed assessment.**
+  - A correction written in the same instant the memory is revised lands on the old record.
+  - A correction on a memory whose assessment failed is kept, but not shown on Now: unassessed
+    memories are only counted.
+- **Rule-only backfill rows can wait for the model.** While the model is unusable, a tick ends after
+  its first page. Rule-only rows from the backfill that sit behind model work therefore wait until the
+  model is back.
+
 ## Acceptance
 
 See section 6 of the spec. The manual quality check on the owner's own data (assess the `pieria`

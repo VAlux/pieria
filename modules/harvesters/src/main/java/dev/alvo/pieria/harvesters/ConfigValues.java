@@ -28,7 +28,9 @@ public final class ConfigValues {
     return node == null || node.isNull() ? null : node;
   }
 
-  /** A list of strings; empty when absent. */
+  /**
+   * A list of strings; empty when absent.
+   */
   public static List<String> strings(ObjectNode config, String key) throws HarvesterException {
     JsonNode node = value(config, key);
     if (node == null) {
@@ -47,7 +49,9 @@ public final class ConfigValues {
     return List.copyOf(values);
   }
 
-  /** The stripped value, or null when absent or blank. */
+  /**
+   * The stripped value, or null when absent or blank.
+   */
   public static String string(ObjectNode config, String key) throws HarvesterException {
     JsonNode node = value(config, key);
     if (node == null) {
@@ -90,7 +94,9 @@ public final class ConfigValues {
     return node.booleanValue();
   }
 
-  /** One of {@code options}, compared and returned lowercased. */
+  /**
+   * One of {@code options}, compared and returned lowercased.
+   */
   public static String choice(ObjectNode config, String key, String fallback, List<String> options) throws HarvesterException {
     String value = string(config, key);
     if (value == null) {

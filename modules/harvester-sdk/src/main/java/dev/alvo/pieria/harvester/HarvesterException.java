@@ -2,7 +2,9 @@ package dev.alvo.pieria.harvester;
 
 import dev.alvo.pieria.harvester.protocol.ErrorClass;
 
-/** A failure the harvester understands, reported to the daemon as an {@code error} record. */
+/**
+ * A failure the harvester understands, reported to the daemon as an {@code error} record.
+ */
 public final class HarvesterException extends Exception {
 
   private final ErrorClass errorClass;
@@ -16,7 +18,7 @@ public final class HarvesterException extends Exception {
     super(message);
     this.errorClass = errorClass;
     // A computed Retry-After can go negative; it must not turn this failure into a protocol violation.
-    this.retryAfterSeconds = retryAfterSeconds == null ? null : Long.valueOf(Math.max(0, retryAfterSeconds));
+    this.retryAfterSeconds = retryAfterSeconds == null ? null : Math.max(0, retryAfterSeconds);
   }
 
   public ErrorClass errorClass() {
