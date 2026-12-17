@@ -1,8 +1,50 @@
-# Run Pieria with Docker Compose
+# Run Pieria with Docker
 
-Use Docker Engine 28 or newer for loopback-only port publishing. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/)
+Pieria runs as two containers, the daemon and the console, from images on the GitHub Container Registry. The `pieria` CLI installs and controls them. Use Docker Engine 28 or newer for loopback-only port publishing and Docker Compose 2.21 or newer. Docker Desktop, OrbStack and Colima provide both. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/)
 
-Download the release's `compose.yaml` and `checksums.txt` into a dedicated directory. The Compose file pins both images to the same release. Verify the download against `checksums.txt`, then run these commands in that directory.
+## Start Pieria with the CLI
+
+Install the CLI (see the README), then run:
+
+```sh
+pieria setup
+```
+
+`setup` checks that Docker can run Pieria, writes the Compose file built into the CLI, pulls the images and starts them, and waits until the daemon answers. Run `pieria setup --check` to see each check without starting anything. Re-running `setup` is safe.
+
+Open [the Pieria console](http://127.0.0.1:8077/console/) or run `pieria status`. The daemon, console, CLI and MCP API use the same published endpoint. The console container publishes port 8077 on IPv4 loopback. The daemon listens on the Compose network and checks the original `Host` and `Origin`. Both images support Linux AMD64 and ARM64.
+
+| Command | Does |
+|---------|------|
+| `pieria start` | Writes the Compose file again and starts the containers |
+| `pieria stop` | Stops the containers and keeps them and their data |
+| `pieria restart` | Restarts the daemon, for settings that apply at startup |
+| `pieria logs [-f] [--tail N] [daemon\|console]` | Shows container logs |
+| `pieria status` | Reports the daemon and the containers |
+| `pieria update` | Updates the CLI, then moves the containers to the same release. `--cli-only` skips the containers |
+
+### Files the CLI manages
+
+The CLI keeps the stack in `<PIERIA_HOME>/compose/` (`~/.local/share/pieria/compose` on macOS and Linux, `%LOCALAPPDATA%\Pieria\compose` on Windows) and runs Compose there with project name `pieria`.
+
+| File | Owner |
+|------|-------|
+| `compose.yaml` | The CLI. It is pinned to the CLI's release and rewritten by `setup`, `start` and `update`; do not edit it |
+| `managed.properties` | The CLI. It records `setup` options such as `--registry` |
+| `compose.override.yaml` | You. Put mounts and other changes here |
+| `.env` | You. Set Compose variables such as `PIERIA_OLLAMA_URL` here |
+
+The CLI never removes the data volume. It also refuses to start images older than the release the running containers came from, because database migrations only go forward; update the CLI instead, or pass `--force`.
+
+To pull from a mirror, run `pieria setup --registry <prefix>`, or set `PIERIA_REGISTRY`. The prefix replaces `ghcr.io/valux`.
+
+### Take over a manual Compose install
+
+If you already run Pieria with Docker Compose from another directory, `pieria setup` finds the `pieria` project and asks before taking it over (`--yes` skips the question). It copies that directory's `compose.override.yaml` and `.env` when the managed directory has none yet, then recreates the containers from the managed directory. The `pieria_data` volume and your data stay. The old directory is no longer used. Compose resolves relative paths in `compose.override.yaml` (`./repo`, `../repo`) against the managed directory, so `setup` warns when it copies an override that uses them; change such mounts to absolute paths.
+
+## Run Compose yourself
+
+You can also run the stack without the CLI. Download the release's `compose.yaml` and `checksums.txt` into a dedicated directory. The Compose file pins both images to the same release. Verify the download against `checksums.txt`, then run these commands in that directory.
 
 ```sh
 docker compose pull
@@ -10,13 +52,11 @@ docker compose up -d
 docker compose logs -f daemon
 ```
 
-Open [the Pieria console](http://127.0.0.1:8077/console/) or run `pieria status`. The daemon, console, CLI and MCP API use the same published endpoint. The console container publishes port 8077 on IPv4 loopback. The daemon listens on the Compose network and checks the original `Host` and `Origin`. Both images support Linux AMD64 and ARM64.
-
-`docker compose stop` stops the stack. Run `docker compose restart daemon` after saving settings that require a restart. To upgrade the containers, replace `compose.yaml` with the verified file from the desired release, then run `docker compose pull` and `docker compose up -d`. Keep the same Compose project and data volume. Run `pieria update --version <release-tag>` to match the CLI to that release.
+`docker compose stop` stops the stack. Run `docker compose restart daemon` after saving settings that require a restart. To upgrade the containers, replace `compose.yaml` with the verified file from the desired release, then run `docker compose pull` and `docker compose up -d`. Keep the same Compose project and data volume. Run `pieria update --cli-only --version <release-tag>` to match the CLI to that release.
 
 ## Model providers
 
-A fresh database seeds its Ollama provider with `http://host.docker.internal:11434`. Set `PIERIA_OLLAMA_URL` in the Compose directory's `.env` before first start to use another URL reachable from the daemon container.
+A fresh database seeds its Ollama provider with `http://host.docker.internal:11434`. Set `PIERIA_OLLAMA_URL` in the `.env` of the managed directory (or of your Compose directory) before first start to use another URL reachable from the daemon container.
 
 Docker Desktop resolves `host.docker.internal` to the host. The Compose file also maps that name to the host gateway on Linux. Make Ollama listen on an address reachable from the Docker bridge with `OLLAMA_HOST`. On Linux, use the bridge-facing host address or configure the host firewall to limit access if you bind all interfaces. Pull models for your host platform and assign them under Models if the seeded model names are unavailable. [Docker Desktop networking](https://docs.docker.com/desktop/features/networking/) · [Ollama host configuration](https://docs.ollama.com/faq)
 
@@ -28,7 +68,7 @@ printf 'ollama\n' | pieria models provider update ollama --base-url http://host.
 
 ## Mount a repository for onboarding
 
-Add `compose.override.yaml` next to the release file. Give the daemon read access to the repository through a read-only mount. The host path must be accessible to Docker.
+Add `compose.override.yaml` to the managed directory (or next to `compose.yaml` if you run Compose yourself). Give the daemon read access to the repository through a read-only mount. The host path must be accessible to Docker.
 
 ```yaml
 services:
@@ -44,7 +84,7 @@ services:
         read_only: true
 ```
 
-Run `docker compose up -d` to apply it. From inside the host project, run:
+Run `pieria start` (or `docker compose up -d`) to apply it. From inside the host project, run:
 
 ```sh
 pieria onboard --path-map "/absolute/host/path/to/project" /repositories/project
@@ -71,6 +111,8 @@ The CLI resolves the profile and project configuration from the host checkout. `
    On Windows, run the restore command with file redirection from Command Prompt, or mount the tar file read-only with `docker compose run --volume` and give its container path to `tar -xf`.
 
 6. **Verify the installation.** Run `pieria status`, browse existing memories, and open an existing document original. Update the saved model provider URL as needed. Install the new CLI and rerun `pieria harness install claude-code`, `pieria harness install codex`, or `pieria harness install opencode` for each previously wired project or user scope. Restart each harness so it launches `pieria mcp`.
+
+The restore runs Compose by hand from the directory holding the release's `compose.yaml`. Afterwards, run `pieria setup --yes` to let the CLI manage the restored stack.
 
 To roll back, stop Compose with `docker compose stop` and restart the old native daemon with the original backup. If you reinstalled the CLI into the same directory, use the original release's CLI and rerun its harness setup.
 

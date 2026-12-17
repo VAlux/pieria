@@ -191,4 +191,4 @@ case ":$PATH:" in
 	*":$link_bin:"*) ;;
 	*) log "Add $link_bin to your PATH." ;;
 esac
-log "Start Pieria from the directory containing compose.yaml with 'docker compose up -d'."
+log "Run 'pieria setup' to start Pieria."

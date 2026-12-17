@@ -7,9 +7,18 @@ import dev.alvo.pieria.cli.log.Logger;
 import dev.alvo.pieria.client.exception.DaemonUnavailableException;
 import dev.alvo.pieria.client.HealthClient;
 import dev.alvo.pieria.cli.modules.daemon.DaemonUrls;
+import dev.alvo.pieria.cli.modules.stack.ComposeProject;
+import dev.alvo.pieria.cli.modules.stack.ComposeTemplate;
+import dev.alvo.pieria.cli.modules.stack.ContainerState;
+import dev.alvo.pieria.cli.modules.stack.DockerCli;
+import dev.alvo.pieria.cli.modules.stack.ManagedSettings;
+import dev.alvo.pieria.cli.modules.stack.ManagedStack;
+import dev.alvo.pieria.cli.modules.stack.StackVersions;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 
 /**
@@ -44,15 +53,57 @@ public final class DaemonStatusCommand implements Callable<Integer> {
       if (snapshot.healthy()) {
         log.info("Pieria daemon: UP ({})", url);
         printReport(snapshot.health(), snapshot.status());
+        printContainers(ManagedStack.locate());
         return 0;
       }
       log.info("Pieria daemon: DEGRADED ({})", url);
       printReport(snapshot.health(), snapshot.status());
+      printContainers(ManagedStack.locate());
       return 5;
     } catch (DaemonUnavailableException e) {
       log.error("Pieria daemon is not reachable at {}.", url);
-      log.error("From the directory containing compose.yaml, run `docker compose up -d`.");
+      ManagedStack stack = ManagedStack.locate();
+      printContainers(stack);
+      log.error(stack.isSetUp() ? "Run `pieria start`." : "Run `pieria setup`.");
       return 3;
+    }
+  }
+
+  /**
+   * The containers of the stack this CLI manages. Printed whether or not the daemon answers, because
+   * when it does not, the container state is what tells the user why.
+   */
+  private void printContainers(ManagedStack stack) {
+    log.info("Containers:");
+    Optional<DockerCli> docker = DockerCli.locate();
+    if (docker.isEmpty()) {
+      log.info("  Docker: not found");
+      return;
+    }
+    if (!stack.isSetUp()) {
+      log.info("  not managed by this CLI (run `pieria setup`)");
+      return;
+    }
+    List<ContainerState> containers = new ComposeProject(docker.get(), stack.directory()).containers();
+    if (containers.isEmpty()) {
+      log.info("  none (run `pieria start`)");
+    }
+    for (ContainerState container : containers) {
+      String health = container.health().isEmpty() ? "" : " (" + container.health() + ")";
+      log.info(String.format("  %-8s %s%s  %s", container.service(), container.state(), health, container.tag()));
+    }
+    ManagedSettings settings = stack.settings();
+    String pinned = ComposeTemplate.embedded().renderedTag(settings);
+    containers.stream().filter(container -> container.service().equals("daemon")).findFirst()
+      .map(ContainerState::tag)
+      .filter(running -> StackVersions.isRelease(running) && StackVersions.isRelease(pinned) && !running.equals(pinned))
+      .ifPresent(running -> log.info("  This CLI runs {}; the containers run {}. Run `pieria start` to match them.",
+        pinned, running));
+    if (settings.registry() != null) {
+      log.info("  Registry override: {}", settings.registry());
+    }
+    if (settings.imageTag() != null) {
+      log.info("  Image tag override: {}", settings.imageTag());
     }
   }
 

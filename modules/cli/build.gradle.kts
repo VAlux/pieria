@@ -39,6 +39,14 @@ tasks.test {
 	// want a daemon point at a StubDaemon through an explicit URL, so this only affects the
 	// env-var fallback in DaemonUrls.resolve.
 	environment("PIERIA_DAEMON_URL", "http://127.0.0.1:1")
+	// Commands that drive Docker run against a fake `docker` (testsupport.FakeDocker writes it) placed
+	// first on the PATH, so tests exercise the real subprocess path without a production switch.
+	val fakeDocker = layout.buildDirectory.dir("fake-docker").get().asFile
+	environment("FAKE_DOCKER_DIR", fakeDocker.absolutePath)
+	environment("PATH", fakeDocker.resolve("bin").absolutePath + File.pathSeparator + System.getenv("PATH"))
+	// Blank counts as unset, so a developer's own PIERIA_HOME never leaks in: the CLI's install root then
+	// comes from user.home, which each stack test points at a temporary directory.
+	environment("PIERIA_HOME", "")
 }
 
 // --- Embed harness command templates as classpath resources ---
@@ -78,6 +86,23 @@ val stageVersion by tasks.registering {
 }
 
 sourceSets["main"].resources.srcDir(stageVersion)
+
+// --- Embed the release-pinned Compose file ---
+// `pieria setup` writes this file into the directory the CLI manages, so the CLI and the images it
+// starts are always the same release. A release build (-PpieriaVersion=<tag>) pins that tag; any
+// other build pins `dev`, the tag packaging/docker/build.compose.yaml gives locally built images.
+val stageCompose by tasks.registering(Sync::class) {
+	description = "Stage compose.yaml, pinned to the release tag, as a classpath resource (compose/compose.yaml)."
+	val imageTag = providers.gradleProperty("pieriaVersion").map { it.trim() }.filter { it.isNotEmpty() }.orElse("dev")
+	inputs.property("imageTag", imageTag)
+	into(layout.buildDirectory.dir("generated/compose-resources"))
+	from(rootProject.layout.projectDirectory.file("compose.yaml")) {
+		into("compose")
+		filter { line -> line.replace("\${PIERIA_VERSION:-dev}", imageTag.get()) }
+	}
+}
+
+sourceSets["main"].resources.srcDir(stageCompose)
 
 graalvmNative {
 	binaries {

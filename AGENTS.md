@@ -136,6 +136,16 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   start, which re-embeds everything. Generated results carry `generated_by` (V18). API keys are
   write-only and sent only to their own provider's base URL. There is no backward compatibility with
   the old file settings. See `docs/phases/phase-21-model-slots.md`.
+- **The CLI owns the Docker stack it starts, never its data**: each CLI build embeds the root
+  `compose.yaml` with the image tag pinned at build time (`-PpieriaVersion`, else `dev`), so the CLI
+  and its containers are always one release; `pieria update` moves both. `pieria setup` writes it to
+  `<PIERIA_HOME>/compose/` and every Compose call runs there with `--project-name pieria`, which is
+  the project (and `pieria_data` volume) a manual install already uses. The CLI owns `compose.yaml`
+  and `managed.properties`; `compose.override.yaml` and `.env` are the user's and are only ever
+  copied in, when absent, while taking over a manual install. No command removes the data volume, and
+  containers newer than the CLI are not replaced without `--force`, because migrations only go
+  forward. Setup checks Docker but never model providers. CLI tests drive a fake `docker` placed first
+  on the test `PATH` (`FakeDocker`), not a production seam.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
