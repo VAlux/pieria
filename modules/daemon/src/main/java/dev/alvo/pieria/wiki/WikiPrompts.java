@@ -6,9 +6,11 @@ import dev.alvo.pieria.wiki.WikiData.EvidenceItem;
 import dev.alvo.pieria.wiki.WikiData.OutlineEntry;
 import dev.alvo.pieria.wiki.WikiData.Section;
 import dev.alvo.pieria.wiki.WikiData.Subject;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import tools.jackson.databind.ObjectMapper;
 
 /** Renders the wiki's model prompts. */
@@ -42,16 +44,27 @@ public final class WikiPrompts {
   }
 
   /**
-   * The home page prompt: the outline's sections, the pages they place (id to title) and one evidence item
-   * per page.
+   * The home page prompt: the outline's sections, the pages they place and one evidence item per page. Each page
+   * reaches the model as its title and, when its item made the cut, the ref of that item, so the model can say
+   * what the page is about and cite it.
+   *
+   * @param pageRefs each page's evidence ref; refs not among {@code evidence} are left out
    */
   public static String home(String profileName, List<Section> sections, Map<String, Subject> pages,
-                            List<EvidenceItem> evidence) {
+                            List<EvidenceItem> evidence, Map<String, String> pageRefs) {
     Map<String, Object> data = new LinkedHashMap<>();
     data.put("sections", sections.stream().map(s -> sectionData(s, pages)).toList());
-    Map<String, String> titles = new LinkedHashMap<>();
-    pages.forEach((id, page) -> titles.put(id, page.title()));
-    data.put("pages", titles);
+    Set<String> kept = new HashSet<>();
+    evidence.forEach(e -> kept.add(e.ref()));
+    Map<String, Map<String, String>> cards = new LinkedHashMap<>();
+    pages.forEach((id, page) -> {
+      Map<String, String> card = new LinkedHashMap<>();
+      card.put("title", page.title());
+      String ref = pageRefs.get(id);
+      if (ref != null && kept.contains(ref)) card.put("evidence", ref);
+      cards.put(id, card);
+    });
+    data.put("pages", cards);
     data.put("evidence", evidence(evidence));
     return PromptTemplateLoader.render("wiki-home",
       Map.of("profile", profileName, "data", JSON.writeValueAsString(data)));

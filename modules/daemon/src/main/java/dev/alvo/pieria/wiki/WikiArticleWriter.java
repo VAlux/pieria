@@ -152,7 +152,8 @@ public class WikiArticleWriter {
   }
 
   private Plan homePlan(String profileId, String profileName, WikiProperties cfg) {
-    record Context(List<Section> sections, Map<String, Subject> pages, List<EvidenceItem> evidence) {}
+    record Context(List<Section> sections, Map<String, Subject> pages, List<EvidenceItem> evidence,
+                   Map<String, String> pageRefs) {}
     TemporalSnapshot snapshot = store.temporalSnapshot(null, null);
     Context context = store.readWiki(w -> {
       Outline outline = w.outline(profileId).orElseThrow(() -> new WikiException(409, "no_outline"));
@@ -160,6 +161,7 @@ public class WikiArticleWriter {
       w.pages(profileId).forEach(s -> byId.put(s.id(), s));
       Map<String, Subject> pages = homePages(outline.sections(), byId);
       List<EvidenceItem> items = new ArrayList<>();
+      Map<String, String> pageRefs = new LinkedHashMap<>();
       Set<String> used = new LinkedHashSet<>();
       for (Subject page : pages.values()) {
         w.visible(profileId, page.memoryIds(), snapshot).stream()
@@ -168,14 +170,15 @@ public class WikiArticleWriter {
           .filter(v -> !used.contains(v.memory().id())).findFirst().ifPresent(v -> {
             used.add(v.memory().id());
             items.add(item(items.size() + 1, v));
+            pageRefs.put(page.id(), items.getLast().ref());
           });
       }
-      return new Context(outline.sections(), pages, items);
+      return new Context(outline.sections(), pages, items, pageRefs);
     });
     // Every item's content reaches the prompt verbatim, so dropping from the end until it fits is exact.
     int n = context.evidence().size();
     while (n > 0 && Tokens.estimate(WikiPrompts.home(profileName, context.sections(), context.pages(),
-        context.evidence().subList(0, n))) > cfg.inputTokens()) {
+        context.evidence().subList(0, n), context.pageRefs())) > cfg.inputTokens()) {
       n--;
     }
     List<EvidenceItem> items = List.copyOf(context.evidence().subList(0, n));
@@ -183,7 +186,8 @@ public class WikiArticleWriter {
       context.pages().size(), 0, State.PAGE, null, "");
     List<LinkTarget> links = context.pages().values().stream().map(p -> new LinkTarget(p.id(), p.title())).toList();
     ArticleInput input = new ArticleInput(home, items, List.of(), List.of(), links, List.of(), cfg.outputTokens());
-    return new Plan(input, WikiPrompts.home(profileName, context.sections(), context.pages(), items), homeSignature(context.pages().values()));
+    return new Plan(input, WikiPrompts.home(profileName, context.sections(), context.pages(), items, context.pageRefs()),
+      homeSignature(context.pages().values()));
   }
 
   private static EvidenceItem item(int n, VisibleMemory v) {

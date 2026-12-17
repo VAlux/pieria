@@ -158,7 +158,11 @@ validity dates only; an article stores the same, plus the memory id. Items are d
 The prompt is `wiki-article.txt`. It starts with a lead of 1–3 sentences with no heading. The
 optional `##` sections are Details, Decisions and rationale, Pitfalls, History and Related; a
 section with no evidence is left out. The Home prompt is `wiki-home.txt`: one `##` section per
-top-level outline section, linking its pages.
+top-level outline section, listing its pages as a link, one sentence taken from the page's evidence item and that
+item's citation. Each page reaches the prompt with the ref of its own item, because a small model given only
+titles summarised them without citing anything and the article was rejected. The validator rewrites citations
+written as `[^E2, ^E4]` or `[[E2]]` as footnote references, counts a list item together with its nested items,
+and does not count a lead-in line ending in a colon or a block of page links alone as an uncited claim.
 
 ### Storage (V19)
 
