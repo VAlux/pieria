@@ -160,9 +160,9 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/phases/phase-20-drop-in-documents.md` |
 | GET | `/wiki` | The wiki outline: the Home card and nested sections of page cards with their article state (`current`, `stale`, `absent`, `writing`) |
 | GET | `/wiki/status` | Subject, page and glossary counts, article states, last resolution, outline source and the pages being written |
-| GET | `/wiki/pages/{id}` | One page: article Markdown, citations, aliases, glossary, related pages and parent; `home` is the Home page |
-| POST | `/wiki/pages/{id}/write` | Write or rewrite one page as a `wiki-write` task (optional `use`); a second request for the same page returns the running task |
-| POST | `/wiki/build` | Run the wiki stage now as a `wiki-build` task (optional `articles` limit, 0 to 500) |
+| GET | `/wiki/pages/{id}` | One page: its state (`page`, `glossary`, `hidden`), article Markdown, citations, aliases, glossary, related pages and parent; `home` is the Home page |
+| POST | `/wiki/pages/{id}/write` | Write or rewrite one page as a `wiki-write` task (optional `use`); a second request for the same page returns the running task; 409 `not_a_page` for a glossary or hidden subject, 409 `no_outline` for Home before any outline |
+| POST | `/wiki/build` | Run the wiki stage now as a `wiki-build` task (optional `articles` limit, 0 to 500; `force=true` regenerates the outline) |
 | GET | `/wiki/search?q=&limit=` | Subjects by title or alias, plus the subjects of matching memories, as page cards (limit 1 to 50) |
 | GET | `/v1/document-formats` | Formats the daemon can read |
 | GET / POST | `/v1/models/providers` | List saved model providers (never with a key) / add one |
@@ -173,7 +173,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | various | `/sources`, `/v1/harvesters` | Harvest sources and installed harvesters; see `docs/phases/phase-16-knowledge-harvesters.md` |
 
 The web console uses further read/control endpoints (memory search and paging, sessions, topic keys,
-daemon-wide audit and facets, task retry, provider test, restart, wiki status/build, cluster links);
+daemon-wide audit and facets, task retry, provider test, restart, cluster links);
 `docs/WEB_CONSOLE_REBUILD.md` lists them.
 
 ### Package structure (use as the codebase grows)

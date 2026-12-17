@@ -29,4 +29,17 @@ describe('Markdown', () => {
     expect(onWikiLink).toHaveBeenCalledWith('topic-9');
     expect(screen.getByRole('link', { name: 'out' })).toHaveAttribute('target', '_blank');
   });
+
+  it('leaves a citation it has no source for as plain text', () => {
+    const { container } = renderMd('Claim.[^E1] Older claim.[^E7]');
+    expect(container.querySelectorAll('sup')).toHaveLength(1);
+    expect(container.textContent).toContain('[^E7]');
+  });
+
+  it('does not turn bare URLs into links in an article, but does elsewhere', () => {
+    const { container } = renderMd('See https://example.com/docs for more.');
+    expect(container.querySelector('a')).toBeNull();
+    const body = render(<MemoryRouter><Markdown source="See https://example.com/docs for more." /></MemoryRouter>);
+    expect(body.container.querySelector('a')).toHaveAttribute('href', 'https://example.com/docs');
+  });
 });

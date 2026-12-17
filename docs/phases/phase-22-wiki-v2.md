@@ -48,8 +48,11 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
   subjects into 3–12 sections, nested at most two deep. Java validates it: unknown ids are
   dropped, every page is placed exactly once, and leftovers go to "Other topics". It is
   regenerated only when the page set drifts more than `outlineDrift` (default 0.2, as
-  page-set Jaccard below 0.8). Smaller changes place new pages deterministically beside their
-  most co-occurring page. With no model, a fallback outline by kind keeps the wiki navigable.
+  page-set Jaccard below 0.8) from the page set the outline was generated for, which stays the
+  baseline while smaller changes place new pages deterministically beside their most
+  co-occurring page. With no model, a fallback outline by kind keeps the wiki navigable; the next
+  refresh tries the model again. `POST /wiki/build?force=true` forces regeneration. The prompt
+  holds the most central pages that fit `inputTokens`; reconciliation places the rest.
   A **Home** article summarises the profile.
 - **Articles are Markdown, written from gathered evidence.** Evidence is the subject's own
   memories plus an `EVIDENCE`-tier recall on its title and aliases, limited to the profile's
@@ -66,16 +69,23 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
   of prose blocks are uncited. Raw HTML is never rejected, because the console renders with
   `html: false`.
 - **When articles are written.** Each sleep writes the Home article and then up to
-  `articlesPerRun` (default 20) stale or missing pages in descending centrality. Any other page
-  is written when first opened, through a task. "Write now" forces a rewrite, optionally with a
-  named big-slot member.
+  `articlesPerRun` (default 20) stale or missing pages in descending centrality. A page whose
+  reply failed validation twice goes after every other stale page until its signature changes
+  (remembered in memory only). An article call that outlives `timeoutSeconds` ends the run as
+  `model-unavailable`. A write re-reads the current article once it holds the daemon-wide write
+  turn and skips one already written from the same signature. Any other page is written when
+  first opened, through a task; glossary and hidden subjects are never written (409
+  `not_a_page`). "Write now" forces a rewrite, optionally with a named big-slot member.
 - **Staleness is cheap.** An article stores the subject signature it was written from: a hash
   of the subject's sorted memory ids and the synthesis ids of its attached clusters. The article
   is stale exactly when that signature differs from the current subject's. No recall runs to
   decide freshness.
 - **Invariants kept from Phase 15.** All evidence uses the shared temporal predicate at one
-  snapshot. Forgetting a memory suppresses every article that cites it, through the trigger
-  that drops the memory from its subjects, and never restores competing facts. Harvested
+  snapshot. Forgetting a memory suppresses every article written from it, through the trigger
+  that drops the memory from its subjects, and never restores competing facts. Every memory the
+  model was shown is recorded in `wiki_article_citations`, cited or not, because uncited prose
+  may still use it; the Sources list shows only the cited ones. A cited memory that is no longer
+  visible (a past value) is shown as the article's evidence recorded it. Harvested
   memories stay out of the wiki. The wiki stays per profile: a parent profile's wiki does not
   read its children. Every article records `generated_by`.
 - **No migration of v1 data.** No v1 article exists. V19 drops every `wiki_*` table and
@@ -141,7 +151,8 @@ taken from the canonical entity type.
 ### Evidence and articles
 
 The evidence order is: direct memories, newest stated first; then recall-only memories; then
-past values, at most 2 per fact group. Items are dropped from the end until the prompt fits
+past values, at most 2 per fact group. The model sees each item's ref, type, origin, content and
+validity dates only; an article stores the same, plus the memory id. Items are dropped from the end until the prompt fits
 `inputTokens` (default 12000). The output cap is `outputTokens` (default 3000).
 
 The prompt is `wiki-article.txt`. It starts with a lead of 1–3 sentences with no heading. The
@@ -161,7 +172,9 @@ creates:
 - `wiki_article_citations`
 - `wiki_fts`
 
-and a trigger `wiki_forget` on `memories.forgotten` going from 0 to 1.
+and a trigger `wiki_forget` on `memories.forgotten` going from 0 to 1. A subject keeps only its
+newest article; the articles of vanished subjects are dropped when subjects are replaced, and an
+unchanged subject set is not rewritten.
 
 ### REST (`/v1/profiles/{name}/wiki`)
 
@@ -170,8 +183,8 @@ and a trigger `wiki_forget` on `memories.forgotten` going from 0 to 1.
 | GET | `` | Outline with page cards and the Home card |
 | GET | `/status` | Counts, last resolution, outline source, pages being written |
 | GET | `/pages/{id}` | Article Markdown, citations, aliases, glossary, related, parent |
-| POST | `/pages/{id}/write` | Write or rewrite one page as a task (optional `use`) |
-| POST | `/build` | Run the wiki stage now as a task (optional `articles` limit) |
+| POST | `/pages/{id}/write` | Write or rewrite one page as a task (optional `use`); 409 `not_a_page` or `no_outline` |
+| POST | `/build` | Run the wiki stage now as a task (optional `articles` limit, optional `force`) |
 | GET | `/search?q=&limit=` | Subjects by title or alias, plus subjects of matching memories |
 
 ### Configuration (`pieria.wiki.*`)

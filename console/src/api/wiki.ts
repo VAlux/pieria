@@ -53,6 +53,8 @@ export interface WikiCitation {
 
 export interface WikiPage {
   card: WikiCard;
+  /** Only a `page` can be written; Home is a page. */
+  state: 'page' | 'glossary' | 'hidden';
   aliases: string[];
   /** Null for a glossary or hidden subject and for a page not yet written. */
   body: string | null;
@@ -81,15 +83,21 @@ export function wikiPage(profile: string, id: string, signal?: AbortSignal): Pro
   return request<WikiPage>(profilePath(profile, `/wiki/pages/${encodeURIComponent(id)}`), { signal });
 }
 
-/** Starts a write task for one page; `use` writes it with that member of the big slot (409 `no_fallback` when there is none). */
+/**
+ * Starts a write task for one page; `use` writes it with that member of the big slot (409 `no_fallback` when there is none).
+ * A glossary or hidden subject is 409 `not_a_page`, and Home before any outline is 409 `no_outline`.
+ */
 export function writeWikiPage(profile: string, id: string, use?: SlotRole): Promise<WikiTaskStarted> {
   return request<WikiTaskStarted>(profilePath(profile, `/wiki/pages/${encodeURIComponent(id)}/write`),
     { method: 'POST', json: use ? { use } : {} });
 }
 
-/** Starts a build; `articles` caps how many articles it writes (0 resolves the outline only). */
-export function buildWiki(profile: string, articles?: number): Promise<WikiTaskStarted> {
-  return request<WikiTaskStarted>(profilePath(profile, `/wiki/build${query({ articles })}`), { method: 'POST', json: {} });
+/**
+ * Starts a build; `articles` caps how many articles it writes (0 resolves the outline only), and `force` regenerates
+ * the outline with the model even when the pages have not drifted.
+ */
+export function buildWiki(profile: string, articles?: number, force?: boolean): Promise<WikiTaskStarted> {
+  return request<WikiTaskStarted>(profilePath(profile, `/wiki/build${query({ articles, force })}`), { method: 'POST', json: {} });
 }
 
 export function searchWiki(profile: string, q: string, limit = 12, signal?: AbortSignal): Promise<WikiCard[]> {

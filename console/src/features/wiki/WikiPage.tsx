@@ -212,10 +212,11 @@ function Article({ profile, pageId, writingTask, onWrite, onOpen }: {
     onError: e => toast.show('Could not start the article', errorMessage(e), 'error')
   });
 
-  // An unwritten page is written the first time it is opened; glossary entries have no page of their own.
+  // An unwritten page is written the first time it is opened. Glossary and hidden subjects have no page of their
+  // own, and Home has nothing to summarise before the outline places a page.
   const autoWritten = useRef(false);
   useEffect(() => {
-    if (!data || autoWritten.current || data.card.article !== 'absent' || data.parent) return;
+    if (!data || autoWritten.current || data.card.article !== 'absent' || !writable(data)) return;
     autoWritten.current = true;
     write.mutate(undefined);
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -270,7 +271,12 @@ function Article({ profile, pageId, writingTask, onWrite, onOpen }: {
           {data.aliases.length > 0 && <p className={styles.writtenBy}>Also known as {data.aliases.join(', ')}</p>}
           {writing && <p className={styles.writing} role="status">Writing…</p>}
           {data.body && <Markdown source={data.body} variant="article" citations={citations} onWikiLink={onOpen} />}
-          {!hasArticle && !writing && (
+          {!hasArticle && !writing && data.state === 'hidden' && (
+            <div className={styles.noArticle}>
+              <p>This subject rests on too few memories for a page of its own, so no article is written for it.</p>
+            </div>
+          )}
+          {!hasArticle && !writing && writable(data) && (
             <div className={styles.noArticle}>
               <p>No article has been written for this page yet.</p>
               <Button variant="primary" onClick={() => write.mutate(undefined)}>Write article</Button>
@@ -301,6 +307,11 @@ function Article({ profile, pageId, writingTask, onWrite, onOpen }: {
       <Sources profile={profile} page={data} />
     </>
   );
+}
+
+/** Whether an article can be written for the page: a page subject, or Home once the outline places a page. */
+function writable(page: WikiPageData): boolean {
+  return page.state === 'page' && (page.card.kind !== 'home' || page.card.support > 0);
 }
 
 function kindLabel(kind: string): string {

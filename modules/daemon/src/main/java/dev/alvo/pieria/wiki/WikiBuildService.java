@@ -101,16 +101,21 @@ public class WikiBuildService {
    * written.
    *
    * @param use null, {@code primary} or {@code fallback}
-   * @throws WikiException 400 {@code invalid_use}; 404 {@code subject_not_found}; 409 {@code wiki_disabled}
+   * @throws WikiException 400 {@code invalid_use}; 404 {@code subject_not_found}; 409 {@code wiki_disabled},
+   *     {@code not_a_page} for a glossary or hidden subject, or {@code no_outline} for Home before any outline
    * @throws NoFallbackException when {@code use} is {@code fallback} and the big slot has none
    */
   public synchronized TaskStarted write(String name, String subjectId, String use) {
     Profile profile = profile(name);
     enabled(profile);
     SlotRole role = role(use);
-    if (!WikiArticleWriter.HOME.equals(subjectId)
-        && store.readWiki(w -> w.subject(profile.id(), subjectId)).isEmpty()) {
-      throw new WikiException(404, "subject_not_found");
+    if (WikiArticleWriter.HOME.equals(subjectId)) {
+      if (store.readWiki(w -> w.outline(profile.id())).isEmpty()) throw new WikiException(409, "no_outline");
+    } else {
+      Subject subject = store.readWiki(w -> w.subject(profile.id(), subjectId))
+        .orElseThrow(() -> new WikiException(404, "subject_not_found"));
+      // A glossary or hidden subject has no page to show an article on.
+      if (subject.state() != WikiData.State.PAGE) throw new WikiException(409, "not_a_page");
     }
     Key key = new Key(profile.id(), subjectId);
     UUID running = writes.get(key);

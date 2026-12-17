@@ -147,7 +147,7 @@ public class WikiService {
     String body = article == null ? null : article.body();
     var written = article == null ? null : article.createdAt();
     if (home) {
-      return new Page(view.home(), List.of(), body, written, citations, null, List.of(), List.of());
+      return new Page(view.home(), State.PAGE.wire(), List.of(), body, written, citations, null, List.of(), List.of());
     }
     Subject subject = read.subject();
     Card parent = read.parent() == null ? null : view.card(read.parent());
@@ -161,7 +161,7 @@ public class WikiService {
       written = null;
       citations = List.of();
     }
-    return new Page(view.card(subject), subject.aliases(), body, written, citations, parent, glossary, related);
+    return new Page(view.card(subject), subject.state().wire(), subject.aliases(), body, written, citations, parent, glossary, related);
   }
 
   /**

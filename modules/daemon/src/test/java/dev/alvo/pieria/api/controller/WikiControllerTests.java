@@ -150,6 +150,24 @@ class WikiControllerTests {
       .andExpect(jsonPath("$.parent", nullValue()));
   }
 
+  @Test void writingAGlossaryOrHiddenSubjectOrHomeWithoutAnOutlineIs409() throws Exception {
+    seeded();
+    mvc.perform(post(BASE + "/pages/home/write")).andExpect(status().isConflict())
+      .andExpect(jsonPath("$.code", is("no_outline")));
+    fx.runStage(0);
+
+    mvc.perform(get(BASE + "/pages/" + fx.id("zookeeper"))).andExpect(jsonPath("$.state", is("glossary")));
+    mvc.perform(get(BASE + "/pages/" + fx.id("alpha"))).andExpect(jsonPath("$.state", is("hidden")));
+    mvc.perform(get(BASE + "/pages/" + fx.id("kafka"))).andExpect(jsonPath("$.state", is("page")));
+    mvc.perform(get(BASE + "/pages/home")).andExpect(jsonPath("$.state", is("page")));
+    for (String subject : new String[] {fx.id("zookeeper"), fx.id("alpha")}) {
+      mvc.perform(post(BASE + "/pages/" + subject + "/write")).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code", is("not_a_page")));
+    }
+    assertThat(model.prompts).hasSize(1);
+    assertThat(fx.builds.writing(fx.profile)).isEmpty();
+  }
+
   @Test void unknownSubjectIs404() throws Exception {
     seeded();
     fx.runStage(0);

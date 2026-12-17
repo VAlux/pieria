@@ -46,11 +46,13 @@ public final class WikiResponse {
   /**
    * A subject's article. {@code body} is null for a glossary or hidden subject and for a page not yet written.
    *
+   * @param state    {@code page}, {@code glossary} or {@code hidden}; Home is a {@code page}. Only a page can be
+   *                 written
    * @param parent   the page a glossary entry belongs to, else null
    * @param glossary the glossary entries on this page
    * @param related  the pages sharing the most memories with this one
    */
-  public record Page(Card card, List<String> aliases, String body, Instant writtenAt, List<Citation> citations,
+  public record Page(Card card, String state, List<String> aliases, String body, Instant writtenAt, List<Citation> citations,
                      Card parent, List<Card> glossary, List<Card> related) {}
 
   /** A started task; {@code alreadyRunning} when the same work was already under way and this is its task. */

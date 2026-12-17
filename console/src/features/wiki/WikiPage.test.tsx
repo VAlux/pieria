@@ -23,7 +23,7 @@ const status = {
 
 const cite = { ref: 'E1', memoryId: 'm1', excerpt: 'The daemon owns the store', type: 'fact', origin: 'direct', validity: [] };
 const page = (c: ReturnType<typeof card>, over: object = {}) => ({
-  card: c, aliases: ['DB'], body: 'Intro text.[^E1]\n\n- one\n- two\n\n```\ncode here\n```\n\nSee [Console](wiki:s2).',
+  card: c, state: 'page', aliases: ['DB'], body: 'Intro text.[^E1]\n\n- one\n- two\n\n```\ncode here\n```\n\nSee [Console](wiki:s2).',
   writtenAt: '2026-12-01T00:00:00Z', citations: [cite], parent: null, glossary: [], related: [console_], ...over
 });
 
@@ -72,6 +72,26 @@ describe('WikiPage', () => {
     await vi.waitFor(() => expect(calls.filter(c => c.url.pathname.endsWith('/s3/write'))).toHaveLength(1));
     await new Promise(r => setTimeout(r, 50));
     expect(calls.filter(c => c.url.pathname.endsWith('/s3/write'))).toHaveLength(1);
+  });
+
+  it('never writes a hidden subject when it is opened, and offers no Write button', async () => {
+    const hidden = card('h1', 'Odesa', 'absent');
+    const calls = show({ '/v1/profiles/p/wiki/pages/h1': page(hidden, { state: 'hidden', body: null, citations: [] }) }, '/p/p/wiki/h1');
+    expect(await screen.findByRole('heading', { name: 'Odesa' })).toBeInTheDocument();
+    expect(await screen.findByText(/too few memories/i)).toBeInTheDocument();
+    await new Promise(r => setTimeout(r, 50));
+    expect(calls.filter(c => c.url.pathname.endsWith('/write'))).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Write article' })).toBeNull();
+  });
+
+  it('never writes Home before there is an outline', async () => {
+    const calls = show({
+      '/v1/profiles/p/wiki': { ...overview, sections: [], outlineSource: null, home: { ...home, article: 'absent', support: 0 } },
+      '/v1/profiles/p/wiki/pages/home': page({ ...home, article: 'absent', support: 0 }, { body: null, citations: [], aliases: [] })
+    }, '/p/p/wiki');
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    await new Promise(r => setTimeout(r, 50));
+    expect(calls.filter(c => c.url.pathname.endsWith('/write'))).toHaveLength(0);
   });
 
   it('Rewrite posts a write and polls the task until done, then refetches the page', async () => {
