@@ -69,6 +69,47 @@ class ArticleValidatorTests {
     assertThat(clean(five)).isEqualTo(five);
   }
 
+  @Test void groupedCitationsAreSplitAndCount() {
+    assertThat(clean("A claim [^E1, ^E2].")).isEqualTo("A claim [^E1][^E2].");
+    assertThat(clean("A claim [^E1,E3; E9].")).isEqualTo("A claim [^E1][^E3].");
+    assertThat(clean("One [^E1, ^E2].\n\nTwo [^E3,E1].")).isEqualTo("One [^E1][^E2].\n\nTwo [^E3][^E1].");
+  }
+
+  @Test void citationsWrittenAsWikiLinksBecomeFootnotes() {
+    // Observed from a local model writing the Home page: refs in wiki-link brackets, alone and grouped.
+    assertThat(clean("The Readers module [[E1]]. Word and Excel readers [[E2, E3]].\n\nSee [[s2]].[^E1]"))
+      .isEqualTo("The Readers module [^E1]. Word and Excel readers [^E2][^E3].\n\nSee [Training](wiki:s2).[^E1]");
+    assertThat(clean("Unknown refs are dropped [[E1, E9]].")).isEqualTo("Unknown refs are dropped [^E1].");
+  }
+
+  @Test void nestedListItemsCountWithTheItemTheyDetail() {
+    // Observed from a local model: a grouping item whose nested items carry the citations, and a plain
+    // enumeration cited once at its end.
+    String md = """
+      Lead.[^E1]
+
+      *   **Formats**: it reads:
+          *   Text
+          *   Markdown
+          *   PDF [^E1]
+      *   **Components**:
+          *   **Tasks**: `TaskLane` [^E2].
+          *   **Ingestion**: `IngestProgressListener` [^E3].""";
+    assertThat(clean(md)).isEqualTo(md);
+    // Nesting does not launder an uncited item: the whole uncited list is one uncited block of two.
+    assertInvalid("- a\n  - b\n  - c\n\nTwo.[^E1]");
+  }
+
+  @Test void leadInLinesAndLinkOnlyBlocksAreNotClaims() {
+    String leadIns = "It covers:\n\n- a[^E1]\n\nIt also covers:\n\n1. b[^E2]\n2. c[^E2]";
+    assertThat(clean(leadIns)).isEqualTo(leadIns);
+    assertThat(clean("Lead.[^E1]\n\n## Related\n\n- [[s2]]\n- [[s2|Training page]]"))
+      .isEqualTo("Lead.[^E1]\n\n## Related\n\n- [Training](wiki:s2)\n- [Training page](wiki:s2)");
+    // A colon that ends a paragraph not followed by a list is still a claim.
+    assertInvalid("Uncited:\n\nAlso uncited.\n\nCited.[^E1]");
+    assertInvalid("Lead:");
+  }
+
   private static void assertInvalid(String raw) {
     assertThatThrownBy(() -> clean(raw)).isInstanceOfSatisfying(WikiException.class, e -> {
       assertThat(e.status()).isEqualTo(422);
