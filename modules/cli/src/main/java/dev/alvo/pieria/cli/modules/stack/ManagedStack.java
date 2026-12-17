@@ -8,8 +8,10 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * The directory this CLI manages, {@code <PIERIA_HOME>/compose/}. The CLI owns {@code compose.yaml}
@@ -21,7 +23,9 @@ public final class ManagedStack {
 
   static final String COMPOSE_FILE = "compose.yaml";
   static final String SETTINGS_FILE = "managed.properties";
-  private static final List<String> USER_FILES = List.of("compose.override.yaml", ".env");
+  static final String OVERRIDE_FILE = "compose.override.yaml";
+  private static final Pattern RELATIVE_PATH = Pattern.compile("(^|[\\s:'\"=])\\.{1,2}/", Pattern.MULTILINE);
+  private static final List<String> USER_FILES = List.of(OVERRIDE_FILE, ".env");
 
   private final Path directory;
 
@@ -76,7 +80,8 @@ public final class ManagedStack {
         Path source = oldDirectory.resolve(name);
         Path target = directory.resolve(name);
         if (Files.isRegularFile(source) && !Files.exists(target)) {
-          Files.copy(source, target);
+          // Keep the owner's permissions: these files can hold keys.
+          Files.copy(source, target, StandardCopyOption.COPY_ATTRIBUTES);
           copied.add(name);
         }
       }
@@ -84,5 +89,21 @@ public final class ManagedStack {
       throw new UncheckedIOException(e);
     }
     return copied;
+  }
+
+  /**
+   * Whether the user's override names a relative path ({@code ./} or {@code ../}). Compose resolves
+   * those against the project directory, so after a takeover they point into this directory.
+   */
+  public boolean overrideHasRelativePaths() {
+    Path override = directory.resolve(OVERRIDE_FILE);
+    if (!Files.isRegularFile(override)) {
+      return false;
+    }
+    try {
+      return RELATIVE_PATH.matcher(Files.readString(override, StandardCharsets.UTF_8)).find();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 }

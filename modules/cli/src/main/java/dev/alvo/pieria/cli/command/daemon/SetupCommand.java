@@ -118,6 +118,10 @@ public final class SetupCommand implements Callable<Integer> {
     for (String name : stack.adoptFrom(old)) {
       log.info("Copied {} from {}.", name, old);
     }
+    if (stack.overrideHasRelativePaths()) {
+      log.error("compose.override.yaml uses relative paths, which now resolve against {}. "
+        + "Change them to absolute paths.", stack.directory());
+    }
     log.info("{} is no longer used; Pieria now runs from {}.", old, stack.directory());
     return true;
   }

@@ -159,6 +159,21 @@ class SetupCommandTests {
   }
 
   @Test
+  void adoptionWarnsAboutRelativePathsInTheOverride() throws IOException {
+    Path old = Files.createDirectories(home.resolve("old"));
+    Files.writeString(old.resolve("compose.override.yaml"),
+      "services:\n  daemon:\n    volumes:\n      - ./repo:/repositories/x:ro\n");
+    try (StubDaemon daemon = StubDaemon.start()) {
+      docker(ls(old, "running(2)"), "", daemon.baseUrl());
+
+      CliRun.Captured out = CliRun.run(new SetupCommand(), "--yes");
+
+      assertThat(out.all()).contains("compose.override.yaml uses relative paths, which now resolve against "
+        + managed + ". Change them to absolute paths.");
+    }
+  }
+
+  @Test
   void composeFailureStopsBeforeTheHealthWait() {
     try (StubDaemon daemon = StubDaemon.start()) {
       FakeDocker fake = FakeDocker.reset().on("compose * up -d --pull missing", 1, "")

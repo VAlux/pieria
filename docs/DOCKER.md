@@ -40,7 +40,7 @@ To pull from a mirror, run `pieria setup --registry <prefix>`, or set `PIERIA_RE
 
 ### Take over a manual Compose install
 
-If you already run Pieria with Docker Compose from another directory, `pieria setup` finds the `pieria` project and asks before taking it over (`--yes` skips the question). It copies that directory's `compose.override.yaml` and `.env` when the managed directory has none yet, then recreates the containers from the managed directory. The `pieria_data` volume and your data stay. The old directory is no longer used.
+If you already run Pieria with Docker Compose from another directory, `pieria setup` finds the `pieria` project and asks before taking it over (`--yes` skips the question). It copies that directory's `compose.override.yaml` and `.env` when the managed directory has none yet, then recreates the containers from the managed directory. The `pieria_data` volume and your data stay. The old directory is no longer used. Compose resolves relative paths in `compose.override.yaml` (`./repo`, `../repo`) against the managed directory, so `setup` warns when it copies an override that uses them; change such mounts to absolute paths.
 
 ## Run Compose yourself
 
