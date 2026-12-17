@@ -42,10 +42,15 @@ fi
 tag="${PIERIA_VERSION:-dev}"
 [[ ${#services[@]} -eq 0 ]] && services=(daemon console)
 
-# Plain `docker build` per image rather than `docker compose build`: Compose drives `buildx bake
-# --progress rawjson`, which was seen (Colima, Compose 2.40, buildx 0.25) to finish and tag the
-# image but never return. The Dockerfiles, context and tags are the ones in
+# Plain `docker build` per image; the Dockerfiles, context and tags are the ones in
 # packaging/docker/build.compose.yaml.
+#
+# If a build tags its image ("naming to ...") but never returns, the cause is the daemon, not this
+# script or Compose: seen with Colima (Docker 28.4, buildx 0.25), dockerd kept spinning in buildkit's
+# build-history provenance (ProvenanceCreator walking the build cache via ExportTo), and
+# `docker buildx history ls` listed the build as Running long after. Cancelling the client does not
+# stop it. The image is usable; restart dockerd (`colima ssh -- sudo systemctl restart docker`)
+# and run `docker builder prune -af` before building again.
 for service in "${services[@]}"; do
   image="ghcr.io/valux/pieria-${service}:${tag}"
   echo "Building $image ..."
