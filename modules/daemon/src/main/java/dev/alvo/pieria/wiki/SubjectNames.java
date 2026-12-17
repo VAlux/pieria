@@ -26,13 +26,17 @@ public final class SubjectNames {
 
   private SubjectNames() {}
 
-  /** True for a name that must never become a subject. */
+  /**
+   * True for a name that must never become a subject, including one whose merge key is empty (only stop words
+   * or punctuation): every such name would otherwise share the key "" and merge into one subject.
+   */
   public static boolean generic(String name) {
     String n = name == null ? "" : name.strip().toLowerCase(Locale.ROOT);
     return n.length() < 3
         || n.startsWith("-")
         || n.chars().allMatch(c -> Character.isDigit(c) || c == '.' || c == ',')
-        || STOP.contains(n);
+        || STOP.contains(n)
+        || key(n).isEmpty();
   }
 
   /** True for a path or a file name. */

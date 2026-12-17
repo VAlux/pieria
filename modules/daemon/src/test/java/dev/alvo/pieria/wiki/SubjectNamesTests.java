@@ -34,6 +34,15 @@ class SubjectNamesTests {
   }
 
   @Test
+  void namesWithAnEmptyMergeKeyAreGeneric() {
+    for (String n : List.of("the", "For", "***", "the and of", "--- ---")) {
+      assertEquals("", SubjectNames.key(n), n);
+      assertTrue(SubjectNames.generic(n), n);
+    }
+    assertFalse(SubjectNames.generic("the beatles"));
+  }
+
+  @Test
   void pathsAreCode() {
     assertTrue(SubjectNames.codeLike("app/src/main/java/dev/alvo/tensor/tensor.java"));
     assertTrue(SubjectNames.codeLike("ua-railway-stations.txt"));
