@@ -96,6 +96,15 @@ class ComposeProjectTests {
   }
 
   @Test
+  void findIgnoresWarningsOnStderr() {
+    FakeDocker.reset().on("compose ls --all --format json", 0,
+      "[{\"Name\":\"pieria\",\"Status\":\"running(2)\",\"ConfigFiles\":\"/srv/pieria/compose.yaml\"}]",
+      "WARN[0000] The \"X\" variable is not set. Defaulting to a blank string.\n", 0);
+
+    assertThat(ComposeProject.find(DockerCli.locate().orElseThrow())).isPresent();
+  }
+
+  @Test
   void stoppedProjectIsFoundButNotRunning() {
     FakeDocker.reset().on("compose ls --all --format json", 0,
       "[{\"Name\":\"pieria\",\"Status\":\"exited(2)\",\"ConfigFiles\":\"/srv/pieria/compose.yaml\"}]");

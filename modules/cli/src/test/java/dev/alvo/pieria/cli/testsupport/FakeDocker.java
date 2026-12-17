@@ -13,8 +13,8 @@ import java.util.stream.Stream;
 /**
  * A fake {@code docker} executable, first on the test JVM's {@code PATH} (see the {@code test} task in
  * {@code modules/cli/build.gradle.kts}). It records every call and answers from rules the test
- * registers: the first rule whose bash glob matches the joined arguments supplies the stdout and exit
- * code; an unmatched call prints nothing and exits 0.
+ * registers: the first rule whose bash glob matches the joined arguments supplies the stdout, stderr,
+ * exit code and an optional delay; an unmatched call prints nothing and exits 0.
  *
  * <p>Tests share one directory, so they must not run concurrently (the CLI suite runs sequentially).
  */
@@ -27,8 +27,11 @@ public final class FakeDocker {
     for rule in $(ls "$dir/rules" 2>/dev/null | sort -n); do
       pattern="$(sed -n 1p "$dir/rules/$rule")"
       if [[ "$*" == $pattern ]]; then
+        read -r code delay <<< "$(sed -n 2p "$dir/rules/$rule")"
+        if [[ -n "$delay" ]]; then sleep "$delay"; fi
+        if [[ -f "$dir/stderr/$rule" ]]; then cat "$dir/stderr/$rule" >&2; fi
         sed -n '3,$p' "$dir/rules/$rule"
-        exit "$(sed -n 2p "$dir/rules/$rule")"
+        exit "$code"
       fi
     done
     exit 0
@@ -50,15 +53,17 @@ public final class FakeDocker {
       Path docker = bin.resolve("docker");
       Files.writeString(docker, SCRIPT, StandardCharsets.UTF_8);
       Files.setPosixFilePermissions(docker, PosixFilePermissions.fromString("rwxr-xr-x"));
-      Path rulesDir = dir.resolve("rules");
-      if (Files.exists(rulesDir)) {
-        try (Stream<Path> files = Files.walk(rulesDir)) {
-          for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
-            Files.delete(file);
+      for (String sub : new String[] {"rules", "stderr"}) {
+        Path subDir = dir.resolve(sub);
+        if (Files.exists(subDir)) {
+          try (Stream<Path> files = Files.walk(subDir)) {
+            for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
+              Files.delete(file);
+            }
           }
         }
+        Files.createDirectories(subDir);
       }
-      Files.createDirectories(rulesDir);
       Files.deleteIfExists(dir.resolve("calls.log"));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -76,10 +81,19 @@ public final class FakeDocker {
 
   /** Answer calls whose joined arguments match {@code argsGlob} (a bash glob) with this output. */
   public FakeDocker on(String argsGlob, int exitCode, String stdout) {
+    return on(argsGlob, exitCode, stdout, "", 0);
+  }
+
+  /** As {@link #on(String, int, String)}, also writing {@code stderr} and sleeping {@code delaySeconds} first. */
+  public FakeDocker on(String argsGlob, int exitCode, String stdout, String stderr, int delaySeconds) {
     rules++;
-    String body = argsGlob + "\n" + exitCode + "\n" + stdout;
+    String name = Integer.toString(rules);
+    String status = delaySeconds > 0 ? exitCode + " " + delaySeconds : Integer.toString(exitCode);
     try {
-      Files.writeString(dir.resolve("rules").resolve(Integer.toString(rules)), body, StandardCharsets.UTF_8);
+      Files.writeString(dir.resolve("rules").resolve(name), argsGlob + "\n" + status + "\n" + stdout, StandardCharsets.UTF_8);
+      if (!stderr.isEmpty()) {
+        Files.writeString(dir.resolve("stderr").resolve(name), stderr, StandardCharsets.UTF_8);
+      }
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
