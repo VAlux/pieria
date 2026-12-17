@@ -8,10 +8,12 @@ import dev.alvo.pieria.client.exception.DaemonUnavailableException;
 import dev.alvo.pieria.client.HealthClient;
 import dev.alvo.pieria.cli.modules.daemon.DaemonUrls;
 import dev.alvo.pieria.cli.modules.stack.ComposeProject;
+import dev.alvo.pieria.cli.modules.stack.ComposeTemplate;
 import dev.alvo.pieria.cli.modules.stack.ContainerState;
 import dev.alvo.pieria.cli.modules.stack.DockerCli;
 import dev.alvo.pieria.cli.modules.stack.ManagedSettings;
 import dev.alvo.pieria.cli.modules.stack.ManagedStack;
+import dev.alvo.pieria.cli.modules.stack.StackVersions;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -91,6 +93,12 @@ public final class DaemonStatusCommand implements Callable<Integer> {
       log.info(String.format("  %-8s %s%s  %s", container.service(), container.state(), health, container.tag()));
     }
     ManagedSettings settings = stack.settings();
+    String pinned = ComposeTemplate.embedded().renderedTag(settings);
+    containers.stream().filter(container -> container.service().equals("daemon")).findFirst()
+      .map(ContainerState::tag)
+      .filter(running -> StackVersions.isRelease(running) && StackVersions.isRelease(pinned) && !running.equals(pinned))
+      .ifPresent(running -> log.info("  This CLI runs {}; the containers run {}. Run `pieria start` to match them.",
+        pinned, running));
     if (settings.registry() != null) {
       log.info("  Registry override: {}", settings.registry());
     }

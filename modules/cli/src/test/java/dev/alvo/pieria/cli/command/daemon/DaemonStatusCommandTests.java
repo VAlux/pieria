@@ -93,4 +93,29 @@ class DaemonStatusCommandTests {
         .contains("  Image tag override: v1.0.0.0");
     }
   }
+
+  @Test
+  void containersOnAnotherReleaseAreFlagged() throws IOException {
+    setUp();
+    Files.writeString(managed.resolve("managed.properties"), "image-tag=v1.0.0.0\n");
+    FakeDocker.reset().on("compose * ps --all --format json", 0, PS);
+    try (StubDaemon daemon = StubDaemon.start()) {
+      CliRun.Captured out = CliRun.run(new DaemonStatusCommand(), "--daemon-url", daemon.baseUrl());
+
+      assertThat(out.stdout()).contains("  This CLI runs v1.0.0.0; the containers run v0.3.0.0. "
+        + "Run `pieria start` to match them.");
+    }
+  }
+
+  @Test
+  void matchingReleaseIsNotFlagged() throws IOException {
+    setUp();
+    Files.writeString(managed.resolve("managed.properties"), "image-tag=v0.3.0.0\n");
+    FakeDocker.reset().on("compose * ps --all --format json", 0, PS);
+    try (StubDaemon daemon = StubDaemon.start()) {
+      CliRun.Captured out = CliRun.run(new DaemonStatusCommand(), "--daemon-url", daemon.baseUrl());
+
+      assertThat(out.stdout()).doesNotContain("Run `pieria start` to match them.");
+    }
+  }
 }

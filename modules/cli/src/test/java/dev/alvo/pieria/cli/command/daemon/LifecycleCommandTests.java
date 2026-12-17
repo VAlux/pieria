@@ -153,13 +153,30 @@ class LifecycleCommandTests {
   void restartRestartsTheDaemonAndWaits() throws IOException {
     setUp("x\n");
     try (StubDaemon daemon = StubDaemon.start()) {
-      FakeDocker fake = docker(managedRunning(), daemon.baseUrl());
+      FakeDocker fake = docker(managedRunning(), daemon.baseUrl())
+        .on("compose * ps --all --format json", 0,
+          "{\"Service\":\"console\",\"State\":\"running\",\"Health\":\"\",\"Image\":\"y:dev\"}\n");
 
       CliRun.Captured out = CliRun.run(new DaemonRestartCommand());
 
       assertThat(out.code()).as(out.all()).isZero();
-      assertThat(composeVerbs(fake)).containsExactly("restart daemon", "port console 8080");
+      assertThat(composeVerbs(fake)).containsExactly("ps --all --format json", "restart daemon", "port console 8080");
     }
+  }
+
+  @Test
+  void restartOfAStoppedStackSaysToStartIt() throws IOException {
+    setUp("x\n");
+    FakeDocker fake = docker(managedRunning(), "http://127.0.0.1:1")
+      .on("compose * ps --all --format json", 0,
+        "{\"Service\":\"daemon\",\"State\":\"exited\",\"Health\":\"\",\"Image\":\"x:dev\"}\n"
+          + "{\"Service\":\"console\",\"State\":\"exited\",\"Health\":\"\",\"Image\":\"y:dev\"}\n");
+
+    CliRun.Captured out = CliRun.run(new DaemonRestartCommand());
+
+    assertThat(out.code()).isEqualTo(1);
+    assertThat(out.stderr()).contains("Pieria's containers are stopped. Run `pieria start`.");
+    assertThat(composeVerbs(fake)).doesNotContain("restart daemon");
   }
 
   @Test

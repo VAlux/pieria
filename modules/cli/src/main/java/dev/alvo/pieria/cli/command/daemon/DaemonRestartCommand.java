@@ -30,7 +30,15 @@ public final class DaemonRestartCommand implements Callable<Integer> {
     if (!ManagedStackCommands.requireSetUp(stack, docker, log) || !ManagedStackCommands.engineChecks(log)) {
       return 1;
     }
-    int code = new ComposeProject(docker.orElseThrow(), stack.directory()).restart("daemon");
+    ComposeProject project = new ComposeProject(docker.orElseThrow(), stack.directory());
+    // Restarting only the daemon leaves a stopped console stopped, and then nothing answers.
+    boolean consoleRunning = project.containers().stream()
+      .anyMatch(container -> container.service().equals("console") && container.state().equals("running"));
+    if (!consoleRunning) {
+      log.error("Pieria's containers are stopped. Run `pieria start`.");
+      return 1;
+    }
+    int code = project.restart("daemon");
     if (code != 0) {
       log.error("Docker Compose could not restart the daemon (exit {}).", code);
       return 1;
