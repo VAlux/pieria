@@ -271,12 +271,14 @@ class WikiStageTests {
   @Test void anArticleCallThatTimesOutStopsTheRunAsModelUnavailable() {
     var slow = new FakeModelGateway() {
       @Override public String writeWikiArticle(String prompt, int maxTokens) {
+        // Recorded before the wait: the cancelled call ends on its own thread, after the run has returned.
+        String reply = super.writeWikiArticle(prompt, maxTokens);
         try {
           Thread.sleep(10_000);
         } catch (InterruptedException e) {
           Thread.currentThread().interrupt();
         }
-        return super.writeWikiArticle(prompt, maxTokens);
+        return reply;
       }
     };
     use(slow, 1);
