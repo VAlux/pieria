@@ -1,16 +1,24 @@
 package dev.alvo.pieria.domain.memory;
 
+import dev.alvo.pieria.api.response.DerivedSource;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Reads and writes the {@code origin} object in a memory's payload. The payload is the single source
  * of truth for where a memory came from; the {@code memories.origin_source_id} column is generated
- * from the {@code source_id} field written here.
+ * from the {@code source_id} field written here. A derived memory (a cluster synthesis) has no origin
+ * of its own; it carries {@code derivedFrom}, the outside sources among its inputs, so its label can
+ * be rendered without a lookup. The {@code memory_sources} table, not this field, decides filtering
+ * and hiding.
  */
 public final class MemoryOrigins {
 
@@ -22,6 +30,8 @@ public final class MemoryOrigins {
   private static final String EXTERNAL_ID = "external_id";
   private static final String URL = "url";
   private static final String TRUST = "trust";
+  private static final String DERIVED_FROM = "derivedFrom";
+  private static final String DERIVED_SOURCE_ID = "sourceId";
 
   private MemoryOrigins() {
   }
@@ -59,6 +69,54 @@ public final class MemoryOrigins {
     }
     stamped.put(TRUST, MemoryOrigin.UNTRUSTED);
     return object.toString();
+  }
+
+  /**
+   * Returns {@code payload} with {@code derivedFrom} set to exactly {@code sources}, or removed when
+   * there are none. A payload that is not a JSON object is replaced.
+   */
+  public static String withDerivedFrom(String payload, List<DerivedSource> sources) {
+    ObjectNode object = readObject(payload);
+    object.remove(DERIVED_FROM);
+    if (!sources.isEmpty()) {
+      ArrayNode derived = object.putArray(DERIVED_FROM);
+      for (DerivedSource source : sources) {
+        derived.addObject()
+          .put(DERIVED_SOURCE_ID, source.sourceId())
+          .put(HARVESTER, source.harvester())
+          .put(TRUST, source.trust());
+      }
+    }
+    return object.toString();
+  }
+
+  /** The outside sources recorded in {@code payload}'s {@code derivedFrom}; empty when it has none. */
+  public static List<DerivedSource> derivedFrom(String payload) {
+    JsonNode derived = readObject(payload).path(DERIVED_FROM);
+    if (!derived.isArray()) {
+      return List.of();
+    }
+    List<DerivedSource> sources = new ArrayList<>();
+    for (JsonNode item : derived) {
+      if (item.isObject() && item.path(DERIVED_SOURCE_ID).isString()) {
+        sources.add(new DerivedSource(item.path(DERIVED_SOURCE_ID).asString(), text(item, HARVESTER), text(item, TRUST)));
+      }
+    }
+    return List.copyOf(sources);
+  }
+
+  /**
+   * The untrusted label for a memory: its origin's, else {@code "derived from: "} and the label of
+   * every source it was derived from, else empty for the person's own memory.
+   */
+  public static Optional<String> label(String payload) {
+    return parse(payload).map(MemoryOrigin::renderLabel).or(() -> {
+      List<DerivedSource> sources = derivedFrom(payload);
+      return sources.isEmpty()
+        ? Optional.empty()
+        : Optional.of(sources.stream().map(DerivedSource::renderLabel)
+            .collect(Collectors.joining(", ", "derived from: ", "")));
+    });
   }
 
   private static String text(JsonNode node, String field) {

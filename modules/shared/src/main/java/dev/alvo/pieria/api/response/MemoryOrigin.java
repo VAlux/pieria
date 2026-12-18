@@ -14,8 +14,8 @@ public record MemoryOrigin(String sourceId, String harvester, String externalId,
   public static final String SOURCE_ID_REGEX = "^[a-z0-9][a-z0-9_-]{0,63}$";
   public static final String UNTRUSTED = "untrusted";
 
-  private static final int MAX_TRUST_CHARS = 20;
-  private static final int MAX_HARVESTER_CHARS = 40;
+  static final int MAX_TRUST_CHARS = 20;
+  static final int MAX_HARVESTER_CHARS = 40;
   private static final int MAX_EXTERNAL_ID_CHARS = 120;
   private static final int MAX_URL_CHARS = 300;
 
@@ -44,9 +44,9 @@ public record MemoryOrigin(String sourceId, String harvester, String externalId,
 
   /**
    * {@link #oneLine} and bounded, with brackets swapped for parentheses so a field can't close the
-   * label's {@code [...]}.
+   * label's {@code [...]}. Package-visible so {@link DerivedSource} labels its fields the same way.
    */
-  private static String clean(String value, int maxChars) {
+  static String clean(String value, int maxChars) {
     if (value == null) {
       return "";
     }

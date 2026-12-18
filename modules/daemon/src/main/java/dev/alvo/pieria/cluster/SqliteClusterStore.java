@@ -1,5 +1,7 @@
 package dev.alvo.pieria.cluster;
 
+import dev.alvo.pieria.api.response.DerivedSource;
+import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.storage.SynthesisEligibility;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.slots.ServedBy;
@@ -7,6 +9,7 @@ import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.domain.ContentId;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.code.CodeIndexingService;
@@ -362,7 +365,7 @@ public final class SqliteClusterStore implements ClusterRepository {
     List<Evidence> evidence=new ArrayList<>();
     for(String id:ids) {
       var selected=jdbc.sql("""
-        SELECT m.id,ar.id,m.content,m.session_id FROM memories m
+        SELECT m.id,ar.id,m.content,m.session_id,m.payload FROM memories m
         JOIN assertion_revisions ar ON ar.memory_id=m.id
         JOIN validity_segments v ON v.revision_id=ar.id
         WHERE m.id=? AND m.profile_id=? AND m.forgotten=0 AND m.type<>'cluster' AND {M}
@@ -372,7 +375,8 @@ public final class SqliteClusterStore implements ClusterRepository {
         ORDER BY v.from_sequence DESC LIMIT 1
         """.replace("{M}",SynthesisEligibility.origin("m"))).params(id,profileId,TemporalSnapshot.timestamp(world),TemporalSnapshot.timestamp(world),
           TemporalSnapshot.timestamp(known),TemporalSnapshot.timestamp(known),sequence,sequence)
-        .query((rs,_) -> new Evidence(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4))).optional();
+        .query((rs,_) -> new Evidence(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),
+          MemoryOrigins.parse(rs.getString(5)).orElse(null))).optional();
       selected.ifPresent(evidence::add);
     }
     evidence.sort(Comparator.comparing(Evidence::memoryId));
@@ -380,9 +384,13 @@ public final class SqliteClusterStore implements ClusterRepository {
   }
 
   @Override public String fingerprint(String profileId,String clusterId) {
+    return fingerprint(profileId,clusterId,evidence(profileId,clusterId,null));
+  }
+
+  private String fingerprint(String profileId,String clusterId,List<Evidence> evidence) {
     Head head=head(profileId,clusterId,null).orElseThrow(() -> new IllegalArgumentException("cluster not found"));
     List<String> parts=new ArrayList<>(List.of(clusterId,Integer.toString(head.revision)));
-    for(Evidence source:evidence(profileId,clusterId,null)) {
+    for(Evidence source:evidence) {
       parts.add(source.memoryId()); parts.add(source.assertionRevisionId());
     }
     for(Member member:members(clusterId,head.revision)) if(member.kind().equals("cluster")) {
@@ -529,6 +537,13 @@ public final class SqliteClusterStore implements ClusterRepository {
 
   private boolean eligible(String profileId,Synthesis synthesis,TemporalSnapshot snapshot,Set<String> seen) {
     if(!seen.add(synthesis.id())) return false;
+    // A synthesis rests on outside text that its own claims may not cite. Hide it the moment any of
+    // its sources is switched off or removed; the switch is current state, not part of the snapshot.
+    Integer offSources=jdbc.sql("""
+      SELECT COUNT(*) FROM cluster_syntheses s JOIN memory_sources ms ON ms.memory_id=s.memory_id
+      WHERE s.id=? AND ms.source_id NOT IN (SELECT source_id FROM synthesis_sources WHERE profile_id=?)
+      """).params(synthesis.id(),profileId).query(Integer.class).single();
+    if(offSources>0) return false;
     for(Claim claim:synthesis.claims()) for(Source source:claim.supports())
       if(!sourceVisible(profileId,source,snapshot)) return false;
     List<String[]> pins=jdbc.sql("SELECT child_cluster_id,child_synthesis_id FROM cluster_synthesis_children WHERE synthesis_id=?")
@@ -567,7 +582,9 @@ public final class SqliteClusterStore implements ClusterRepository {
     Objects.requireNonNull(servedBy,"servedBy");
     Head head=require(profileId,clusterId,expectedRevision);
     if(!head.state.equals("active")) throw new ClusterConflictException("cluster dissolved");
-    if(!fingerprint(profileId,clusterId).equals(fingerprint)) throw new ClusterConflictException("cluster inputs changed during generation");
+    // The originals the fingerprint covers are also what the provenance below is derived from.
+    List<Evidence> inputs=evidence(profileId,clusterId,null);
+    if(!fingerprint(profileId,clusterId,inputs).equals(fingerprint)) throw new ClusterConflictException("cluster inputs changed during generation");
     if(claims==null || claims.isEmpty()) throw new IllegalArgumentException("claims required");
     if(claimEmbeddings!=null && !claimEmbeddings.isEmpty() && claimEmbeddings.size()!=claims.size())
       throw new IllegalArgumentException("claim embeddings must align with claims");
@@ -619,8 +636,10 @@ public final class SqliteClusterStore implements ClusterRepository {
       }
       session="cluster:"+clusterId+":"+id;
     }
+    List<DerivedSource> derivedFrom=derivedFrom(inputs);
     Memory generated=memoryStore.store(profileId,Memory.of(MemoryType.CLUSTER,body,
-      session,"cluster:"+clusterId+":"+id,payload)).stored();
+      session,"cluster:"+clusterId+":"+id,MemoryOrigins.withDerivedFrom(payload,derivedFrom))).stored();
+    recordProvenance(profileId,generated.id(),inputs,derivedFrom);
     jdbc.sql("INSERT INTO cluster_syntheses(id,cluster_id,memory_id,structure_revision,body,fingerprint,status,recorded_at,recorded_sequence,model_version,prompt_version,validation,generated_role,generated_provider,generated_model) VALUES(?,?,?,?,?,?,'published',?,?,?,?,?,?,?,?)")
       .params(id,clusterId,generated.id(),expectedRevision,body,required(fingerprint,"fingerprint"),TemporalSnapshot.timestamp(Instant.now()),sequence(),modelVersion,promptVersion,validation==null?"{}":validation,
         servedBy.role().wire(),servedBy.providerName(),servedBy.model()).update();
@@ -654,6 +673,27 @@ public final class SqliteClusterStore implements ClusterRepository {
         reason=excluded.reason, recorded_at=excluded.recorded_at
       """).params(TemporalSnapshot.timestamp(Instant.now()),profileId,clusterId).update();
     return synthesis(profileId,clusterId,null).orElseThrow();
+  }
+
+  /** Every distinct outside source among {@code inputs}, ordered by source id. */
+  private static List<DerivedSource> derivedFrom(List<Evidence> inputs) {
+    Map<String,DerivedSource> sources=new java.util.TreeMap<>();
+    for(Evidence input:inputs) if(input.origin()!=null) sources.putIfAbsent(input.origin().sourceId(),
+      new DerivedSource(input.origin().sourceId(),input.origin().harvester(),MemoryOrigin.UNTRUSTED));
+    return List.copyOf(sources.values());
+  }
+
+  /**
+   * Records which outside sources a synthesis memory rests on, the rows that hide it once any of them
+   * is switched off. A memory reused by content id may already have them, hence {@code OR IGNORE}.
+   */
+  private void recordProvenance(String profileId,String memoryId,List<Evidence> inputs,List<DerivedSource> sources) {
+    boolean ownInputs=inputs.stream().anyMatch(input -> input.origin()==null);
+    jdbc.sql("INSERT OR IGNORE INTO derived_memories(memory_id,profile_id,own_inputs) VALUES(?,?,?)")
+      .params(memoryId,profileId,ownInputs?1:0).update();
+    for(DerivedSource source:sources)
+      jdbc.sql("INSERT OR IGNORE INTO memory_sources(profile_id,memory_id,source_id) VALUES(?,?,?)")
+        .params(profileId,memoryId,source.sourceId()).update();
   }
 
   private Run mapRun(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -1080,6 +1120,12 @@ public final class SqliteClusterStore implements ClusterRepository {
     archive.put("overrides",jdbc.sql("SELECT cluster_id,child_kind,child_id,decision,recorded_at FROM cluster_overrides WHERE profile_id=? ORDER BY cluster_id,child_kind,child_id")
       .param(profileId).query((r,n)->Map.of("clusterId",r.getString(1),"childKind",r.getString(2),"childId",r.getString(3),
         "decision",r.getString(4),"recordedAt",r.getString(5))).list());
+    Map<String,Object> provenance=new java.util.LinkedHashMap<>();
+    provenance.put("derivedMemories",jdbc.sql("SELECT memory_id,own_inputs FROM derived_memories WHERE profile_id=? ORDER BY memory_id")
+      .param(profileId).query((r,n)->Map.of("memoryId",r.getString(1),"ownInputs",r.getInt(2))).list());
+    provenance.put("memorySources",jdbc.sql("SELECT memory_id,source_id FROM memory_sources WHERE profile_id=? ORDER BY memory_id,source_id")
+      .param(profileId).query((r,n)->Map.of("memoryId",r.getString(1),"sourceId",r.getString(2))).list());
+    archive.put("provenance",provenance);
     archive.put("dependencies",jdbc.sql("SELECT ancestor_id,descendant_kind,descendant_id FROM cluster_dependencies WHERE profile_id=? ORDER BY ancestor_id,descendant_kind,descendant_id")
       .param(profileId).query((r,n)->Map.of("ancestorId",r.getString(1),"kind",r.getString(2),"id",r.getString(3))).list());
     archive.put("dirty",jdbc.sql("SELECT cluster_id,reason,recorded_at FROM cluster_dirty WHERE profile_id=? ORDER BY cluster_id")
@@ -1119,6 +1165,9 @@ public final class SqliteClusterStore implements ClusterRepository {
   }
 
   @Override public void deleteProfile(String profileId) {
+    // Provenance references the synthesis memories, which the memory store deletes after this.
+    jdbc.sql("DELETE FROM memory_sources WHERE profile_id=?").param(profileId).update();
+    jdbc.sql("DELETE FROM derived_memories WHERE profile_id=?").param(profileId).update();
     jdbc.sql("DELETE FROM cluster_claim_evidence WHERE claim_id IN (SELECT cc.id FROM cluster_claims cc JOIN cluster_syntheses s ON s.id=cc.synthesis_id JOIN clusters c ON c.id=s.cluster_id WHERE c.profile_id=?)").param(profileId).update();
     jdbc.sql("DELETE FROM cluster_claims WHERE synthesis_id IN (SELECT s.id FROM cluster_syntheses s JOIN clusters c ON c.id=s.cluster_id WHERE c.profile_id=?)").param(profileId).update();
     jdbc.sql("DELETE FROM cluster_synthesis_children WHERE synthesis_id IN (SELECT s.id FROM cluster_syntheses s JOIN clusters c ON c.id=s.cluster_id WHERE c.profile_id=?)").param(profileId).update();

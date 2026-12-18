@@ -1,6 +1,7 @@
 package dev.alvo.pieria.cluster;
 
 import dev.alvo.pieria.api.response.GeneratedBy;
+import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.SlotRole;
@@ -24,7 +25,9 @@ public interface ClusterRepository {
   record Detail(Cluster cluster, List<Member> members, List<String> parents,
                 List<Structure> history) {}
   record Source(String memoryId, String assertionRevisionId) {}
-  record Evidence(String memoryId, String assertionRevisionId, String content, String sessionId) {}
+  /** {@code origin} is where an outside original came from; null for the person's own memory. */
+  record Evidence(String memoryId, String assertionRevisionId, String content, String sessionId,
+                  MemoryOrigin origin) {}
   record Claim(String text, List<Source> supports, List<Source> covers) {}
   /** {@code generatedBy} is the model that wrote the synthesis; null for one stored without provenance. */
   record Synthesis(String id, String clusterId, int structureRevision, String body,
