@@ -47,7 +47,7 @@ public final class SourceUpdateCommand extends AbstractSourceCommand {
       config = SourceOptions.parseConfig(settings, harvester);
     }
     client.update(profile, id, new UpdateSourceRequest(config, mode, interval == null ? null : SourceOptions.parseInterval(interval),
-      maxItems, maxChars, resetCursor ? Boolean.TRUE : null));
+      maxItems, maxChars, resetCursor ? Boolean.TRUE : null, null));
     log.info("Updated source {}.", id);
     return 0;
   }

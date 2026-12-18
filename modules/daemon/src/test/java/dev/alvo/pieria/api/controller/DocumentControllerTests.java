@@ -44,6 +44,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -70,7 +71,7 @@ class DocumentControllerTests {
   private static Document document(DocumentStatus status) {
     return new Document("d1", "pid", DocumentSource.FILE, "pdf", "Q3.pdf", "Q3.pdf", null, "application/pdf", 12L,
       "sha", DocumentTrust.OUTSIDE, "doc:d1", NOW, status, status == DocumentStatus.FAILED ? "boom" : null, 2, 5,
-      "task-1", NOW, null);
+      "task-1", NOW, null, true);
   }
 
   @Test
@@ -363,5 +364,22 @@ class DocumentControllerTests {
       .andExpect(jsonPath("$[0].id", is("pdf")))
       .andExpect(jsonPath("$[0].extensions", is(List.of("pdf"))))
       .andExpect(jsonPath("$[?(@.id == 'html')].inlineViewable").value(false));
+  }
+
+  @Test
+  void patchDocumentSetsSynthesis() throws Exception {
+    when(service.update("p", "d1", false)).thenReturn(document(DocumentStatus.READY).withSynthesis(false));
+
+    mvc.perform(patch(BASE + "/d1").contentType("application/json").content("{\"synthesis\":false}"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.synthesis", is(false)));
+  }
+
+  @Test
+  void patchUnknownDocumentIs404() throws Exception {
+    when(service.update(eq("p"), eq("nope"), any())).thenThrow(new NotFoundException("document not found: nope"));
+
+    mvc.perform(patch(BASE + "/nope").contentType("application/json").content("{\"synthesis\":true}"))
+      .andExpect(status().isNotFound());
   }
 }

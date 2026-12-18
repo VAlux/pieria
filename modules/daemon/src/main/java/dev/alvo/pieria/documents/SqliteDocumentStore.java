@@ -61,19 +61,19 @@ public class SqliteDocumentStore implements DocumentStore {
       parse(DocumentTrust.class, rs.getString("trust")), rs.getString("session_id"), instant(rs.getString("document_date")),
       parse(DocumentStatus.class, rs.getString("status")), rs.getString("error"), rs.getInt("part_count"),
       rs.getInt("memory_count"), rs.getString("task_id"), instant(rs.getString("added_at")),
-      instant(rs.getString("finished_at")));
+      instant(rs.getString("finished_at")), rs.getInt("synthesis") != 0);
   }
 
   @Override
   public boolean insertIfAbsent(Document d) {
     return jdbc.sql("""
         INSERT INTO documents (id, profile_id, source, format, title, file_name, url, media_type, byte_size, sha256, trust,
-        session_id, document_date, status, error, part_count, memory_count, task_id, added_at, finished_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        session_id, document_date, status, error, part_count, memory_count, task_id, added_at, finished_at, synthesis)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO NOTHING""")
       .params(d.id(), d.profileId(), wire(d.source()), d.format(), d.title(), d.fileName(), d.url(), d.mediaType(),
         d.byteSize(), d.sha256(), wire(d.trust()), d.sessionId(), time(d.documentDate()), wire(d.status()), d.error(),
-        d.partCount(), d.memoryCount(), d.taskId(), time(d.addedAt()), time(d.finishedAt()))
+        d.partCount(), d.memoryCount(), d.taskId(), time(d.addedAt()), time(d.finishedAt()), d.synthesis() ? 1 : 0)
       .update() == 1;
   }
 
@@ -86,6 +86,11 @@ public class SqliteDocumentStore implements DocumentStore {
       .params(d.format(), d.title(), d.mediaType(), d.byteSize(), d.sha256(), time(d.documentDate()), wire(d.status()),
         d.error(), d.partCount(), d.memoryCount(), d.taskId(), time(d.finishedAt()), d.id())
       .update();
+  }
+
+  @Override
+  public void setSynthesis(String id, boolean synthesis) {
+    jdbc.sql("UPDATE documents SET synthesis = ? WHERE id = ?").params(synthesis ? 1 : 0, id).update();
   }
 
   @Override

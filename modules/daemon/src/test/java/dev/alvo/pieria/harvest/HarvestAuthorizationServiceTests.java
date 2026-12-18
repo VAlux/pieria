@@ -106,7 +106,7 @@ class HarvestAuthorizationServiceTests {
 
   private void createSource(String harvester, ObjectNode config, SourceStatus status) {
     store.createSource(new HarvestSource("s", profileId, harvester, config.toString(), SourceMode.FULL, 3600, null, null,
-      status, null, T0, 0, null, T0));
+      status, null, T0, 0, null, T0, false));
   }
 
   private void createSource(ObjectNode config) {

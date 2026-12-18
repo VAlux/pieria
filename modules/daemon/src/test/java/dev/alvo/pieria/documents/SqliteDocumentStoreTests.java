@@ -53,7 +53,7 @@ class SqliteDocumentStoreTests {
 
   private Document document(String id, Instant addedAt, DocumentStatus status) {
     return new Document(id, profileId, DocumentSource.FILE, "pdf", "Report", "report.pdf", null, "application/pdf",
-      10L, "abc", DocumentTrust.OWN, "doc:" + id, null, status, null, 0, 0, null, addedAt, null);
+      10L, "abc", DocumentTrust.OWN, "doc:" + id, null, status, null, 0, 0, null, addedAt, null, true);
   }
 
   @Test

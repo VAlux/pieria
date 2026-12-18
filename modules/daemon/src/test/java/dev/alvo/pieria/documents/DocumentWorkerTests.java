@@ -7,8 +7,10 @@ import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.harvest.HarvestSourceService;
 import dev.alvo.pieria.profile.ProfileService;
+import dev.alvo.pieria.provenance.RecordingSwitchListener;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import dev.alvo.pieria.task.TaskCancelledException;
+import dev.alvo.pieria.provenance.RecordingSwitchListener;
 import dev.alvo.pieria.task.TaskProgress;
 import dev.alvo.pieria.task.TaskRegistry;
 import dev.alvo.pieria.task.TaskStatus;
@@ -173,7 +175,7 @@ class DocumentWorkerTests {
   private String queue(String name, Instant addedAt, DocumentStatus status) {
     String id = DocumentIdentity.documentId(profileId, name);
     documents.insertIfAbsent(new Document(id, profileId, DocumentSource.TEXT, "md", name, null, null, "text/markdown",
-      1L, null, DocumentTrust.OWN, DocumentIdentity.sessionId(id), addedAt, status, null, 0, 0, null, addedAt, null));
+      1L, null, DocumentTrust.OWN, DocumentIdentity.sessionId(id), addedAt, status, null, 0, 0, null, addedAt, null, true));
     return id;
   }
 
@@ -324,7 +326,7 @@ class DocumentWorkerTests {
     Document failed = awaitStatus(id, DocumentStatus.FAILED);
     assertThat(failed.error()).isEqualTo(CANCELLED);
     assertThat(ingestor.finished).isEmpty();
-    DocumentService service = new DocumentService(memories, documents, files, null, null, worker, null);
+    DocumentService service = new DocumentService(memories, documents, files, null, null, worker, null, new RecordingSwitchListener());
     assertThat(service.retry("p", id).status()).isEqualTo(DocumentStatus.QUEUED);
     assertThat(next(ingestor.started)).as("read again").isEqualTo(id);
   }
@@ -378,7 +380,7 @@ class DocumentWorkerTests {
     assertThat(next(ingestor.started)).isEqualTo(broken);
     assertThat(next(ingestor.started)).as("the worker was freed").isEqualTo(next);
     assertThat(next(ingestor.finished)).isEqualTo(next);
-    DocumentService service = new DocumentService(memories, documents, files, null, null, worker, null);
+    DocumentService service = new DocumentService(memories, documents, files, null, null, worker, null, new RecordingSwitchListener());
     assertThat(service.retry("p", broken).status()).isEqualTo(DocumentStatus.QUEUED);
     assertThat(next(ingestor.started)).as("read again").isEqualTo(broken);
   }

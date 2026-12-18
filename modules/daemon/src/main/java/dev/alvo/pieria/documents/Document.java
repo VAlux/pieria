@@ -23,30 +23,36 @@ public record Document(
   int memoryCount,
   String taskId,
   Instant addedAt,
-  Instant finishedAt) {
+  Instant finishedAt,
+  boolean synthesis) {
 
   public Document withStatus(DocumentStatus newStatus, String newError) {
     return new Document(id, profileId, source, format, title, fileName, url, mediaType, byteSize, sha256, trust,
-      sessionId, documentDate, newStatus, newError, partCount, memoryCount, taskId, addedAt, finishedAt);
+      sessionId, documentDate, newStatus, newError, partCount, memoryCount, taskId, addedAt, finishedAt, synthesis);
   }
 
   public Document withTask(String newTaskId) {
     return new Document(id, profileId, source, format, title, fileName, url, mediaType, byteSize, sha256, trust,
-      sessionId, documentDate, status, error, partCount, memoryCount, newTaskId, addedAt, finishedAt);
+      sessionId, documentDate, status, error, partCount, memoryCount, newTaskId, addedAt, finishedAt, synthesis);
   }
 
   public Document withOriginal(String newFormat, String newMediaType, long newByteSize, String newSha256) {
     return new Document(id, profileId, source, newFormat, title, fileName, url, newMediaType, newByteSize, newSha256,
-      trust, sessionId, documentDate, status, error, partCount, memoryCount, taskId, addedAt, finishedAt);
+      trust, sessionId, documentDate, status, error, partCount, memoryCount, taskId, addedAt, finishedAt, synthesis);
   }
 
   public Document withRead(String newTitle, Instant newDocumentDate, int newPartCount) {
     return new Document(id, profileId, source, format, newTitle, fileName, url, mediaType, byteSize, sha256, trust,
-      sessionId, newDocumentDate, status, error, newPartCount, memoryCount, taskId, addedAt, finishedAt);
+      sessionId, newDocumentDate, status, error, newPartCount, memoryCount, taskId, addedAt, finishedAt, synthesis);
   }
 
   public Document withResult(int newMemoryCount, Instant newFinishedAt) {
     return new Document(id, profileId, source, format, title, fileName, url, mediaType, byteSize, sha256, trust,
-      sessionId, documentDate, status, error, partCount, newMemoryCount, taskId, addedAt, newFinishedAt);
+      sessionId, documentDate, status, error, partCount, newMemoryCount, taskId, addedAt, newFinishedAt, synthesis);
+  }
+
+  public Document withSynthesis(boolean newSynthesis) {
+    return new Document(id, profileId, source, format, title, fileName, url, mediaType, byteSize, sha256, trust,
+      sessionId, documentDate, status, error, partCount, memoryCount, taskId, addedAt, finishedAt, newSynthesis);
   }
 }

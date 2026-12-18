@@ -26,7 +26,7 @@ public final class DocumentResponseConverter implements Converter<Document, Docu
       formatName(document.format()), document.title(), document.fileName(), document.url(), wire(document.trust()),
       wire(document.status()), document.error(), document.partCount(), document.memoryCount(), document.byteSize(),
       document.addedAt().toString(), document.finishedAt() == null ? null : document.finishedAt().toString(),
-      document.taskId());
+      document.taskId(), document.synthesis());
   }
 
   private String formatName(String formatId) {

@@ -125,7 +125,7 @@ class HarvestItemIngestorTests {
   }
 
   private HarvestSource source(String id, SourceMode mode) {
-    HarvestSource created = new HarvestSource(id, profileId, "jira", "{}", mode, 3600, null, null, SourceStatus.ACTIVE, null, T0, 0, null, T0);
+    HarvestSource created = new HarvestSource(id, profileId, "jira", "{}", mode, 3600, null, null, SourceStatus.ACTIVE, null, T0, 0, null, T0, false);
     store.createSource(created);
     return created;
   }
@@ -464,7 +464,7 @@ class HarvestItemIngestorTests {
     HarvestSource raw = source("switching", SourceMode.RAW);
     ingest(raw, doc("Page", T0, "the db is mysql"));
     HarvestSource full = new HarvestSource(raw.id(), raw.profileId(), raw.harvesterId(), raw.configJson(), SourceMode.FULL,
-      raw.intervalSeconds(), null, null, raw.status(), null, raw.nextRunAt(), 0, null, raw.createdAt());
+      raw.intervalSeconds(), null, null, raw.status(), null, raw.nextRunAt(), 0, null, raw.createdAt(), false);
 
     assertThat(ingest(full, doc("Page", T0, "the db is mysql")).changed()).isTrue();
     assertThat(model.extractions.get()).isGreaterThan(0);

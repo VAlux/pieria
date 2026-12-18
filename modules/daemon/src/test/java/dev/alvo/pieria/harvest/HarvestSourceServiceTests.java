@@ -12,6 +12,7 @@ import dev.alvo.pieria.model.slots.TestRegistry;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.graph.GraphAdoptionService;
+import dev.alvo.pieria.provenance.RecordingSwitchListener;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
 import dev.alvo.pieria.task.TaskRegistry;
 import org.flywaydb.core.Flyway;
@@ -86,6 +87,7 @@ class HarvestSourceServiceTests {
   private HarvestRunService runs;
   private HarvestAuthorizationService authorizations;
   private HarvestSourceService service;
+  private final RecordingSwitchListener listener = new RecordingSwitchListener();
 
   @BeforeEach
   void setUp() throws Exception {
@@ -122,7 +124,7 @@ class HarvestSourceServiceTests {
   private HarvestSourceService service(String baseUrl, HarvestScheduler usedScheduler) {
     return new HarvestSourceService(store, memories, new HarvesterRegistry(new HarvestPaths(temp.resolve("harvesters"), temp.resolve("no-bin"))), secrets,
       ingestor, usedScheduler, runs, authorizations,
-      TestRegistry.with(baseUrl, ProviderDialect.OPENAI, "embed", 1024));
+      TestRegistry.with(baseUrl, ProviderDialect.OPENAI, "embed", 1024), listener);
   }
 
   @AfterEach
@@ -245,10 +247,34 @@ class HarvestSourceServiceTests {
   }
 
   @Test
+  void updateSetsSynthesisAndKeepsItWhenNull() {
+    HarvestSource source = created("s");
+    assertThat(source.synthesis()).isFalse();
+
+    assertThat(service.update("p", "s", new SourceUpdate(null, null, null, null, null, false, true)).synthesis()).isTrue();
+    assertThat(service.update("p", "s", new SourceUpdate(null, SourceMode.RAW, null, null, null, false, null)).synthesis())
+      .isTrue();
+    assertThat(service.get("p", "s").synthesis()).isTrue();
+  }
+
+  @Test
+  void switchListenerHearsOnlyRealFlips() {
+    HarvestSource source = created("s");
+
+    service.update("p", "s", new SourceUpdate(null, null, null, null, null, false, true));
+    service.update("p", "s", new SourceUpdate(null, null, null, null, null, false, true));
+    service.update("p", "s", new SourceUpdate(null, null, null, null, null, false, null));
+    assertThat(listener.flips).containsExactly(source.profileId() + "/s/true");
+
+    service.update("p", "s", new SourceUpdate(null, null, null, null, null, false, false));
+    assertThat(listener.flips).containsExactly(source.profileId() + "/s/true", source.profileId() + "/s/false");
+  }
+
+  @Test
   void updateMergesConfig() {
     created("s");
 
-    HarvestSource updated = service.update("p", "s", new SourceUpdate(MAPPER.createObjectNode().put("baseUrl", "https://y"), SourceMode.RAW, 120L, 5, 9L, false));
+    HarvestSource updated = service.update("p", "s", new SourceUpdate(MAPPER.createObjectNode().put("baseUrl", "https://y"), SourceMode.RAW, 120L, 5, 9L, false, null));
 
     assertThat(updated.configJson()).contains("https://y");
     assertThat(updated.mode()).isEqualTo(SourceMode.RAW);
@@ -264,7 +290,7 @@ class HarvestSourceServiceTests {
     ObjectNode clear = MAPPER.createObjectNode();
     clear.putNull("email");
 
-    HarvestSource updated = service.update("p", "s", new SourceUpdate(clear, null, null, null, null, false));
+    HarvestSource updated = service.update("p", "s", new SourceUpdate(clear, null, null, null, null, false, null));
 
     assertThat(updated.configJson()).doesNotContain("email").contains("https://x");
   }
@@ -275,7 +301,7 @@ class HarvestSourceServiceTests {
     ObjectNode clear = MAPPER.createObjectNode();
     clear.putNull("baseUrl");
 
-    assertThatThrownBy(() -> service.update("p", "s", new SourceUpdate(clear, null, null, null, null, false)))
+    assertThatThrownBy(() -> service.update("p", "s", new SourceUpdate(clear, null, null, null, null, false, null)))
       .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("baseUrl");
     assertThat(store.findSource("s").orElseThrow().configJson()).contains("https://x");
   }
@@ -285,7 +311,7 @@ class HarvestSourceServiceTests {
     created("s");
     store.saveCursor("s", "{\"n\":1}");
 
-    HarvestSource updated = service.update("p", "s", new SourceUpdate(null, null, 120L, null, null, false));
+    HarvestSource updated = service.update("p", "s", new SourceUpdate(null, null, 120L, null, null, false, null));
 
     assertThat(updated.configJson()).contains("https://x");
     assertThat(updated.mode()).isEqualTo(SourceMode.FULL);
@@ -297,14 +323,14 @@ class HarvestSourceServiceTests {
     created("s");
     store.saveCursor("s", "{\"n\":1}");
 
-    assertThat(service.update("p", "s", new SourceUpdate(null, null, null, null, null, true)).cursorJson()).isNull();
+    assertThat(service.update("p", "s", new SourceUpdate(null, null, null, null, null, true, null)).cursorJson()).isNull();
   }
 
   @Test
   void invalidUpdateChangesNothing() {
     created("s");
 
-    assertThatThrownBy(() -> service.update("p", "s", new SourceUpdate(MAPPER.createObjectNode().put("nope", 1), null, null, null, null, false)))
+    assertThatThrownBy(() -> service.update("p", "s", new SourceUpdate(MAPPER.createObjectNode().put("nope", 1), null, null, null, null, false, null)))
       .isInstanceOf(IllegalArgumentException.class);
 
     assertThat(store.findSource("s").orElseThrow().configJson()).doesNotContain("nope");
@@ -316,7 +342,7 @@ class HarvestSourceServiceTests {
     org.mockito.Mockito.doThrow(new ConflictException("source is busy"))
       .when(scheduler).updateWhenIdle(eq("s"), any());
 
-    assertThatThrownBy(() -> service.update("p", "s", new SourceUpdate(null, null, 120L, null, null, false)))
+    assertThatThrownBy(() -> service.update("p", "s", new SourceUpdate(null, null, 120L, null, null, false, null)))
       .isInstanceOf(ConflictException.class);
   }
 
@@ -577,7 +603,7 @@ class HarvestSourceServiceTests {
     ModelSlotRegistry models = TestRegistry.with("http://127.0.0.1:11434", ProviderDialect.OPENAI, "embed", 1024);
     HarvestSourceService local = new HarvestSourceService(store, memories,
       new HarvesterRegistry(new HarvestPaths(temp.resolve("harvesters"), temp.resolve("no-bin"))), secrets,
-      ingestor, scheduler, runs, authorizations, models);
+      ingestor, scheduler, runs, authorizations, models, listener);
     assertThat(local.usesRemoteModelProvider()).isFalse();
 
     ProviderConnection remote = models.createProvider(new ProviderConnection(null, "remote", ProviderDialect.OPENAI,

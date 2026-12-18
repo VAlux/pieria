@@ -184,7 +184,7 @@ class HarvestRunServiceTests {
 
   private void createSource(String id, ObjectNode config, SourceMode mode, Integer maxItems, Long maxChars) {
     store.createSource(new HarvestSource(id, profileId, "scripted", config.toString(), mode, 3600, maxItems, maxChars,
-      SourceStatus.ACTIVE, null, T0, 0, null, T0));
+      SourceStatus.ACTIVE, null, T0, 0, null, T0, false));
   }
 
   /** Replaces the source's script, keeping its cursor and items. */
@@ -476,7 +476,7 @@ class HarvestRunServiceTests {
   @Test
   void unknownHarvesterFailsTheRun() throws Exception {
     store.createSource(new HarvestSource("s", profileId, "absent", "{}", SourceMode.FULL, 3600, null, null,
-      SourceStatus.ACTIVE, null, T0, 0, null, T0));
+      SourceStatus.ACTIVE, null, T0, 0, null, T0, false));
 
     HarvestRunSummary summary = run("s");
 

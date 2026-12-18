@@ -55,7 +55,7 @@ class SqliteHarvestStoreTests {
   }
 
   private HarvestSource source(String id, SourceStatus status, Instant nextRunAt) {
-    return new HarvestSource(id, profileId, "jira", "{\"a\":1}", SourceMode.FULL, 3600, 10, 5000L, status, null, nextRunAt, 0, null, T0);
+    return new HarvestSource(id, profileId, "jira", "{\"a\":1}", SourceMode.FULL, 3600, 10, 5000L, status, null, nextRunAt, 0, null, T0, false);
   }
 
   private HarvestSource created(String id) {
@@ -140,7 +140,7 @@ class SqliteHarvestStoreTests {
     store.saveCursor("s", "{\"c\":1}");
 
     store.updateSource(new HarvestSource("s", source.profileId(), source.harvesterId(), "{\"b\":2}", SourceMode.RAW, 60, 5, 9L,
-      source.status(), source.cursorJson(), source.nextRunAt(), 0, null, source.createdAt()), false);
+      source.status(), source.cursorJson(), source.nextRunAt(), 0, null, source.createdAt(), false), false);
 
     HarvestSource updated = store.findSource("s").orElseThrow();
     assertThat(updated.configJson()).isEqualTo("{\"b\":2}");

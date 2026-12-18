@@ -82,7 +82,7 @@ public class SourceController {
       wire(source.mode()), source.intervalSeconds(), source.maxItemsPerRun(), source.maxCharsPerRun(), wire(source.status()),
       source.nextRunAt(), source.consecutiveFailures(), source.sweepBlockedCount(), service.acceptNextSweepPending(source.id()),
       service.isRunning(source.id()), service.usesRemoteModelProvider() ? List.of(REMOTE_PROVIDER_WARNING) : List.of(),
-      runs.isEmpty() ? null : toRun(runs.getFirst()));
+      runs.isEmpty() ? null : toRun(runs.getFirst()), source.synthesis());
   }
 
   @PostMapping
@@ -107,7 +107,7 @@ public class SourceController {
   @PatchMapping("/{id}")
   public SourceResponse update(@PathVariable String name, @PathVariable String id, @RequestBody UpdateSourceRequest request) {
     return toResponse(name, service.update(name, id, new SourceUpdate(request.config(), mode(request.mode()), request.intervalSeconds(),
-      request.maxItemsPerRun(), request.maxCharsPerRun(), Boolean.TRUE.equals(request.resetCursor()))));
+      request.maxItemsPerRun(), request.maxCharsPerRun(), Boolean.TRUE.equals(request.resetCursor()), request.synthesis())));
   }
 
   @DeleteMapping("/{id}")

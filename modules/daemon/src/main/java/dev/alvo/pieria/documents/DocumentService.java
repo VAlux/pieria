@@ -10,6 +10,7 @@ import dev.alvo.pieria.domain.error.PayloadTooLargeException;
 import dev.alvo.pieria.domain.error.TooManyFilesException;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.harvest.SessionMemories;
+import dev.alvo.pieria.provenance.SourceSwitchListener;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.tools.Hash;
 import org.springframework.stereotype.Service;
@@ -61,9 +62,11 @@ public class DocumentService {
   private final LinkFetcher fetcher;
   private final DocumentWorker worker;
   private final DocumentProperties properties;
+  private final SourceSwitchListener switchListener;
 
   public DocumentService(MemoryStore memories, DocumentStore documents, DocumentFiles files, DocumentReaders readers,
-                         LinkFetcher fetcher, DocumentWorker worker, DocumentProperties properties) {
+                         LinkFetcher fetcher, DocumentWorker worker, DocumentProperties properties,
+                         SourceSwitchListener switchListener) {
     this.memories = memories;
     this.documents = documents;
     this.files = files;
@@ -71,6 +74,7 @@ public class DocumentService {
     this.fetcher = fetcher;
     this.worker = worker;
     this.properties = properties;
+    this.switchListener = switchListener;
   }
 
   /**
@@ -103,7 +107,7 @@ public class DocumentService {
       Document document = new Document(id, owner.id(), DocumentSource.FILE, format.id(),
         name == null ? format.displayName() + " document" : name, name, null, format.originalMediaType(),
         (long) upload.bytes().length, Hash.sha256Hex(upload.bytes()), trust(own), DocumentIdentity.sessionId(id), date,
-        DocumentStatus.QUEUED, null, 0, 0, null, now, null);
+        DocumentStatus.QUEUED, null, 0, 0, null, now, null, true);
       added.add(add(document, upload.bytes()));
     }
     worker.wake();
@@ -122,7 +126,7 @@ public class DocumentService {
     String id = DocumentIdentity.documentId(owner.id(), DocumentIdentity.forUrl(url));
     Document document = new Document(id, owner.id(), DocumentSource.LINK, null, normalized, null, normalized, null,
       null, null, DocumentTrust.OUTSIDE, DocumentIdentity.sessionId(id), null, DocumentStatus.QUEUED, null, 0, 0, null,
-      Instant.now(), null);
+      Instant.now(), null, true);
     Added added = add(document, null);
     worker.wake();
     return added;
@@ -141,7 +145,7 @@ public class DocumentService {
     String name = title == null || title.isBlank() ? PastedText.defaultTitle(text) : title.strip();
     Document document = new Document(id, owner.id(), DocumentSource.TEXT, readers.forPastedText().format().id(), name,
       null, null, PASTED_MEDIA_TYPE, (long) bytes.length, Hash.sha256Hex(bytes), trust(own),
-      DocumentIdentity.sessionId(id), now, DocumentStatus.QUEUED, null, 0, 0, null, now, null);
+      DocumentIdentity.sessionId(id), now, DocumentStatus.QUEUED, null, 0, 0, null, now, null, true);
     Added added = add(document, bytes);
     worker.wake();
     return added;
@@ -200,6 +204,21 @@ public class DocumentService {
     documents.update(queued);
     worker.wake();
     return queued;
+  }
+
+  /**
+   * Changes a document's settings; a null {@code synthesis} keeps the stored value. The listener hears of a real flip only.
+   *
+   * @throws NotFoundException when the document is not in the profile
+   */
+  public Document update(String profile, String id, Boolean synthesis) {
+    Document document = document(profile, id);
+    if (synthesis == null || synthesis == document.synthesis()) {
+      return document;
+    }
+    documents.setSynthesis(document.id(), synthesis);
+    switchListener.switched(document.profileId(), DocumentIdentity.sourceId(document.id()), synthesis);
+    return document.withSynthesis(synthesis);
   }
 
   /**

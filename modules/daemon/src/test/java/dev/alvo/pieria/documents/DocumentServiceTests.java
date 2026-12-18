@@ -25,6 +25,7 @@ import dev.alvo.pieria.ingestion.TranscriptNormalizer;
 import dev.alvo.pieria.model.FakeModelGateway;
 import dev.alvo.pieria.profile.ProfileService;
 import dev.alvo.pieria.storage.SqliteMemoryStore;
+import dev.alvo.pieria.provenance.RecordingSwitchListener;
 import dev.alvo.pieria.task.TaskProgress;
 import dev.alvo.pieria.task.TaskRegistry;
 import dev.alvo.pieria.task.TaskStatus;
@@ -96,6 +97,7 @@ class DocumentServiceTests {
   private TaskRegistry tasks;
   private DocumentWorker worker;
   private DocumentService service;
+  private final RecordingSwitchListener listener = new RecordingSwitchListener();
   private String profileId;
 
   private static PieriaProperties props() {
@@ -136,7 +138,7 @@ class DocumentServiceTests {
     recording = new RecordingIngestor();
     tasks = new TaskRegistry();
     worker = new DocumentWorker(documents, recording, tasks);
-    service = new DocumentService(memories, documents, files, DocumentReaders.standard(), fetcher, worker, properties);
+    service = new DocumentService(memories, documents, files, DocumentReaders.standard(), fetcher, worker, properties, listener);
     profileId = memories.getOrCreateProfile("p").id();
   }
 
@@ -380,6 +382,24 @@ class DocumentServiceTests {
 
     Added link = service.addLink("p", "https://x.com/page");
     assertThatThrownBy(() -> service.original("p", link.documentId())).isInstanceOf(NotFoundException.class);
+  }
+
+  @Test
+  void switchListenerHearsOnlyRealFlips() throws Exception {
+    Added added = service.addText("p", "a note", null, false);
+    awaitStarted(added.documentId());
+    String source = DocumentIdentity.sourceId(added.documentId());
+    assertThat(stored(added.documentId()).synthesis()).isTrue();
+
+    assertThat(service.update("p", added.documentId(), true).synthesis()).isTrue();
+    assertThat(service.update("p", added.documentId(), null).synthesis()).isTrue();
+    assertThat(listener.flips).isEmpty();
+
+    assertThat(service.update("p", added.documentId(), false).synthesis()).isFalse();
+    assertThat(stored(added.documentId()).synthesis()).isFalse();
+    assertThat(service.update("p", added.documentId(), false).synthesis()).isFalse();
+    assertThat(listener.flips).containsExactly(profileId + "/" + source + "/false");
+    assertThatThrownBy(() -> service.update("p", "nope", true)).isInstanceOf(NotFoundException.class);
   }
 
   @Test

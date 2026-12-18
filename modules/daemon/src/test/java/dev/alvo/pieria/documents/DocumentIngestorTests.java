@@ -199,7 +199,7 @@ class DocumentIngestorTests {
                         byte[] bytes) {
     Document document = new Document(id, profileId, DocumentSource.FILE, format, fileName, fileName, null, null,
       (long) bytes.length, null, trust, DocumentIdentity.sessionId(id), documentDate, DocumentStatus.QUEUED, null, 0, 0,
-      null, ADDED, null);
+      null, ADDED, null, true);
     documents.insertIfAbsent(document);
     files.write(profileId, id, bytes);
     return document;
@@ -578,7 +578,7 @@ class DocumentIngestorTests {
     String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/pricing";
     documents.insertIfAbsent(new Document(id("d-link"), profileId, DocumentSource.LINK, null, url, null, url, null, null, null,
       DocumentTrust.OUTSIDE, DocumentIdentity.sessionId(id("d-link")), null, DocumentStatus.QUEUED, null, 0, 0, null, ADDED,
-      null));
+      null, true));
     Instant beforeFetch = Instant.now();
 
     run(id("d-link"));
@@ -612,7 +612,7 @@ class DocumentIngestorTests {
     String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/tea";
     documents.insertIfAbsent(new Document(id("d-half"), profileId, DocumentSource.LINK, null, url, null, url, null, null, null,
       DocumentTrust.OUTSIDE, DocumentIdentity.sessionId(id("d-half")), null, DocumentStatus.QUEUED, null, 0, 0, null, ADDED,
-      null));
+      null, true));
     // A run stopped between writing the fetched page and recording its format.
     files.write(profileId, id("d-half"), page);
 
@@ -644,7 +644,7 @@ class DocumentIngestorTests {
     String base = "http://127.0.0.1:" + server.getAddress().getPort();
     documents.insertIfAbsent(new Document(id("d-moved"), profileId, DocumentSource.LINK, null, base + "/old", null,
       base + "/old", null, null, null, DocumentTrust.OWN, DocumentIdentity.sessionId(id("d-moved")), null,
-      DocumentStatus.QUEUED, null, 0, 0, null, ADDED, null));
+      DocumentStatus.QUEUED, null, 0, 0, null, ADDED, null, true));
 
     run(id("d-moved"));
 
@@ -664,7 +664,7 @@ class DocumentIngestorTests {
     String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/gone";
     documents.insertIfAbsent(new Document(id("d-404"), profileId, DocumentSource.LINK, null, url, null, url, null, null, null,
       DocumentTrust.OWN, DocumentIdentity.sessionId(id("d-404")), null, DocumentStatus.QUEUED, null, 0, 0, null, ADDED,
-      null));
+      null, true));
     String fetchersMessage = catchFetchMessage(url);
 
     run(id("d-404"));

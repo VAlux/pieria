@@ -56,7 +56,7 @@ public class SqliteHarvestStore implements HarvestStore {
       rs.getString("config_json"), parse(SourceMode.class, rs.getString("mode")), rs.getLong("interval_seconds"),
       nullableInt(rs, "max_items_per_run"), nullableLong(rs, "max_chars_per_run"),
       parse(SourceStatus.class, rs.getString("status")), rs.getString("cursor_json"), instant(rs.getString("next_run_at")),
-      rs.getInt("consecutive_failures"), nullableLong(rs, "sweep_blocked_count"), instant(rs.getString("created_at")));
+      rs.getInt("consecutive_failures"), nullableLong(rs, "sweep_blocked_count"), instant(rs.getString("created_at")), rs.getInt("synthesis") != 0);
   }
 
   private static HarvestRun mapRun(ResultSet rs) throws SQLException {
@@ -75,11 +75,11 @@ public class SqliteHarvestStore implements HarvestStore {
   public void createSource(HarvestSource s) {
     jdbc.sql("""
         INSERT INTO harvest_sources (id, profile_id, harvester_id, config_json, mode, interval_seconds, max_items_per_run,
-        max_chars_per_run, status, cursor_json, next_run_at, consecutive_failures, sweep_blocked_count, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+        max_chars_per_run, status, cursor_json, next_run_at, consecutive_failures, sweep_blocked_count, created_at, synthesis)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
       .params(s.id(), s.profileId(), s.harvesterId(), s.configJson(), wire(s.mode()), s.intervalSeconds(), s.maxItemsPerRun(),
         s.maxCharsPerRun(), wire(s.status()), s.cursorJson(), time(s.nextRunAt()), s.consecutiveFailures(),
-        s.sweepBlockedCount(), time(s.createdAt()))
+        s.sweepBlockedCount(), time(s.createdAt()), s.synthesis() ? 1 : 0)
       .update();
   }
 
@@ -136,8 +136,8 @@ public class SqliteHarvestStore implements HarvestStore {
   public void updateSource(HarvestSource s, boolean resetCursor) {
     jdbc.sql("""
         UPDATE harvest_sources SET config_json = ?, mode = ?, interval_seconds = ?, max_items_per_run = ?,
-        max_chars_per_run = ?, cursor_json = CASE WHEN ? THEN NULL ELSE cursor_json END WHERE id = ?""")
-      .params(s.configJson(), wire(s.mode()), s.intervalSeconds(), s.maxItemsPerRun(), s.maxCharsPerRun(), resetCursor, s.id())
+        max_chars_per_run = ?, cursor_json = CASE WHEN ? THEN NULL ELSE cursor_json END, synthesis = ? WHERE id = ?""")
+      .params(s.configJson(), wire(s.mode()), s.intervalSeconds(), s.maxItemsPerRun(), s.maxCharsPerRun(), resetCursor, s.synthesis() ? 1 : 0, s.id())
       .update();
   }
 

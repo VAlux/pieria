@@ -55,7 +55,7 @@ class SourceApiTests {
   private static final String BASE = "/v1/profiles/p/sources";
   private static final String SECRET = "hunter2-value";
   private static final HarvestSource SOURCE = new HarvestSource("s", "pid", "jira", "{\"baseUrl\":\"https://x\"}", SourceMode.FULL, 3600,
-    5, 9L, SourceStatus.PAUSED, null, T0, 1, 3L, T0);
+    5, 9L, SourceStatus.PAUSED, null, T0, 1, 3L, T0, false);
 
   @Autowired
   MockMvc mvc;
@@ -160,6 +160,23 @@ class SourceApiTests {
     assertThat(update.getValue().intervalSeconds()).isEqualTo(120L);
     assertThat(update.getValue().resetCursor()).isTrue();
     assertThat(update.getValue().config()).isNull();
+  }
+
+  @Test
+  void patchSourceSetsSynthesis() throws Exception {
+    when(service.update(eq("p"), eq("s"), any())).thenReturn(new HarvestSource(SOURCE.id(), SOURCE.profileId(),
+      SOURCE.harvesterId(), SOURCE.configJson(), SOURCE.mode(), SOURCE.intervalSeconds(), SOURCE.maxItemsPerRun(),
+      SOURCE.maxCharsPerRun(), SOURCE.status(), SOURCE.cursorJson(), SOURCE.nextRunAt(), SOURCE.consecutiveFailures(),
+      SOURCE.sweepBlockedCount(), SOURCE.createdAt(), true));
+
+    mvc.perform(json(patch(BASE + "/s"), "{\"synthesis\":true}")).andExpect(status().isOk())
+      .andExpect(jsonPath("$.synthesis").value(true));
+    mvc.perform(json(patch(BASE + "/s"), "{\"mode\":\"raw\"}")).andExpect(status().isOk());
+
+    ArgumentCaptor<SourceUpdate> update = ArgumentCaptor.forClass(SourceUpdate.class);
+    verify(service, org.mockito.Mockito.times(2)).update(eq("p"), eq("s"), update.capture());
+    assertThat(update.getAllValues().get(0).synthesis()).isTrue();
+    assertThat(update.getAllValues().get(1).synthesis()).isNull();
   }
 
   @Test

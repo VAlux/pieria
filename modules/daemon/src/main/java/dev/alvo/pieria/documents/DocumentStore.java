@@ -11,6 +11,9 @@ public interface DocumentStore {
 
   void update(Document d);
 
+  /** Sets only the switch, so a worker saving a stale copy of the row can never undo it. */
+  void setSynthesis(String id, boolean synthesis);
+
   Optional<Document> find(String profileId, String id);
 
   Optional<Document> findById(String id);

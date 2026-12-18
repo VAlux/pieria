@@ -9,6 +9,7 @@ package dev.alvo.pieria.api.response;
  * @param trust      {@code own} or {@code outside}
  * @param status     {@code queued}, {@code reading}, {@code ingesting}, {@code ready} or {@code failed}
  * @param error      why it failed; null otherwise
+ * @param synthesis  whether its memories may feed clusters and the wiki; meaningful for outside documents only
  * @param taskId     the ingest task, once the worker has claimed the document
  */
 public record DocumentResponse(
@@ -27,5 +28,6 @@ public record DocumentResponse(
   Long byteSize,
   String addedAt,
   String finishedAt,
-  String taskId) {
+  String taskId,
+  boolean synthesis) {
 }

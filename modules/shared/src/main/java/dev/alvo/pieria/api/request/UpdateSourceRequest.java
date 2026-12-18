@@ -7,5 +7,5 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code config}, a key set to null is removed, so the harvester's default applies again.
  */
 public record UpdateSourceRequest(ObjectNode config, String mode, Long intervalSeconds, Integer maxItemsPerRun,
-                                  Long maxCharsPerRun, Boolean resetCursor) {
+                                  Long maxCharsPerRun, Boolean resetCursor, Boolean synthesis) {
 }

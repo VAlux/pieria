@@ -83,7 +83,7 @@ class HarvestSchedulerTests {
 
   private void source(String id, int failures, String cursor) {
     store.createSource(new HarvestSource(id, profileId, "jira", "{}", SourceMode.FULL, 3600, null, null, SourceStatus.ACTIVE, cursor,
-      PAST, failures, null, PAST));
+      PAST, failures, null, PAST, false));
   }
 
   private static HarvestRunSummary summary(RunStatus status, ErrorClass errorClass, long memories, List<String> sessions) {
@@ -381,7 +381,7 @@ class HarvestSchedulerTests {
   @Test
   void recoverMarksInterruptedRunsAndMakesThemDue() {
     store.createSource(new HarvestSource("s", profileId, "jira", "{}", SourceMode.FULL, 3600, null, null, SourceStatus.ACTIVE, null,
-      Instant.now().plusSeconds(9999), 0, null, PAST));
+      Instant.now().plusSeconds(9999), 0, null, PAST, false));
     store.startRun("s", false);
 
     scheduler(true, 1).recover();

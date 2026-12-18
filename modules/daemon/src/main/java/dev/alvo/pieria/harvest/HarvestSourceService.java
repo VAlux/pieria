@@ -5,6 +5,7 @@ import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.model.slots.ModelSlotRegistry;
+import dev.alvo.pieria.provenance.SourceSwitchListener;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -36,10 +37,12 @@ public class HarvestSourceService {
   private final HarvestRunService runs;
   private final HarvestAuthorizationService authorizations;
   private final ModelSlotRegistry models;
+  private final SourceSwitchListener switchListener;
 
   public HarvestSourceService(HarvestStore store, MemoryStore memories, HarvesterRegistry registry, HarvestSecretStore secrets,
                               HarvestItemIngestor ingestor, HarvestScheduler scheduler, HarvestRunService runs,
-                              HarvestAuthorizationService authorizations, ModelSlotRegistry models) {
+                              HarvestAuthorizationService authorizations, ModelSlotRegistry models,
+                              SourceSwitchListener switchListener) {
     this.store = store;
     this.memories = memories;
     this.registry = registry;
@@ -49,6 +52,7 @@ public class HarvestSourceService {
     this.runs = runs;
     this.authorizations = authorizations;
     this.models = models;
+    this.switchListener = switchListener;
   }
 
   /** Unless {@code start} is set, a new source waits to be resumed, so it can't begin an expensive backfill unasked. */
@@ -73,7 +77,7 @@ public class HarvestSourceService {
     Instant now = Instant.now();
     HarvestSource source = new HarvestSource(draft.id(), profileId, draft.harvesterId(), config.toString(),
       draft.mode() == null ? SourceMode.FULL : draft.mode(), draft.intervalSeconds(), draft.maxItemsPerRun(), draft.maxCharsPerRun(),
-      draft.start() ? SourceStatus.ACTIVE : SourceStatus.PAUSED, null, now, 0, null, now);
+      draft.start() ? SourceStatus.ACTIVE : SourceStatus.PAUSED, null, now, 0, null, now, false);
     store.createSource(source);
     suppliedSecrets.forEach((name, value) -> secrets.put(draft.id(), name, value));
     return source;
@@ -112,13 +116,17 @@ public class HarvestSourceService {
         .orElseThrow(() -> new IllegalArgumentException("harvester not installed: " + source.harvesterId()));
       SourceConfigValidator.validate(harvester.manifest(), config, secrets.secrets(id).keySet(), true);
     }
+    boolean synthesis = update.synthesis() == null ? source.synthesis() : update.synthesis();
     store.updateSource(new HarvestSource(id, source.profileId(), source.harvesterId(), config.toString(),
       update.mode() == null ? source.mode() : update.mode(),
       update.intervalSeconds() == null ? source.intervalSeconds() : update.intervalSeconds(),
       update.maxItemsPerRun() == null ? source.maxItemsPerRun() : update.maxItemsPerRun(),
       update.maxCharsPerRun() == null ? source.maxCharsPerRun() : update.maxCharsPerRun(),
       source.status(), source.cursorJson(), source.nextRunAt(), source.consecutiveFailures(),
-      source.sweepBlockedCount(), source.createdAt()), update.resetCursor());
+      source.sweepBlockedCount(), source.createdAt(), synthesis), update.resetCursor());
+    if (synthesis != source.synthesis()) {
+      switchListener.switched(source.profileId(), id, synthesis);
+    }
     return store.findSource(id).orElseThrow();
   }
 

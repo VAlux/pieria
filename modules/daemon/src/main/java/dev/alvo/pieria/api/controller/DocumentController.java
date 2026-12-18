@@ -2,6 +2,7 @@ package dev.alvo.pieria.api.controller;
 
 import dev.alvo.pieria.api.request.DocumentLinkRequest;
 import dev.alvo.pieria.api.request.DocumentTextRequest;
+import dev.alvo.pieria.api.request.UpdateDocumentRequest;
 import dev.alvo.pieria.api.response.DocumentAddedResponse;
 import dev.alvo.pieria.api.response.DocumentDetailResponse;
 import dev.alvo.pieria.api.response.DocumentPageResponse;
@@ -18,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -117,6 +119,12 @@ public class DocumentController {
       response.header("Content-Security-Policy", "sandbox");
     }
     return response.body(original.bytes());
+  }
+
+  @PatchMapping("/{id}")
+  public DocumentResponse update(@PathVariable String name, @PathVariable String id,
+                                 @RequestBody UpdateDocumentRequest request) {
+    return converter.convert(documents.update(name, id, request.synthesis()));
   }
 
   @PostMapping("/{id}/retry")
