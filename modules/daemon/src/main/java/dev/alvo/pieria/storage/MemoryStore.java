@@ -19,6 +19,7 @@ import dev.alvo.pieria.domain.importance.AssessmentCounts;
 import dev.alvo.pieria.domain.importance.AssessmentQueueEntry;
 import dev.alvo.pieria.domain.importance.Attention;
 import dev.alvo.pieria.domain.importance.NowRow;
+import dev.alvo.pieria.domain.memory.Derivation;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.SourceFilter;
 import dev.alvo.pieria.domain.memory.MemorySearchPage;
@@ -127,6 +128,14 @@ public interface MemoryStore {
    */
   default <T> T atSourceFilter(SourceFilter filter, Supplier<T> action) {
     return action.get();
+  }
+
+  /**
+   * What each derived memory among {@code memoryIds} was built from, in one read; ids that are not
+   * derived are absent. Backends without provenance return none, so every memory is judged by its origin.
+   */
+  default Map<String, Derivation> derivations(Collection<String> memoryIds) {
+    return Map.of();
   }
 
   /**

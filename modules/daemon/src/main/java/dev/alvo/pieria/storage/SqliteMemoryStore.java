@@ -23,6 +23,7 @@ import dev.alvo.pieria.domain.importance.AssessmentCounts;
 import dev.alvo.pieria.domain.importance.AssessmentQueueEntry;
 import dev.alvo.pieria.domain.importance.Attention;
 import dev.alvo.pieria.domain.importance.NowRow;
+import dev.alvo.pieria.domain.memory.Derivation;
 import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
@@ -267,11 +268,29 @@ public class SqliteMemoryStore implements MemoryStore {
     return SqliteTemporalStore.visible(alias, snapshot) + sourceClause(alias);
   }
 
-  /** The bound source filter as SQL; {@link SourceFilter} guarantees the ids are safe to inline. */
+  /**
+   * The bound source filter as SQL over a memory row; {@link SourceFilter} guarantees the ids are
+   * safe to inline. A memory with a {@code derived_memories} row (a cluster synthesis) has no origin
+   * of its own and is judged by every source in {@code memory_sources}, the same rule as
+   * {@link SourceFilter#admits(String, Derivation)}; any other memory
+   * is judged by its origin column.
+   */
   private static String sourceClause(String alias) {
-    return sourceColumnClause((alias.isEmpty() ? "memories" : alias) + ".origin_source_id");
+    String table = alias.isEmpty() ? "memories" : alias;
+    String column = sourceColumnClause(table + ".origin_source_id");
+    if (column.isEmpty()) {
+      return "";
+    }
+    String id = table + ".id";
+    String derived = derivedSourceRule(SOURCES.get(), id);
+    return " AND (CASE WHEN EXISTS (SELECT 1 FROM derived_memories sf_dm WHERE sf_dm.memory_id = " + id + ")"
+      + " THEN " + derived + " ELSE (1" + column + ") END)";
   }
 
+  /**
+   * The bound filter over an origin column alone, as {@code " AND ..."} conjuncts; empty when
+   * nothing is bound. Also used for raw harvested messages, whose column is the source id itself.
+   */
   private static String sourceColumnClause(String column) {
     if (!SOURCES.isBound() || SOURCES.get().isEmpty()) {
       return "";
@@ -281,7 +300,13 @@ public class SqliteMemoryStore implements MemoryStore {
       return " AND " + column + " IS NULL";
     }
     StringBuilder clause = new StringBuilder();
-    if (!filter.include().isEmpty()) {
+    if (filter.includeOwn()) {
+      clause.append(" AND (").append(column).append(" IS NULL");
+      if (!filter.include().isEmpty()) {
+        clause.append(" OR ").append(column).append(" IN (").append(quotedList(filter.include())).append(")");
+      }
+      clause.append(")");
+    } else if (!filter.include().isEmpty()) {
       clause.append(" AND ").append(column).append(" IN (").append(quotedList(filter.include())).append(")");
     }
     if (!filter.exclude().isEmpty()) {
@@ -289,6 +314,27 @@ public class SqliteMemoryStore implements MemoryStore {
         .append(" NOT IN (").append(quotedList(filter.exclude())).append("))");
     }
     return clause.toString();
+  }
+
+  /** The rule for the derived memory {@code id}, over its provenance rows. */
+  private static String derivedSourceRule(SourceFilter filter, String id) {
+    String sources = "SELECT 1 FROM memory_sources sf_ms WHERE sf_ms.memory_id = " + id;
+    if (filter.ownOnly()) {
+      return "NOT EXISTS (" + sources + ")";
+    }
+    List<String> rules = new ArrayList<>();
+    if (!filter.exclude().isEmpty()) {
+      rules.add("NOT EXISTS (" + sources + " AND sf_ms.source_id IN (" + quotedList(filter.exclude()) + "))");
+    }
+    if (filter.limitsSources()) {
+      rules.add(filter.include().isEmpty() ? "NOT EXISTS (" + sources + ")"
+        : "NOT EXISTS (" + sources + " AND sf_ms.source_id NOT IN (" + quotedList(filter.include()) + "))");
+      if (!filter.includeOwn()) {
+        rules.add("NOT EXISTS (SELECT 1 FROM derived_memories sf_dm WHERE sf_dm.memory_id = " + id + " AND sf_dm.own_inputs <> 0)");
+        rules.add("EXISTS (" + sources + ")");
+      }
+    }
+    return rules.isEmpty() ? "1" : "(" + String.join(" AND ", rules) + ")";
   }
 
   private static String quotedList(Set<String> ids) {
@@ -329,6 +375,32 @@ public class SqliteMemoryStore implements MemoryStore {
   @Override
   public <T> T atSourceFilter(SourceFilter filter, Supplier<T> action) {
     return ScopedValue.where(SOURCES, filter).call(action::get);
+  }
+
+  @Override
+  public Map<String, Derivation> derivations(Collection<String> memoryIds) {
+    if (memoryIds == null || memoryIds.isEmpty()) {
+      return Map.of();
+    }
+    record Row(String memoryId, boolean ownInputs, String sourceId) {}
+    List<Row> rows = jdbc.sql("""
+      SELECT dm.memory_id, dm.own_inputs, ms.source_id FROM derived_memories dm
+      LEFT JOIN memory_sources ms ON ms.memory_id = dm.memory_id
+      WHERE dm.memory_id IN (SELECT value FROM json_each(?))
+      """).param(JSON.writeValueAsString(Set.copyOf(memoryIds)))
+      .query((rs, _) -> new Row(rs.getString(1), rs.getInt(2) != 0, rs.getString(3))).list();
+    Map<String, Boolean> ownInputs = new HashMap<>();
+    Map<String, Set<String>> sources = new HashMap<>();
+    for (Row row : rows) {
+      ownInputs.put(row.memoryId(), row.ownInputs());
+      Set<String> ids = sources.computeIfAbsent(row.memoryId(), _ -> new HashSet<>());
+      if (row.sourceId() != null) {
+        ids.add(row.sourceId());
+      }
+    }
+    Map<String, Derivation> derivations = new HashMap<>();
+    ownInputs.forEach((id, own) -> derivations.put(id, new Derivation(sources.get(id), own)));
+    return derivations;
   }
 
   @Override

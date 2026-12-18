@@ -8,6 +8,7 @@ import dev.alvo.pieria.config.TraceProperties;
 import dev.alvo.pieria.domain.code.EdgeConfidence;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.TemporalValidity;
+import dev.alvo.pieria.domain.memory.Derivation;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.SourceFilter;
@@ -65,6 +66,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
 
 /**
  * Analyzes the query (model with a deterministic fallback), embeds the
@@ -317,11 +319,13 @@ public class RetrievalService {
           ? hits.value().stream().filter(h -> !isCodeDerived(h.memory())).toList()
           : hits.value();
         // The stores filter in SQL so limits aren't starved; this covers any channel that doesn't.
+        // A derived memory (a cluster synthesis) has no origin of its own: it passes only when every
+        // source it was built from would, and an own input keeps it out of an outside-only filter.
         if (!context.sourceFilter().isEmpty()) {
-          // Clusters blend many memories and can't be attributed to one source, so a filter drops them.
+          Map<String, Derivation> derivations = store.derivations(
+            forFusion.stream().map(h -> h.memory().id()).collect(Collectors.toSet()));
           forFusion = forFusion.stream()
-            .filter(h -> h.memory().type() != MemoryType.CLUSTER)
-            .filter(h -> context.sourceFilter().admits(originSourceId(h.memory())))
+            .filter(h -> context.sourceFilter().admits(originSourceId(h.memory()), derivations.get(h.memory().id())))
             .toList();
         }
         return labelOwners(scope, fuse(pipeline, forFusion, limit, profile.id(), context, mode, excludeCodeDerived,

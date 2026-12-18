@@ -1,6 +1,8 @@
 package dev.alvo.pieria.retrieval;
 
+import com.zaxxer.hikari.HikariDataSource;
 import dev.alvo.pieria.api.request.RecallMode;
+import dev.alvo.pieria.cluster.ClusterRepository;
 import dev.alvo.pieria.code.CodeIndexingService;
 import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.config.PieriaProperties;
@@ -15,12 +17,19 @@ import dev.alvo.pieria.domain.code.CodeSymbol;
 import dev.alvo.pieria.domain.code.CodeSymbolKind;
 import dev.alvo.pieria.domain.code.EdgeConfidence;
 import dev.alvo.pieria.domain.graph.Entity;
+import dev.alvo.pieria.domain.memory.Derivation;
+import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.Message;
+import dev.alvo.pieria.domain.memory.SourceFilter;
 import dev.alvo.pieria.domain.profile.Profile;
 import dev.alvo.pieria.model.FakeModelGateway;
 import dev.alvo.pieria.model.ModelUnavailableException;
+import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.model.slots.Slot;
+import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.retrieval.RetrievalDiagnostics;
 import dev.alvo.pieria.retrieval.model.GraphEvidence;
 import dev.alvo.pieria.retrieval.model.QueryAnalysis;
@@ -32,10 +41,22 @@ import dev.alvo.pieria.storage.CodeIndexStore;
 import dev.alvo.pieria.storage.CodeIndexStore.EdgeEvidence;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.storage.NoOpCodeIndexStore;
+import dev.alvo.pieria.storage.SqliteMemoryStore;
 import dev.alvo.pieria.tools.TextSimilarity;
 import dev.alvo.pieria.tools.Tokens;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -507,14 +528,21 @@ class RetrievalServiceTests {
   }
 
   @Test
-  void sourceFilterDropsClusterHits() {
-    Memory cluster = new Memory("c1", "s", MemoryType.CLUSTER, "cost cluster", null, null, false, "{}", null, T0);
+  void sourceFilterJudgesAClusterHitByEverySourceBehindIt() {
+    // FakeStore does not implement atSourceFilter, so the service-level net reads the derivations.
+    Memory onJira = new Memory("c1", "s", MemoryType.CLUSTER, "cost cluster", null, null, false, "{}", null, T0);
+    Memory ownCluster = new Memory("c2", "s", MemoryType.CLUSTER, "cost own cluster", null, null, false, "{}", null, T0);
     Memory own = mem("m1", "cost from me", MemoryType.FACT, "cost.own", T0.plusSeconds(10));
     FakeStore store = new FakeStore();
-    store.ftsMemory = List.of(cluster, own);
+    store.ftsMemory = List.of(onJira, ownCluster, own);
+    store.derivations = Map.of(
+      "c1", new Derivation(java.util.Set.of("jira"), true),
+      "c2", new Derivation(java.util.Set.of(), true));
 
     assertThat(recallFiltered(store, dev.alvo.pieria.domain.memory.SourceFilter.of(List.of(), List.of("jira"))).candidates())
-      .extracting(c -> c.memory().id()).contains("m1").doesNotContain("c1");
+      .extracting(c -> c.memory().id()).contains("m1", "c2").doesNotContain("c1");
+    assertThat(recallFiltered(store, dev.alvo.pieria.domain.memory.SourceFilter.OWN_ONLY).candidates())
+      .extracting(c -> c.memory().id()).contains("m1", "c2").doesNotContain("c1");
   }
 
   @Test
@@ -1081,6 +1109,109 @@ class RetrievalServiceTests {
     assertThat(model.batches.getFirst()).containsExactly("tea");
   }
 
+  /**
+   * Source filters against published cluster syntheses, end to end over a real SQLite store: a
+   * synthesis passes a filter only when every memory it was built from would.
+   */
+  @Nested
+  class ClusterProvenance {
+
+    private static final ServedBy SERVED = new ServedBy(Slot.BIG, SlotRole.PRIMARY, "fake", "fake-large");
+
+    @TempDir
+    Path temp;
+
+    private HikariDataSource dataSource;
+    private JdbcClient jdbc;
+    private MemoryStore store;
+    private String profile;
+
+    @BeforeEach
+    void setUp() {
+      dataSource = new HikariDataSource();
+      dataSource.setJdbcUrl("jdbc:sqlite:" + temp.resolve("recall.db") + "?busy_timeout=10000&foreign_keys=on&transaction_mode=IMMEDIATE");
+      dataSource.setMaximumPoolSize(4);
+      dataSource.setConnectionInitSql("PRAGMA journal_mode=WAL");
+      Flyway.configure().dataSource(dataSource).load().migrate();
+      jdbc = JdbcClient.create(dataSource);
+      ProxyFactory proxy = new ProxyFactory(new SqliteMemoryStore(jdbc));
+      proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(dataSource),
+        new AnnotationTransactionAttributeSource()));
+      store = (MemoryStore) proxy.getProxy();
+      profile = store.getOrCreateProfile("recall").id();
+      jdbc.sql("INSERT INTO harvest_sources(id,profile_id,harvester_id,config_json,mode,interval_seconds,status,next_run_at,created_at,synthesis) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .params("jira-a", profile, "jira", "{}", "full", 3600, "active", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", 1).update();
+    }
+
+    @AfterEach
+    void tearDown() {
+      dataSource.close();
+    }
+
+    private ClusterRepository.Member own(String content) {
+      return member(content, "{}");
+    }
+
+    private ClusterRepository.Member fromJira(String content) {
+      return member(content, MemoryOrigins.withOrigin("{}", new IngestOrigin("jira-a", "jira", "ACME-1", null)));
+    }
+
+    private ClusterRepository.Member member(String content, String payload) {
+      return new ClusterRepository.Member("memory",
+        store.insertMemory(profile, Memory.of(MemoryType.EVENT, content, "fixture", null, payload)).id());
+    }
+
+    /** Clusters {@code originals}, publishes one claim they all support, and returns the synthesis memory id. */
+    private String synthesis(String title, String body, ClusterRepository.Member... originals) {
+      var group = store.writeClusters(c -> c.create(profile, title, title + " scope", List.of(originals), "test"));
+      var sources = Stream.of(originals).map(member -> new ClusterRepository.Source(member.id(),
+        jdbc.sql("SELECT id FROM assertion_revisions WHERE memory_id=?").param(member.id()).query(String.class).single())).toList();
+      String fingerprint = store.readClusters(repo -> repo.fingerprint(profile, group.id()));
+      store.writeClusters(repo -> repo.publish(profile, group.id(), group.revision(), fingerprint, body,
+        List.of(new ClusterRepository.Claim(body, sources, sources)), "fake-large", "v1", "{}", "test", SERVED));
+      return jdbc.sql("SELECT memory_id FROM cluster_syntheses WHERE cluster_id=? ORDER BY recorded_sequence DESC LIMIT 1")
+        .param(group.id()).query(String.class).single();
+    }
+
+    private List<String> recalled(String query, SourceFilter filter) {
+      return service(store, new FakeModelGateway()).recall("recall", query, 10, false, RecallMode.EVIDENCE, false, null, null, filter)
+        .candidates().stream().map(c -> c.memory().id()).toList();
+    }
+
+    @Test
+    void recallWithOwnOnlyNeverReturnsAMixedCluster() {
+      String mixed = synthesis("Mixed", "Zeppelin hangar plan from notes and tickets.",
+        own("own hangar note"), own("own airship note"), fromJira("jira hangar ticket"));
+      String ownOnly = synthesis("Own", "Zeppelin mooring plan from notes alone.",
+        own("own mooring note"), own("own mast note"), own("own rope note"));
+
+      assertThat(recalled("zeppelin", SourceFilter.NONE)).contains(mixed, ownOnly);
+      assertThat(recalled("zeppelin", SourceFilter.OWN_ONLY)).contains(ownOnly).doesNotContain(mixed);
+    }
+
+    @Test
+    void recallWithIncludeReturnsAClusterBuiltOnlyFromThatSource() {
+      String jiraOnly = synthesis("Jira", "Zeppelin ticket summary from Jira alone.",
+        fromJira("jira first ticket"), fromJira("jira second ticket"), fromJira("jira third ticket"));
+      String mixed = synthesis("Mixed", "Zeppelin hangar plan from notes and tickets.",
+        own("own hangar note"), own("own airship note"), fromJira("jira hangar ticket"));
+
+      assertThat(recalled("zeppelin", SourceFilter.of(List.of("jira-a"), List.of())))
+        .contains(jiraOnly).doesNotContain(mixed);
+    }
+
+    @Test
+    void recallDropsAClusterOnceItsSourceIsOff() {
+      String mixed = synthesis("Mixed", "Zeppelin hangar plan from notes and tickets.",
+        own("own hangar note"), own("own airship note"), fromJira("jira hangar ticket"));
+      assertThat(recalled("zeppelin", SourceFilter.NONE)).contains(mixed);
+
+      jdbc.sql("UPDATE harvest_sources SET synthesis = 0 WHERE id = 'jira-a'").update();
+
+      assertThat(recalled("zeppelin", SourceFilter.NONE)).doesNotContain(mixed);
+    }
+  }
+
   /** Minimal configurable {@link MemoryStore}: only the methods the read path touches are wired. */
   private static final class FakeStore implements MemoryStore {
     Profile profile = new Profile("prof-1", "p", T0);
@@ -1106,6 +1237,18 @@ class RetrievalServiceTests {
     RuntimeException embeddingsError;
     List<dev.alvo.pieria.api.response.TemporalValidity> validity = List.of();
     List<Memory> clusterClaims = List.of();
+    Map<String, Derivation> derivations = Map.of();
+
+    @Override
+    public Map<String, Derivation> derivations(Collection<String> memoryIds) {
+      Map<String, Derivation> out = new LinkedHashMap<>();
+      for (String id : memoryIds) {
+        if (derivations.containsKey(id)) {
+          out.put(id, derivations.get(id));
+        }
+      }
+      return out;
+    }
 
     @Override
     public List<dev.alvo.pieria.api.response.TemporalValidity> selectedValidity(String memoryId,
