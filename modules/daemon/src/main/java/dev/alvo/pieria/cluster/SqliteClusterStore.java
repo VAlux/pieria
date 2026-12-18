@@ -1,5 +1,6 @@
 package dev.alvo.pieria.cluster;
 
+import dev.alvo.pieria.storage.SynthesisEligibility;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.Slot;
@@ -82,7 +83,7 @@ public final class SqliteClusterStore implements ClusterRepository {
         Head child = head(profileId,member.id(),null).orElseThrow(() -> new IllegalArgumentException("child cluster not found in profile"));
         if (!child.state.equals("active")) throw new IllegalArgumentException("dissolved child cluster");
       } else {
-        Integer exists = jdbc.sql("SELECT COUNT(*) FROM memories WHERE profile_id=? AND id=? AND forgotten=0 AND type<>'cluster' AND origin_source_id IS NULL")
+        Integer exists = jdbc.sql("SELECT COUNT(*) FROM memories WHERE profile_id=? AND id=? AND forgotten=0 AND type<>'cluster' AND "+SynthesisEligibility.origin("memories"))
           .params(profileId,member.id()).query(Integer.class).single();
         if (exists == 0) throw new IllegalArgumentException("source memory not found in profile");
       }
@@ -364,12 +365,12 @@ public final class SqliteClusterStore implements ClusterRepository {
         SELECT m.id,ar.id,m.content,m.session_id FROM memories m
         JOIN assertion_revisions ar ON ar.memory_id=m.id
         JOIN validity_segments v ON v.revision_id=ar.id
-        WHERE m.id=? AND m.profile_id=? AND m.forgotten=0 AND m.type<>'cluster' AND m.origin_source_id IS NULL
+        WHERE m.id=? AND m.profile_id=? AND m.forgotten=0 AND m.type<>'cluster' AND {M}
         AND v.valid_from<=? AND (v.valid_to IS NULL OR v.valid_to>?)
         AND v.recorded_from<=? AND (v.recorded_to IS NULL OR v.recorded_to>?)
         AND v.from_sequence<=? AND (v.to_sequence IS NULL OR v.to_sequence>?)
         ORDER BY v.from_sequence DESC LIMIT 1
-        """).params(id,profileId,TemporalSnapshot.timestamp(world),TemporalSnapshot.timestamp(world),
+        """.replace("{M}",SynthesisEligibility.origin("m"))).params(id,profileId,TemporalSnapshot.timestamp(world),TemporalSnapshot.timestamp(world),
           TemporalSnapshot.timestamp(known),TemporalSnapshot.timestamp(known),sequence,sequence)
         .query((rs,_) -> new Evidence(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4))).optional();
       selected.ifPresent(evidence::add);
@@ -790,19 +791,19 @@ public final class SqliteClusterStore implements ClusterRepository {
     if(limit<1 || limit>100) throw new IllegalArgumentException("limit must be 1..100");
     List<String> keys=jdbc.sql("""
       SELECT topic_key FROM memories WHERE profile_id=? AND topic_key>? AND type<>'cluster'
-      AND origin_source_id IS NULL AND forgotten=0 GROUP BY topic_key HAVING COUNT(DISTINCT id)>=3 ORDER BY topic_key LIMIT ?
-      """).params(profileId,after==null?"":after,limit).query(String.class).list();
+      AND {MEMORIES} AND forgotten=0 GROUP BY topic_key HAVING COUNT(DISTINCT id)>=3 ORDER BY topic_key LIMIT ?
+      """.replace("{MEMORIES}",SynthesisEligibility.origin("memories"))).params(profileId,after==null?"":after,limit).query(String.class).list();
     List<Topic> result=new ArrayList<>();
     for(String key:keys) {
       List<Member> members=jdbc.sql("""
         SELECT m.id FROM memories m WHERE m.profile_id=? AND m.topic_key=? AND m.type<>'cluster'
-        AND m.origin_source_id IS NULL AND m.forgotten=0 AND EXISTS (
+        AND {M} AND m.forgotten=0 AND EXISTS (
           SELECT 1 FROM assertion_revisions ar JOIN validity_segments v ON v.revision_id=ar.id
           WHERE ar.memory_id=m.id AND v.valid_from<=? AND (v.valid_to IS NULL OR v.valid_to>?)
           AND v.recorded_from<=? AND (v.recorded_to IS NULL OR v.recorded_to>?)
           AND v.from_sequence<=? AND (v.to_sequence IS NULL OR v.to_sequence>?))
         ORDER BY m.id LIMIT 21
-        """).params(profileId,key,TemporalSnapshot.timestamp(snapshot.asOf()),
+        """.replace("{M}",SynthesisEligibility.origin("m"))).params(profileId,key,TemporalSnapshot.timestamp(snapshot.asOf()),
           TemporalSnapshot.timestamp(snapshot.asOf()),TemporalSnapshot.timestamp(snapshot.knownAsOf()),
           TemporalSnapshot.timestamp(snapshot.knownAsOf()),snapshot.sequence(),snapshot.sequence())
         .query((rs,_) -> new Member("memory",rs.getString(1))).list();
@@ -844,23 +845,23 @@ public final class SqliteClusterStore implements ClusterRepository {
     List<String> entities=jdbc.sql("""
       SELECT e.id FROM entities e JOIN edges x ON (x.source_entity_id=e.id OR x.target_entity_id=e.id)
       JOIN memories m ON m.id=x.memory_id AND m.profile_id=e.profile_id
-      WHERE e.profile_id=? AND e.id>? AND m.forgotten=0 AND m.type<>'cluster' AND m.origin_source_id IS NULL
+      WHERE e.profile_id=? AND e.id>? AND m.forgotten=0 AND m.type<>'cluster' AND {M}
       GROUP BY e.id HAVING COUNT(DISTINCT m.id)>=3 ORDER BY e.id LIMIT ?
-      """).params(profileId,after==null?"":after,limit).query(String.class).list();
+      """.replace("{M}",SynthesisEligibility.origin("m"))).params(profileId,after==null?"":after,limit).query(String.class).list();
     List<Topic> result=new ArrayList<>();
     for(String id:entities) {
       String title=jdbc.sql("SELECT name FROM entities WHERE id=? AND profile_id=?")
         .params(id,profileId).query(String.class).single();
       List<Member> members=jdbc.sql("""
         SELECT DISTINCT m.id FROM memories m JOIN edges x ON x.memory_id=m.id
-        WHERE m.profile_id=? AND m.forgotten=0 AND m.type<>'cluster' AND m.origin_source_id IS NULL
+        WHERE m.profile_id=? AND m.forgotten=0 AND m.type<>'cluster' AND {M}
         AND (x.source_entity_id=? OR x.target_entity_id=?)
         AND EXISTS (SELECT 1 FROM assertion_revisions ar JOIN validity_segments v ON v.revision_id=ar.id
           WHERE ar.memory_id=m.id AND v.valid_from<=? AND (v.valid_to IS NULL OR v.valid_to>?)
           AND v.recorded_from<=? AND (v.recorded_to IS NULL OR v.recorded_to>?)
           AND v.from_sequence<=? AND (v.to_sequence IS NULL OR v.to_sequence>?))
         ORDER BY m.id LIMIT 21
-        """).params(profileId,id,id,TemporalSnapshot.timestamp(snapshot.asOf()),
+        """.replace("{M}",SynthesisEligibility.origin("m"))).params(profileId,id,id,TemporalSnapshot.timestamp(snapshot.asOf()),
           TemporalSnapshot.timestamp(snapshot.asOf()),TemporalSnapshot.timestamp(snapshot.knownAsOf()),
           TemporalSnapshot.timestamp(snapshot.knownAsOf()),snapshot.sequence(),snapshot.sequence())
         .query((r,n)->new Member("memory",r.getString(1))).list();
@@ -885,12 +886,12 @@ public final class SqliteClusterStore implements ClusterRepository {
     params.add(limit);
     return jdbc.sql("""
       SELECT m.id FROM memories m WHERE m.profile_id=? AND m.id>? AND m.forgotten=0
-      AND m.type NOT IN ('cluster','task') AND m.origin_source_id IS NULL
+      AND m.type NOT IN ('cluster','task') AND {M}
       AND EXISTS (SELECT 1 FROM assertion_revisions ar JOIN validity_segments v ON v.revision_id=ar.id
         WHERE ar.memory_id=m.id AND v.valid_from<=? AND (v.valid_to IS NULL OR v.valid_to>?)
         AND v.recorded_from<=? AND (v.recorded_to IS NULL OR v.recorded_to>?)
         AND v.from_sequence<=? AND (v.to_sequence IS NULL OR v.to_sequence>?))
-      """+changed+" ORDER BY m.id LIMIT ?")
+      """.replace("{M}",SynthesisEligibility.origin("m"))+changed+" ORDER BY m.id LIMIT ?")
       .params(params)
       .query(String.class).list();
   }

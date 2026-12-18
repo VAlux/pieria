@@ -39,7 +39,7 @@ final class SqliteWikiStore implements WikiRepository {
     return inputs(m)+" AND "+SqliteTemporalStore.visible(m,s);
   }
   private static String inputs(String m) {
-    return m+".type NOT IN ('cluster','task') AND "+m+".origin_source_id IS NULL"
+    return m+".type NOT IN ('cluster','task') AND "+SynthesisEligibility.origin(m)
       +" AND COALESCE(json_extract("+m+".payload,'$.source'),'')<>'trace'"
       +" AND COALESCE("+m+".topic_key,'') NOT LIKE 'code:summary:%'";
   }
