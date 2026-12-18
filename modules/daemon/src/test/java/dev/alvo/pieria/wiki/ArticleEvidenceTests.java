@@ -238,7 +238,7 @@ class ArticleEvidenceTests {
     ArticleInput input = gather(subject("Capital", Set.of(v2.id()), List.of()), CFG);
     String prompt = WikiPrompts.article(input);
 
-    assertThat(prompt).contains("\"ref\":\"E2\",\"type\":\"fact\",\"origin\":\"past\",\"source\":null,\"content\":\"The capital moved to Lviv\"")
+    assertThat(prompt).contains("\"ref\":\"E2\",\"type\":\"fact\",\"origin\":\"past\",\"content\":\"The capital moved to Lviv\"")
       .contains("\"validFrom\":\"2026-03-01T00:00:00Z\",\"validTo\":\"2026-04-01T00:00:00Z\"")
       .doesNotContain(v1.id()).doesNotContain(v2.id())
       .doesNotContain("assertionId").doesNotContain("revisionId").doesNotContain("sourcePayload")

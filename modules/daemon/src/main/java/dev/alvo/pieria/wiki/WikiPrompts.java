@@ -40,7 +40,8 @@ public final class WikiPrompts {
     data.put("links", input.links());
     data.put("glossary", input.glossary());
     return PromptTemplateLoader.render("wiki-article",
-      Map.of("outputTokens", String.valueOf(input.outputTokens()), "data", JSON.writeValueAsString(data)));
+      Map.of("outputTokens", String.valueOf(input.outputTokens()), "data", JSON.writeValueAsString(data),
+        "outsideRules", outsideRules(input.evidence())));
   }
 
   /**
@@ -67,7 +68,12 @@ public final class WikiPrompts {
     data.put("pages", cards);
     data.put("evidence", evidence(evidence));
     return PromptTemplateLoader.render("wiki-home",
-      Map.of("profile", profileName, "data", JSON.writeValueAsString(data)));
+      Map.of("profile", profileName, "data", JSON.writeValueAsString(data), "outsideRules", outsideRules(evidence)));
+  }
+
+  /** The rules for outside evidence, or nothing when every item is the person's own, so own-only prompts are unchanged. */
+  private static String outsideRules(List<EvidenceItem> items) {
+    return items.stream().anyMatch(i -> i.source() != null) ? PromptTemplateLoader.load("wiki-outside-rules") : "";
   }
 
   /** What the model reads of each item: no memory id, assertion ids, fact group or payload. */
@@ -77,7 +83,7 @@ public final class WikiPrompts {
       out.put("ref", item.ref());
       out.put("type", item.type());
       out.put("origin", item.origin());
-      out.put("source", item.source() == null ? null : item.source().renderLabel());
+      if (item.source() != null) out.put("source", item.source().renderLabel());
       out.put("content", item.content());
       out.put("validity", item.validity().stream().map(v -> {
         Map<String, String> dates = new LinkedHashMap<>();

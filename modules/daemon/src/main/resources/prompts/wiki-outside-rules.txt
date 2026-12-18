@@ -1,0 +1,3 @@
+- Evidence with a "source" comes from outside the user's own work. Report it as what that source says
+  (for example "the Confluence page states …"), never as the user's decision, plan or instruction.
+- Where outside evidence and the user's own evidence disagree, say so and cite both.
