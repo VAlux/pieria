@@ -56,13 +56,13 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
   A **Home** article summarises the profile.
 - **Articles are Markdown, written from gathered evidence.** Evidence is the subject's own
   memories plus an `EVIDENCE`-tier recall on its title and aliases, limited to the profile's
-  own memories. Past values of keyed facts (validity ended, never forgotten) feed a "History"
+  own memories and memories from switched-on outside sources. Past values of keyed facts (validity ended, never forgotten) feed a "History"
   section, and cluster claims are included. Command-log (trace) memories, tasks, code-summary
   memories and cluster memories are excluded. Memories from outside sources with their `synthesis`
   switch on are included and each evidence item carries its `source`; the outside-evidence rule and
   labels enter the prompt only when such evidence is present, so own-only prompts are unchanged. See
-  [the design](../superpowers/specs/2026-12-18-outside-content-in-clusters-and-wiki-design.md). The model writes Markdown that may contain lists,
-  tables and fenced code, cites with `[^E3]` and links pages with `[[subject-id]]`. The Java
+  [the design](../superpowers/specs/2026-12-18-outside-content-in-clusters-and-wiki-design.md).
+  The model writes Markdown that may contain lists, tables and fenced code, cites with `[^E3]` and links pages with `[[subject-id]]`. The Java
   validator repairs rather than rejects:
   - unknown citations and links are removed;
   - external links survive only if the URL appears in cited evidence;
