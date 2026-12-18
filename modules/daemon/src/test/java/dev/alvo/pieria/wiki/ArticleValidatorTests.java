@@ -17,9 +17,9 @@ class ArticleValidatorTests {
   private static final Subject SUBJECT = new Subject("s1", Kind.ENTITY, "Subject", List.of(), "tool", List.of(),
     List.of(), List.of(), Set.of(), 3, 1.0, State.PAGE, null, "sig");
   private static final ArticleInput INPUT = new ArticleInput(SUBJECT, List.of(
-    new EvidenceItem("E1", "m1", "See https://example.com/docs for details", "fact", "direct", List.of()),
-    new EvidenceItem("E2", "m2", "Second fact with https://other.org/x", "fact", "direct", List.of()),
-    new EvidenceItem("E3", "m3", "Third", "fact", "direct", List.of())),
+    new EvidenceItem("E1", "m1", "See https://example.com/docs for details", "fact", "direct", List.of(), null),
+    new EvidenceItem("E2", "m2", "Second fact with https://other.org/x", "fact", "direct", List.of(), null),
+    new EvidenceItem("E3", "m3", "Third", "fact", "direct", List.of(), null)),
     List.of(), List.of(), List.of(new LinkTarget("s2", "Training")), List.of(), 3000);
 
   private static String clean(String raw) { return ArticleValidator.clean(raw, INPUT); }

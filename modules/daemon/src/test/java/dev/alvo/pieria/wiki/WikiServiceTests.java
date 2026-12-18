@@ -114,8 +114,8 @@ class WikiServiceTests {
       .withValidity(Instant.parse("2026-02-01T00:00:00Z"), null, "v3")).stored();
     var ended = List.of(new WikiData.Validity(Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-02-01T00:00:00Z")));
     var article = new WikiData.Article("a1", kafka, "Kafka runs on version 3.[^E1] It ran on version 2.[^E2]",
-      List.of(new WikiData.EvidenceItem("E1", now.id(), now.content(), "fact", "direct", List.of()),
-        new WikiData.EvidenceItem("E2", old.id(), old.content(), "fact", "past", ended)),
+      List.of(new WikiData.EvidenceItem("E1", now.id(), now.content(), "fact", "direct", List.of(), null),
+        new WikiData.EvidenceItem("E2", old.id(), old.content(), "fact", "past", ended, null)),
       "sig", null, Instant.now());
     fx.store.writeWiki(w -> { w.saveArticle(fx.profile, article, List.of()); return null; });
 
@@ -138,5 +138,46 @@ class WikiServiceTests {
 
     assertThat(fx.service.search("wiki", "redi", 20)).extracting(Card::title).contains("Redis");
     assertThat(fx.service.search("wiki", "\"( OR", 20)).isEmpty();
+  }
+
+  private WikiData.Article citing(String subjectId, Memory own, Memory a, Memory b) {
+    var jira = new dev.alvo.pieria.api.response.MemoryOrigin("jira-a", "jira", "ACME-1", null, "untrusted");
+    return new WikiData.Article("a1", subjectId, "x.[^E1][^E2][^E3]", List.of(
+      new WikiData.EvidenceItem("E1", own.id(), own.content(), "fact", "direct", List.of(), null),
+      new WikiData.EvidenceItem("E2", a.id(), a.content(), "fact", "direct", List.of(), jira),
+      new WikiData.EvidenceItem("E3", b.id(), b.content(), "fact", "recall", List.of(), jira)),
+      "sig", null, Instant.now());
+  }
+
+  private Memory fact(String content) {
+    return fx.store.store(fx.profile, Memory.of(MemoryType.FACT, content, "s", null, "{}")).stored();
+  }
+
+  @Test void pageListsDistinctOutsideSourcesAndCitationsCarryThem() {
+    seeded();
+    fx.runStage(0);
+    String kafka = fx.id("kafka");
+    var article = citing(kafka, fact("Own note"), fact("Ticket one"), fact("Ticket two"));
+    fx.store.writeWiki(w -> { w.saveArticle(fx.profile, article, List.of()); return null; });
+
+    var page = fx.service.page("wiki", kafka);
+
+    assertThat(page.outsideSources()).extracting(dev.alvo.pieria.api.response.MemoryOrigin::sourceId)
+      .containsExactly("jira-a");
+    assertThat(page.citations()).extracting(Citation::ref).containsExactly("E1", "E2", "E3");
+    assertThat(page.citations().get(0).source()).isNull();
+    assertThat(page.citations().get(1).source()).isNotNull();
+  }
+
+  @Test void ownOnlyArticleHasNoOutsideSources() {
+    seeded();
+    fx.runStage(0);
+    String kafka = fx.id("kafka");
+    Memory m = fact("Own note");
+    var article = new WikiData.Article("a1", kafka, "x.[^E1]",
+      List.of(new WikiData.EvidenceItem("E1", m.id(), m.content(), "fact", "direct", List.of(), null)), "sig", null, Instant.now());
+    fx.store.writeWiki(w -> { w.saveArticle(fx.profile, article, List.of()); return null; });
+
+    assertThat(fx.service.page("wiki", kafka).outsideSources()).isEmpty();
   }
 }

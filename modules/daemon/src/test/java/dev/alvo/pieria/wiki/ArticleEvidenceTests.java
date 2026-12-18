@@ -149,6 +149,39 @@ class ArticleEvidenceTests {
     assertThat(input.evidence()).extracting(EvidenceItem::ref).containsExactly("E1", "E2");
   }
 
+  private void source(String id, int synthesis) {
+    jdbc.sql("INSERT INTO harvest_sources(id,profile_id,harvester_id,config_json,mode,interval_seconds,status,next_run_at,created_at,synthesis) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .params(id, profile, "jira", "{}", "poll", 3600, "idle", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", synthesis).update();
+  }
+
+  private static final String JIRA_A = MemoryOrigins.withOrigin("{}", new IngestOrigin("jira-a", "jira", "ACME-1", null));
+
+  @Test void evidenceIncludesSwitchedOnSourcesAndCarriesTheirLabel() {
+    source("jira-a", 1);
+    Memory own1 = fact("Kubernetes runs the production cluster");
+    Memory own2 = fact("Kubernetes upgrades happen monthly");
+    Memory outside = put(profile, MemoryType.FACT, "Kubernetes ticket was closed", null, JIRA_A);
+
+    ArticleInput input = gather(subject("Kubernetes", Set.of(own1.id()), List.of()), CFG);
+
+    assertThat(ids(input)).containsExactlyInAnyOrder(own1.id(), own2.id(), outside.id());
+    assertThat(input.evidence()).filteredOn(e -> e.memoryId().equals(outside.id()))
+      .singleElement().satisfies(e -> assertThat(e.source().sourceId()).isEqualTo("jira-a"));
+    assertThat(input.evidence()).filteredOn(e -> !e.memoryId().equals(outside.id()))
+      .allSatisfy(e -> assertThat(e.source()).isNull());
+  }
+
+  @Test void evidenceExcludesSwitchedOffSources() {
+    source("jira-a", 0);
+    Memory own1 = fact("Kubernetes runs the production cluster");
+    Memory own2 = fact("Kubernetes upgrades happen monthly");
+    Memory outside = put(profile, MemoryType.FACT, "Kubernetes ticket was closed", null, JIRA_A);
+
+    ArticleInput input = gather(subject("Kubernetes", Set.of(own1.id()), List.of()), CFG);
+
+    assertThat(ids(input)).containsExactlyInAnyOrder(own1.id(), own2.id()).doesNotContain(outside.id());
+  }
+
   @Test void recallNeverAddsTraceHarvestedTaskOrChildProfileMemories() {
     String child = store.createProfile("child", profile).id();
     Memory member = fact("Kubernetes runs the production cluster");
@@ -205,7 +238,7 @@ class ArticleEvidenceTests {
     ArticleInput input = gather(subject("Capital", Set.of(v2.id()), List.of()), CFG);
     String prompt = WikiPrompts.article(input);
 
-    assertThat(prompt).contains("\"ref\":\"E2\",\"type\":\"fact\",\"origin\":\"past\",\"content\":\"The capital moved to Lviv\"")
+    assertThat(prompt).contains("\"ref\":\"E2\",\"type\":\"fact\",\"origin\":\"past\",\"source\":null,\"content\":\"The capital moved to Lviv\"")
       .contains("\"validFrom\":\"2026-03-01T00:00:00Z\",\"validTo\":\"2026-04-01T00:00:00Z\"")
       .doesNotContain(v1.id()).doesNotContain(v2.id())
       .doesNotContain("assertionId").doesNotContain("revisionId").doesNotContain("sourcePayload")

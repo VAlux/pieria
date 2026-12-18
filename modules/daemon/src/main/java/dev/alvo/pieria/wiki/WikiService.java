@@ -1,6 +1,7 @@
 package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.api.response.GeneratedBy;
+import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.api.response.WikiResponse.Card;
 import dev.alvo.pieria.api.response.WikiResponse.Citation;
@@ -28,6 +29,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -147,7 +149,7 @@ public class WikiService {
     String body = article == null ? null : article.body();
     var written = article == null ? null : article.createdAt();
     if (home) {
-      return new Page(view.home(), State.PAGE.wire(), List.of(), body, written, citations, null, List.of(), List.of());
+      return new Page(view.home(), State.PAGE.wire(), List.of(), body, written, citations, null, List.of(), List.of(), outsideSources(citations));
     }
     Subject subject = read.subject();
     Card parent = read.parent() == null ? null : view.card(read.parent());
@@ -161,7 +163,7 @@ public class WikiService {
       written = null;
       citations = List.of();
     }
-    return new Page(view.card(subject), subject.state().wire(), subject.aliases(), body, written, citations, parent, glossary, related);
+    return new Page(view.card(subject), subject.state().wire(), subject.aliases(), body, written, citations, parent, glossary, related, outsideSources(citations));
   }
 
   /**
@@ -241,14 +243,21 @@ public class WikiService {
       VisibleMemory v = visible.get(item.memoryId());
       if (v != null) {
         out.add(new Citation(item.ref(), item.memoryId(), excerpt(v.memory().content()), v.memory().type().wire(),
-          item.origin(), v.validity()));
+          item.origin(), v.validity(), item.source()));
       } else if (item.memoryId() != null) {
         List<TemporalValidity> validity = item.validity().stream().map(d -> new TemporalValidity(null, null,
           d.validFrom(), d.validTo(), null, null, null, null, null, null)).toList();
-        out.add(new Citation(item.ref(), item.memoryId(), excerpt(item.content()), item.type(), item.origin(), validity));
+        out.add(new Citation(item.ref(), item.memoryId(), excerpt(item.content()), item.type(), item.origin(), validity, item.source()));
       }
     }
     return out;
+  }
+
+  /** The distinct outside sources behind the citations, in citation order; empty when the article is the person's own. */
+  private static List<MemoryOrigin> outsideSources(List<Citation> citations) {
+    Map<String, MemoryOrigin> bySource = new LinkedHashMap<>();
+    citations.stream().map(Citation::source).filter(Objects::nonNull).forEach(s -> bySource.putIfAbsent(s.sourceId(), s));
+    return List.copyOf(bySource.values());
   }
 
   private static String excerpt(String content) {

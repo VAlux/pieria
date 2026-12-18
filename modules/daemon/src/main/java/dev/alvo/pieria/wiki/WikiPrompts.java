@@ -77,6 +77,7 @@ public final class WikiPrompts {
       out.put("ref", item.ref());
       out.put("type", item.type());
       out.put("origin", item.origin());
+      out.put("source", item.source() == null ? null : item.source().renderLabel());
       out.put("content", item.content());
       out.put("validity", item.validity().stream().map(v -> {
         Map<String, String> dates = new LinkedHashMap<>();

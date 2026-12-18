@@ -1,6 +1,7 @@
 package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.config.EffectiveConfigResolver;
+import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.config.WikiProperties;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.ModelGateway;
@@ -192,7 +193,7 @@ public class WikiArticleWriter {
 
   private static EvidenceItem item(int n, VisibleMemory v) {
     return new EvidenceItem("E" + n, v.memory().id(), v.memory().content(), v.memory().type().wire(), "direct",
-      WikiData.Validity.of(v.validity()));
+      WikiData.Validity.of(v.validity()), MemoryOrigins.parse(v.memory().payload()).orElse(null));
   }
 
   /** One call, retried once if its reply fails validation; the model is never called inside storage. */

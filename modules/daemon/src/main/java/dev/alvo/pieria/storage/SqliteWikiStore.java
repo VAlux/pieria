@@ -269,6 +269,11 @@ final class SqliteWikiStore implements WikiRepository {
     return subjects;
   }
 
+  @Override public Set<String> synthesisSources(String p) {
+    return new LinkedHashSet<>(db.sql("SELECT source_id FROM synthesis_sources WHERE profile_id=? ORDER BY source_id")
+      .param(p).query(String.class).list());
+  }
+
   @Override public List<PastValue> pastValues(String p, String memoryId, TemporalSnapshot s, int limit) {
     if (limit<=0) return List.of();
     // Peers in the memory's fact group that are no longer valid at the snapshot and were never forgotten.

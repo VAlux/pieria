@@ -1,10 +1,12 @@
 package dev.alvo.pieria.wiki;
 
 import dev.alvo.pieria.api.request.RecallMode;
+import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.cluster.ClusterRepository;
 import dev.alvo.pieria.config.WikiProperties;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryTimes;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.SourceFilter;
@@ -57,7 +59,7 @@ public class ArticleEvidence {
 
   /** One evidence item before refs are assigned, with the memory temporal facts are extracted from. */
   private record Candidate(String memoryId, String content, String type, String origin,
-                           List<TemporalValidity> validity, Memory temporal) {}
+                           List<TemporalValidity> validity, Memory temporal, MemoryOrigin source) {}
 
   public ArticleInput gather(String profileId, String profileName, Subject subject, List<LinkTarget> links,
                              List<LinkTarget> glossary, WikiProperties cfg) {
@@ -67,9 +69,11 @@ public class ArticleEvidence {
     direct.sort(Comparator.comparing(ArticleEvidence::statedTime, Comparator.nullsLast(Comparator.reverseOrder()))
       .thenComparing(v -> v.memory().id()));
 
+    Set<String> enabled = store.readWiki(w -> w.synthesisSources(profileId));
+
     // Recall runs outside any storage callback, at the same watermark as every other read here.
     List<String> recalled = retrieval.recall(profileName, query(subject), cfg.recallLimit(), false, RecallMode.EVIDENCE,
-        false, snapshot.asOf().toString(), snapshot.knownAsOf().toString(), SourceFilter.OWN_ONLY)
+        false, snapshot.asOf().toString(), snapshot.knownAsOf().toString(), SourceFilter.ownAnd(enabled))
       .candidates().stream().map(RecallCandidate::memory).map(Memory::id).filter(Objects::nonNull).distinct().toList();
 
     List<Candidate> candidates = store.readWiki(w -> {
@@ -130,7 +134,7 @@ public class ArticleEvidence {
     for (Candidate c : kept) {
       positions.put(c.memoryId(), evidence.size() + 1);
       evidence.add(new EvidenceItem("E" + (evidence.size() + 1), c.memoryId(), c.content(), c.type(), c.origin(),
-        WikiData.Validity.of(c.validity())));
+        WikiData.Validity.of(c.validity()), c.source()));
     }
     List<String> temporalFacts = new TemporalExtractor()
       .extract("", snapshot.asOf(), kept.stream().map(Candidate::temporal).toList())
@@ -163,13 +167,13 @@ public class ArticleEvidence {
     Memory m = v.memory();
     String payload = payload(v.validity(), m.payload());
     return new Candidate(m.id(), m.content(), m.type().wire(), origin, v.validity(),
-      Memory.of(m.type(), m.content(), null, m.topicKey(), payload));
+      Memory.of(m.type(), m.content(), null, m.topicKey(), payload), MemoryOrigins.parse(m.payload()).orElse(null));
   }
 
   private static Candidate candidate(PastValue value) {
     String payload = payload(value.validity(), null);
     return new Candidate(value.memoryId(), value.content(), value.type(), "past", value.validity(),
-      Memory.of(MemoryType.fromWire(value.type()), value.content(), null, null, payload));
+      Memory.of(MemoryType.fromWire(value.type()), value.content(), null, null, payload), null);
   }
 
   /** The selected revision's payload, which a revision may have changed, else the memory's own. */

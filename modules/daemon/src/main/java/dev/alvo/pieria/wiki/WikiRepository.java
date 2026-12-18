@@ -15,6 +15,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Transaction-bound wiki storage, reached only through MemoryStore. Evidence reads see only the
@@ -78,6 +79,9 @@ public interface WikiRepository {
 
   /** For each memory id that belongs to a subject, the ids of its subjects. */
   Map<String, List<String>> subjectsForMemories(String profileId, Collection<String> memoryIds);
+
+  /** The ids of the outside sources switched on for synthesis in the profile. */
+  Set<String> synthesisSources(String profileId);
 
   /** Ended values of the memory's fact group, newest ended first, at most {@code limit}. */
   List<PastValue> pastValues(String profileId, String memoryId, TemporalSnapshot s, int limit);

@@ -1,5 +1,6 @@
 package dev.alvo.pieria.wiki;
 
+import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.model.slots.ServedBy;
@@ -83,6 +84,7 @@ public final class WikiData {
   /**
    * An evidence item as the model sees it and as an article stores it: the memory id is kept for citations
    * and forgetting, the validity only as dates. {@code origin} is {@code direct}, {@code recall} or {@code past}.
+   * {@code source} is the outside source the memory came from; null for the person's own and for past values.
    */
   public record EvidenceItem(
       String ref,
@@ -90,7 +92,8 @@ public final class WikiData {
       String content,
       String type,
       String origin,
-      List<Validity> validity) {}
+      List<Validity> validity,
+      MemoryOrigin source) {}
 
   /**
    * The newest stored article of a subject, without its body or evidence: enough to tell whether it is

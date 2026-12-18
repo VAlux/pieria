@@ -39,9 +39,10 @@ public final class WikiResponse {
    *
    * @param ref    {@code E<n>}, as the article cites it
    * @param origin {@code direct}, {@code recall} or {@code past}
+   * @param source the outside source the memory came from, null for the person's own
    */
   public record Citation(String ref, String memoryId, String excerpt, String type, String origin,
-                         List<TemporalValidity> validity) {}
+                         List<TemporalValidity> validity, MemoryOrigin source) {}
 
   /**
    * A subject's article. {@code body} is null for a glossary or hidden subject and for a page not yet written.
@@ -51,9 +52,11 @@ public final class WikiResponse {
    * @param parent   the page a glossary entry belongs to, else null
    * @param glossary the glossary entries on this page
    * @param related  the pages sharing the most memories with this one
+   * @param outsideSources the distinct outside sources the citations rest on, in citation order; empty when none
    */
   public record Page(Card card, String state, List<String> aliases, String body, Instant writtenAt, List<Citation> citations,
-                     Card parent, List<Card> glossary, List<Card> related) {}
+                     Card parent, List<Card> glossary, List<Card> related,
+                     List<MemoryOrigin> outsideSources) {}
 
   /** A started task; {@code alreadyRunning} when the same work was already under way and this is its task. */
   public record TaskStarted(UUID taskId, boolean alreadyRunning) {}
