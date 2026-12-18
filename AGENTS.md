@@ -112,8 +112,11 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   and is stale exactly when that differs, so no recall decides freshness. Articles are Markdown
   citing `[^En]`, and Java repairs them rather than rejecting them. Evidence reads one snapshot
   through the shared temporal predicate, forgetting suppresses every article citing the memory,
-  harvested, trace, task and cluster memories stay out, the wiki stays per profile, and every
-  article records `generated_by`. See `docs/phases/phase-22-wiki-v2.md`.
+  trace, task, code-summary and cluster memories stay out, memories from switched-on outside
+  sources are evidence and carry `source` (see the outside-sources bullet below), the wiki stays per
+  profile, and every article records `generated_by`. Wiki prompts carry the outside-evidence rule and
+  `source` labels only when outside evidence is present, so own-only prompts stay byte-identical.
+  See `docs/phases/phase-22-wiki-v2.md`.
 - **Urgency is computed at read time, never stored**: the assessment worker stores only an importance
   label and a time anchor per memory. The model quotes a date phrase, and Java resolves it with
   `DatePhrases` against the day the memory was stated; a phrase that is not in the memory's content,
@@ -146,11 +149,21 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   containers newer than the CLI are not replaced without `--force`, because migrations only go
   forward. Setup checks Docker but never model providers. CLI tests drive a fake `docker` placed first
   on the test `PATH` (`FakeDocker`), not a production seam.
+- **Outside sources feed clusters and the wiki, and the label travels with them**: memories from an
+  outside source with its `synthesis` switch on (harvest sources default off, outside documents
+  default on) are cluster and wiki inputs. Each cluster synthesis records the sources behind it
+  (`derived_memories`, `memory_sources`, payload `derivedFrom`) and is labelled derived. A source
+  filter admits a derived memory only if it admits every source behind it, and a synthesis is hidden
+  while any of its sources is off, so `ownOnly` recall never returns one built from outside
+  content. Flipping a switch dirties or requeues the affected clusters and wiki pages. Wiki evidence
+  and citations carry `source`, and pages expose `outsideSources`. Trace, task and code-summary
+  memories still stay out. See
+  `docs/superpowers/specs/2026-12-18-outside-content-in-clusters-and-wiki-design.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
-  Harvested memories are excluded from cluster inputs and from wiki subjects and evidence, because
-  those features would strip the untrusted label.
+  Harvested memories feed clusters and the wiki only while the source's `synthesis` switch is on (see
+  the outside-sources bullet).
 
 ### REST API surface (`/v1/profiles/{name}`)
 

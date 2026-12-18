@@ -57,8 +57,11 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
 - **Articles are Markdown, written from gathered evidence.** Evidence is the subject's own
   memories plus an `EVIDENCE`-tier recall on its title and aliases, limited to the profile's
   own memories. Past values of keyed facts (validity ended, never forgotten) feed a "History"
-  section, and cluster claims are included. Command-log (trace) memories, harvested memories,
-  tasks and cluster memories are excluded. The model writes Markdown that may contain lists,
+  section, and cluster claims are included. Command-log (trace) memories, tasks, code-summary
+  memories and cluster memories are excluded. Memories from outside sources with their `synthesis`
+  switch on are included and each evidence item carries its `source`; the outside-evidence rule and
+  labels enter the prompt only when such evidence is present, so own-only prompts are unchanged. See
+  [the design](../superpowers/specs/2026-12-18-outside-content-in-clusters-and-wiki-design.md). The model writes Markdown that may contain lists,
   tables and fenced code, cites with `[^E3]` and links pages with `[[subject-id]]`. The Java
   validator repairs rather than rejects:
   - unknown citations and links are removed;
@@ -85,8 +88,9 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
   that drops the memory from its subjects, and never restores competing facts. Every memory the
   model was shown is recorded in `wiki_article_citations`, cited or not, because uncited prose
   may still use it; the Sources list shows only the cited ones. A cited memory that is no longer
-  visible (a past value) is shown as the article's evidence recorded it. Harvested
-  memories stay out of the wiki. The wiki stays per profile: a parent profile's wiki does not
+  visible (a past value) is shown as the article's evidence recorded it. Memories from
+  outside sources are cited with their `source`, and a page exposes `outsideSources`; switching a
+  source off or on makes the affected articles stale. The wiki stays per profile: a parent profile's wiki does not
   read its children. Every article records `generated_by`.
 - **No migration of v1 data.** No v1 article exists. V19 drops every `wiki_*` table and
   trigger, then creates the v2 schema. Stored profile overrides that still carry v1 wiki keys
@@ -99,7 +103,7 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
 The inputs are the subject entities and clusters at one snapshot:
 
 - `EntityStat(entityId, name, type, memoryIds)` for every entity with an edge to a visible,
-  own-origin memory that is not a cluster, task or trace memory;
+  visible memory (own or from a switched-on outside source) that is not a cluster, task or trace memory;
 - `ClusterStat(clusterId, title, synthesisId, memoryIds)` for active clusters.
 
 1. **Filter.** Drop an entity whose normalized name is shorter than 3 characters, is
