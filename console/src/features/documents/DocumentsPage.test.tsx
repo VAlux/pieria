@@ -11,7 +11,7 @@ afterEach(() => vi.restoreAllMocks());
 function doc(over: Partial<DocumentSummary>): DocumentSummary {
   return {
     id: 'd1', source: 'file', format: 'pdf', formatName: 'PDF', title: 'Q3 report.pdf', fileName: 'Q3 report.pdf', url: null, trust: 'outside',
-    status: 'ready', error: null, partCount: 4, memoryCount: 12, byteSize: 1000, addedAt: '2026-12-02T10:00:00Z', finishedAt: '2026-12-02T10:01:00Z', taskId: null, ...over
+    status: 'ready', error: null, partCount: 4, memoryCount: 12, byteSize: 1000, addedAt: '2026-12-02T10:00:00Z', finishedAt: '2026-12-02T10:01:00Z', taskId: null, synthesis: false, ...over
   };
 }
 
@@ -36,6 +36,23 @@ describe('DocumentsPage', () => {
     const queued = screen.getByRole('link', { name: 'Notes' }).closest('li')!;
     expect(within(queued).getByText('queued')).toBeInTheDocument();
     expect(within(queued).getByText('own notes')).toBeInTheDocument();
+  });
+
+  it('shows the toggle only on outside documents', async () => {
+    const { calls } = show({
+      '/v1/profiles/p/documents': page([doc({}), doc({ id: 'd2', title: 'Notes', trust: 'own' })]),
+      '/v1/profiles/p/documents/d1': (_u: URL, init?: RequestInit) => ({ ...doc({}), synthesis: JSON.parse(String(init?.body)).synthesis })
+    });
+    const outside = (await screen.findByRole('link', { name: 'Q3 report.pdf' })).closest('li')!;
+    const own = screen.getByRole('link', { name: 'Notes' }).closest('li')!;
+    expect(within(own).queryByRole('switch')).toBeNull();
+    const toggle = within(outside).getByRole('switch', { name: 'Use in clusters and wiki' });
+    expect(within(outside).getByText('Its content joins topics and wiki articles, always labelled with this source. Clustering it uses model calls during sleep.')).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+
+    await waitFor(() => expect(calls.some(c => c.init?.method === 'PATCH')).toBe(true));
+    expect(JSON.parse(String(calls.find(c => c.init?.method === 'PATCH')?.init?.body))).toEqual({ synthesis: true });
   });
 
   it('failedRowOffersRetry', async () => {

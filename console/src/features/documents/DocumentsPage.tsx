@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { documentUrl, forgetDocument, listDocuments, originalUrl, retryDocument, type DocumentSummary } from '../../api/documents';
+import { documentUrl, forgetDocument, listDocuments, originalUrl, retryDocument, updateDocument, type DocumentSummary } from '../../api/documents';
 import { qk } from '../../api/queries';
 import { listTasks, type TaskSummary } from '../../api/tasks';
 import { dateShort, plural } from '../../lib/format';
@@ -9,6 +9,7 @@ import { mod } from '../../lib/hotkeys';
 import { Button, Kbd } from '../../ui/controls';
 import { Badge, Card, EmptyState, ErrorBanner, Page, PageHeader, ProgressLane, SkeletonRows } from '../../ui/display';
 import { Dialog, useToast } from '../../ui/overlay';
+import { SynthesisSwitch } from '../../ui/SynthesisSwitch';
 import { errorMessage } from '../../api/client';
 import { useProfile } from '../shell/context';
 import { FormatIcon } from './FormatIcon';
@@ -69,6 +70,16 @@ function DocumentRow({ profile, document, task, onForget }: RowProps) {
     onSuccess: () => refresh(document.id),
     onError: error => toast.show('Could not retry', errorMessage(error), 'error')
   });
+  const client = useQueryClient();
+  const synthesis = useMutation({
+    mutationFn: (value: boolean) => updateDocument(profile, document.id, { synthesis: value }),
+    onSuccess: updated => {
+      client.setQueriesData<{ items: DocumentSummary[]; total: number }>({ queryKey: qk.documents(profile) }, old =>
+        old && Array.isArray(old.items) ? { ...old, items: old.items.map(d => d.id === updated.id ? updated : d) } : old);
+      refresh(document.id);
+    },
+    onError: error => toast.show('Could not save', errorMessage(error), 'error')
+  });
   const live = safeHttpUrl(document.url);
   const failed = document.status === 'failed';
   return (
@@ -88,6 +99,9 @@ function DocumentRow({ profile, document, task, onForget }: RowProps) {
         </div>
         {failed && document.error && <div className={styles.docFail}>{document.error}</div>}
         {document.status === 'ingesting' && <Progress task={task} />}
+        {document.trust !== 'own' && (
+          <SynthesisSwitch checked={document.synthesis} disabled={synthesis.isPending} onChange={value => synthesis.mutate(value)} />
+        )}
       </div>
       <div className={styles.docActions}>
         {failed && <Button size="sm" icon="refresh" disabled={retry.isPending} onClick={() => retry.mutate()}>Retry</Button>}

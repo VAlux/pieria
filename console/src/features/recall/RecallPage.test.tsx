@@ -41,3 +41,20 @@ it('saysWhichModelWroteTheAnswer', async () => {
 
   expect(await screen.findByText('synthesized by local-ollama · gemma4:12b-mlx (fallback) from 1 memory')).toBeInTheDocument();
 });
+
+it('labels a derived recall result with its sources', async () => {
+  mockApi({
+    '/v1/profiles/p/recall': {
+      answer: null,
+      memories: [{
+        id: 'c1', type: 'fact', content: 'A topic summary',
+        derivedFrom: [{ sourceId: 'eng', harvester: 'jira', trust: 'untrusted' }, { sourceId: 'doc-1', harvester: null, trust: 'untrusted' }]
+      }]
+    }
+  });
+  renderAt('/p/:profile/recall', '/p/p/recall?q=topic', <RecallPage />);
+
+  fireEvent.click(screen.getByRole('button', { name: /ask/i }));
+
+  expect(await screen.findByText('derived from: untrusted · jira · eng, untrusted · doc-1')).toBeInTheDocument();
+});

@@ -10,6 +10,7 @@ import {
   type WikiCard, type WikiOverview, type WikiPage as WikiPageData, type WikiSection, type WikiStatus
 } from '../../api/wiki';
 import { plural } from '../../lib/format';
+import { originLabel } from '../../lib/origin';
 import { profileUrl } from '../../lib/routes';
 import { Button, LinkButton, SearchField, cx } from '../../ui/controls';
 import { EmptyState, ErrorBanner, Page, PageHeader, Pill, SectionLabel, Skeleton, TypeChip } from '../../ui/display';
@@ -241,7 +242,7 @@ function Article({ profile, pageId, writingTask, onWrite, onOpen }: {
     if (data && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView?.({ block: 'center' });
   }, [data, location.hash]);
 
-  const citations = useMemo(() => data?.citations ?? [], [data]);
+  const citations = useMemo(() => (data?.citations ?? []).map(c => c.source ? { ...c, label: originLabel(c.source) } : c), [data]);
 
   if (page.isPending) return <article className={styles.article}><Skeleton height={28} width="50%" /><Skeleton height={240} /></article>;
   if (page.isError || !data) return <article className={styles.article}><ErrorBanner error={page.error} /></article>;
@@ -268,6 +269,11 @@ function Article({ profile, pageId, writingTask, onWrite, onOpen }: {
             )}
           </div>
           <h2 className={styles.articleTitle}>{card.title}</h2>
+          {data.outsideSources.length > 0 && (
+            <p className={styles.writtenBy} title={data.outsideSources.map(originLabel).join('\n')}>
+              Uses {plural(data.outsideSources.length, 'outside source')}
+            </p>
+          )}
           {data.aliases.length > 0 && <p className={styles.writtenBy}>Also known as {data.aliases.join(', ')}</p>}
           {writing && <p className={styles.writing} role="status">Writing…</p>}
           {data.body && <Markdown source={data.body} variant="article" citations={citations} onWikiLink={onOpen} />}
@@ -328,7 +334,9 @@ function Sources({ profile, page }: { profile: string; page: WikiPageData }) {
           <span className={styles.ref}>{c.ref.slice(1)}</span>
           <span className={styles.sourceBody}>
             <span className={styles.sourceText}>{c.excerpt}</span>
-            <span className={styles.sourceMeta}><TypeChip type={c.type} /> {c.origin}</span>
+            <span className={styles.sourceMeta}><TypeChip type={c.type} /> {c.origin}
+              {c.source && <span className={styles.outsideBadge} title={originLabel(c.source)}>{c.source.harvester ?? c.source.sourceId}</span>}
+            </span>
           </span>
         </Link>
       ))}

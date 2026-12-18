@@ -7,6 +7,7 @@ import { useDocumentFormats } from '../../api/queries';
 import { generatedByLabel } from '../../api/models';
 import { recall, type RecallMode, type RecallResult } from '../../api/recall';
 import type { MemoryOrigin } from '../../api/types';
+import { derivedLabel } from '../../lib/origin';
 import { dayTime, fromLocalInput, integer, plural, toLocalInput } from '../../lib/format';
 import { mod, useHotkey } from '../../lib/hotkeys';
 import { profileUrl } from '../../lib/routes';
@@ -161,6 +162,9 @@ function Evidence({ result, profile }: { result: RecallResult; profile: string }
                 {raw ? <span className={styles.channel}>Raw source text</span> : <TypeChip type={m.type} />}
                 {m.topicKey && <TopicKey>{m.topicKey}</TopicKey>}
                 {m.origin && <OriginLabel origin={m.origin} />}
+                {m.derivedFrom && m.derivedFrom.length > 0 && (
+                  <span className={styles.origin}>derived from: {m.derivedFrom.map(derivedLabel).join(', ')}</span>
+                )}
                 {m.citation && <CitationChip citation={m.citation} profile={m.profile ?? profile} formats={formats.data} />}
                 {(sources.get(m.id) ?? []).map(c => <span key={c} className={styles.channel}>{channelLabel(c)}</span>)}
               </span>

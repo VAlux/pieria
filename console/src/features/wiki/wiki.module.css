@@ -76,3 +76,4 @@
 .caret { color: var(--text-muted); display: inline-block; transition: transform 120ms; }
 .caretOpen { transform: rotate(90deg); }
 .nested { display: flex; flex-direction: column; gap: 2px; padding-left: 14px; border-left: 1px solid var(--border); margin-left: 12px; }
+.outsideBadge { padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 10.5px; color: var(--text-3); }

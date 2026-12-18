@@ -53,6 +53,8 @@ export interface Source {
   consecutiveFailures: number;
   sweepBlockedCount: number | null;
   acceptNextSweep: boolean;
+  /** Whether the source's memories feed clusters and the wiki. */
+  synthesis: boolean;
   running: boolean;
   warnings: string[];
   lastRun: SourceRun | null;
@@ -94,6 +96,7 @@ export interface UpdateSource {
   maxItemsPerRun?: number;
   maxCharsPerRun?: number;
   resetCursor?: boolean;
+  synthesis?: boolean;
 }
 
 const sources = (profile: string) => profilePath(profile, '/sources');

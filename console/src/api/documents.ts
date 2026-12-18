@@ -75,6 +75,8 @@ export interface DocumentSummary {
   addedAt: string;
   finishedAt: string | null;
   taskId: string | null;
+  /** Whether an outside document's memories feed clusters and the wiki. */
+  synthesis: boolean;
 }
 
 export interface DocumentPart {
@@ -146,6 +148,10 @@ export function addText(profile: string, text: string, title: string | null | un
 
 export function retryDocument(profile: string, id: string): Promise<DocumentSummary> {
   return request<DocumentSummary>(documentsPath(profile, `/${encodeURIComponent(id)}/retry`), { method: 'POST' });
+}
+
+export function updateDocument(profile: string, id: string, body: { synthesis: boolean }): Promise<DocumentSummary> {
+  return request<DocumentSummary>(documentsPath(profile, `/${encodeURIComponent(id)}`), { method: 'PATCH', json: body });
 }
 
 export function forgetDocument(profile: string, id: string): Promise<null> {

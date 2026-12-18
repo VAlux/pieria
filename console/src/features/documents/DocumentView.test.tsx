@@ -11,7 +11,7 @@ afterEach(() => vi.restoreAllMocks());
 const detail: DocumentDetail = {
   document: {
     id: 'd1', source: 'file', format: 'pdf', formatName: 'PDF', title: 'Q3 report.pdf', fileName: 'Q3 report.pdf', url: null, trust: 'outside',
-    status: 'ready', error: null, partCount: 3, memoryCount: 1, byteSize: 1000, addedAt: '2026-12-02T10:00:00Z', finishedAt: null, taskId: null
+    status: 'ready', error: null, partCount: 3, memoryCount: 1, byteSize: 1000, addedAt: '2026-12-02T10:00:00Z', finishedAt: null, taskId: null, synthesis: false
   },
   parts: [
     { idx: 0, locator: { page: 1 }, label: 'page 1', text: 'Intro text' },

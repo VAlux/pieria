@@ -1,6 +1,6 @@
 import { profilePath, query, request } from './client';
 import type { GeneratedBy, SlotRole } from './models';
-import type { TemporalValidity } from './types';
+import type { MemoryOrigin, TemporalValidity } from './types';
 
 export type WikiArticleState = 'current' | 'stale' | 'absent' | 'writing';
 
@@ -49,6 +49,8 @@ export interface WikiCitation {
   type: string;
   origin: 'direct' | 'recall' | 'past' | string;
   validity: TemporalValidity[];
+  /** The outside source the memory came from; absent for the person's own. */
+  source?: MemoryOrigin | null;
 }
 
 export interface WikiPage {
@@ -64,6 +66,8 @@ export interface WikiPage {
   parent: WikiCard | null;
   glossary: WikiCard[];
   related: WikiCard[];
+  /** Outside sources the article draws on; empty when it uses none. */
+  outsideSources: MemoryOrigin[];
 }
 
 export interface WikiTaskStarted {

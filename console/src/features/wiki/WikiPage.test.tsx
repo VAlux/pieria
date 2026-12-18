@@ -22,9 +22,10 @@ const status = {
 };
 
 const cite = { ref: 'E1', memoryId: 'm1', excerpt: 'The daemon owns the store', type: 'fact', origin: 'direct', validity: [] };
+const outside = (sourceId: string, externalId: string, url: string | null = null) => ({ sourceId, harvester: 'jira', externalId, url, trust: 'untrusted' });
 const page = (c: ReturnType<typeof card>, over: object = {}) => ({
   card: c, state: 'page', aliases: ['DB'], body: 'Intro text.[^E1]\n\n- one\n- two\n\n```\ncode here\n```\n\nSee [Console](wiki:s2).',
-  writtenAt: '2026-12-01T00:00:00Z', citations: [cite], parent: null, glossary: [], related: [console_], ...over
+  writtenAt: '2026-12-01T00:00:00Z', citations: [cite], parent: null, glossary: [], related: [console_], outsideSources: [], ...over
 });
 
 const base = (extra: Record<string, unknown> = {}) => ({
@@ -41,6 +42,30 @@ const show = (routes: Record<string, unknown>, url = '/p/p/wiki/s1') => {
 };
 
 describe('WikiPage', () => {
+  it('shows "Uses 2 outside sources" and badges outside citations', async () => {
+    const a = outside('eng', 'ENG-1', 'https://jira.example/ENG-1');
+    const b = outside('ops', 'OPS-2');
+    const cited = { ...cite, ref: 'E2', memoryId: 'm2', excerpt: 'Ticket says so', source: a };
+    show({ '/v1/profiles/p/wiki/pages/s1': page(storage, { outsideSources: [a, b], citations: [cite, cited], body: 'One.[^E1] Two.[^E2]' }) });
+    const line = await screen.findByText('Uses 2 outside sources');
+    expect(line).toHaveAttribute('title', 'untrusted · jira · ENG-1 · https://jira.example/ENG-1\nuntrusted · jira · OPS-2');
+    const badge = screen.getByText('jira');
+    expect(badge).toHaveAttribute('title', 'untrusted · jira · ENG-1 · https://jira.example/ENG-1');
+    expect(screen.getByRole('link', { name: '2' }).getAttribute('title')).toContain('untrusted · jira · ENG-1');
+    expect(screen.getByRole('link', { name: '1' }).getAttribute('title')).toBe('The daemon owns the store');
+  });
+
+  it('says "1 outside source" for one', async () => {
+    show({ '/v1/profiles/p/wiki/pages/s1': page(storage, { outsideSources: [outside('eng', 'ENG-1')] }) });
+    expect(await screen.findByText('Uses 1 outside source')).toBeInTheDocument();
+  });
+
+  it('shows nothing about outside sources for an own-only article', async () => {
+    show({ '/v1/profiles/p/wiki/pages/s1': page(storage) });
+    await screen.findByRole('heading', { name: 'Storage' });
+    expect(screen.queryByText(/outside source/)).toBeNull();
+  });
+
   it('lists outline sections with Home first and article-state dots', async () => {
     show({ '/v1/profiles/p/wiki/pages/s1': page(storage) });
     const nav = await screen.findByRole('navigation', { name: 'Wiki pages' });

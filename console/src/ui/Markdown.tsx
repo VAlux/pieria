@@ -10,6 +10,8 @@ import styles from './markdown.module.css';
 export interface MarkdownCitation {
   ref: string;
   excerpt: string;
+  /** Where an outside memory came from; shown with the excerpt on hover. */
+  label?: string;
 }
 
 interface RenderEnv {
@@ -45,7 +47,7 @@ function createParser(linkify: boolean): MarkdownIt {
     const ref = tokens[index].meta.ref as string;
     const citation = env.citations?.find(c => c.ref === ref);
     if (!citation) return md.utils.escapeHtml(`[^${ref}]`);
-    return `<sup class="citation"><a href="#source-${ref}" title="${md.utils.escapeHtml(citation.excerpt)}">${ref.slice(1)}</a></sup>`;
+    return `<sup class="citation"><a href="#source-${ref}" title="${md.utils.escapeHtml(citation.label ? `${citation.label}: ${citation.excerpt}` : citation.excerpt)}">${ref.slice(1)}</a></sup>`;
   };
   return md;
 }

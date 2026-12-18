@@ -37,6 +37,22 @@ describe('SourceDetailPage', () => {
     expect(body(calls.find(c => c.init?.method === 'PATCH'))).toEqual({ config: { jql: 'project = B' } });
   });
 
+  it('toggles "Use in clusters and wiki" on a source and sends the PATCH', async () => {
+    const current = source();
+    const { calls } = open(current, {
+      [BASE]: (_url: URL, init?: RequestInit) => (init?.method === 'PATCH' ? { ...current, synthesis: body({ init }).synthesis } : current)
+    });
+    const toggle = await screen.findByRole('switch', { name: 'Use in clusters and wiki' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText('Its content joins topics and wiki articles, always labelled with this source. Clustering it uses model calls during sleep.')).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+
+    await waitFor(() => expect(calls.some(c => c.init?.method === 'PATCH')).toBe(true));
+    expect(body(calls.find(c => c.init?.method === 'PATCH'))).toEqual({ synthesis: true });
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Use in clusters and wiki' })).toHaveAttribute('aria-checked', 'true'));
+  });
+
   it('saveIsDisabledUntilSomethingChanges', async () => {
     open(source());
 

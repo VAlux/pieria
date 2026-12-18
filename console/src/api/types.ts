@@ -132,6 +132,13 @@ export interface MemoryOrigin {
   trust: string | null;
 }
 
+/** One source a derived memory (a cluster) was built from. */
+export interface DerivedSource {
+  sourceId: string;
+  harvester: string | null;
+  trust: string | null;
+}
+
 export interface Memory {
   id: string;
   type: MemoryType;
@@ -144,6 +151,8 @@ export interface Memory {
   validity?: TemporalValidity[];
   assertions?: Revision[];
   origin?: MemoryOrigin | null;
+  /** The sources a derived memory was built from; absent when it has none. */
+  derivedFrom?: DerivedSource[];
   /** Owning profile; set only on a recall that read sub-profiles too. */
   profile?: string;
   /** When a sleep last consolidated this memory; absent until it has slept. */

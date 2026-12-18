@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { errorMessage } from '../../api/client';
 import { qk } from '../../api/queries';
 import {
   acceptSweep, canSignIn, checkSource, listRuns, pauseSource, removeSource, resumeSource, runSource, setSecrets, updateSource,
@@ -13,6 +14,7 @@ import { profileUrl } from '../../lib/routes';
 import { Button, Checkbox, TextInput } from '../../ui/controls';
 import { Badge, Card, CardHeader, ErrorBanner, Page, PageHeader, SkeletonRows } from '../../ui/display';
 import { Dialog, DisabledHint, useToast } from '../../ui/overlay';
+import { SynthesisSwitch } from '../../ui/SynthesisSwitch';
 import { useProfile } from '../shell/context';
 import { SIGN_IN_SECRET } from './AddSourcePage';
 import { configChanges, formatInterval, initialValues, parseValues, type FieldValues } from './form';
@@ -109,6 +111,24 @@ function SettingsCard({ profile, source, harvester }: { profile: string; source:
           <Button type="submit" variant="primary" disabled={!dirty || save.isPending}>Save settings</Button>
         </div>
       </form>
+    </Card>
+  );
+}
+
+function SynthesisCard({ profile, source }: { profile: string; source: Source }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const save = useMutation({
+    mutationFn: (synthesis: boolean) => updateSource(profile, source.id, { synthesis }),
+    onSuccess: updated => {
+      client.setQueryData(qk.source(profile, source.id), updated);
+      void client.invalidateQueries({ queryKey: qk.sources(profile), exact: true });
+    },
+    onError: error => toast.show('Could not save', errorMessage(error), 'error')
+  });
+  return (
+    <Card>
+      <SynthesisSwitch checked={source.synthesis} disabled={save.isPending} onChange={checked => save.mutate(checked)} />
     </Card>
   );
 }
@@ -320,6 +340,8 @@ export function SourceDetailPage() {
         )}
         {dryRunTask && <div className={styles.banner}><DryRunResult taskId={dryRunTask} /></div>}
       </div>
+
+      <SynthesisCard profile={profile} source={source} />
 
       {harvester ? <SettingsCard key={settingsKey} profile={profile} source={source} harvester={harvester} />
         : harvesters.isPending ? <Card><CardHeader title="Settings" /><SkeletonRows rows={3} /></Card> : (

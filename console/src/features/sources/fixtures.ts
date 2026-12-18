@@ -34,7 +34,7 @@ export function source(overrides: Partial<Source> = {}): Source {
   return {
     id: 'acme', profile: 'p', harvester: 'jira', config: { baseUrl: 'https://acme.atlassian.net', jql: 'project = A' },
     secretNames: ['token'], mode: 'full', intervalSeconds: 21600, maxItemsPerRun: null, maxCharsPerRun: null, status: 'active',
-    nextRunAt: new Date(Date.now() + 3_600_000).toISOString(), consecutiveFailures: 0, sweepBlockedCount: null, acceptNextSweep: false,
+    nextRunAt: new Date(Date.now() + 3_600_000).toISOString(), consecutiveFailures: 0, sweepBlockedCount: null, acceptNextSweep: false, synthesis: false,
     running: false, warnings: [], lastRun: run(), ...overrides
   };
 }
