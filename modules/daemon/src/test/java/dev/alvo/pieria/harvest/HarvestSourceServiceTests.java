@@ -432,6 +432,7 @@ class HarvestSourceServiceTests {
     service.remove("p", "s", false);
 
     verify(ingestor, never()).delete(eq(source), any());
+    assertThat(listener.flips).contains(source.profileId() + "/s/false");
   }
 
   @Test
@@ -445,6 +446,7 @@ class HarvestSourceServiceTests {
     verify(ingestor).delete(any(), eq("a"));
     verify(ingestor).delete(any(), eq("b"));
     assertThat(store.findSource("s")).isEmpty();
+    assertThat(listener.flips).isEmpty();
   }
 
   @Test

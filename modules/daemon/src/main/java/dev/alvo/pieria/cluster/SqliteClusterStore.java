@@ -936,6 +936,25 @@ public final class SqliteClusterStore implements ClusterRepository {
       .query(String.class).list();
   }
 
+  @Override public void sourceSwitched(String profileId,String sourceId,boolean on) {
+    jdbc.sql("""
+      INSERT INTO cluster_dirty(profile_id,cluster_id,reason,recorded_at)
+      SELECT DISTINCT d.profile_id,d.ancestor_id,'source',?
+      FROM cluster_dependencies d
+      JOIN clusters c ON c.id=d.ancestor_id AND c.profile_id=d.profile_id
+      JOIN cluster_structure_revisions s ON s.cluster_id=c.id AND s.revision=c.current_revision
+      JOIN memories m ON m.id=d.descendant_id
+      WHERE d.profile_id=? AND d.descendant_kind='memory' AND s.state='active' AND m.origin_source_id=?
+      ON CONFLICT(profile_id,cluster_id) DO UPDATE SET reason=excluded.reason,recorded_at=excluded.recorded_at
+      """).params(TemporalSnapshot.timestamp(Instant.now()),profileId,sourceId).update();
+    if(!on) return;
+    jdbc.sql("""
+      INSERT INTO cluster_discovery_changes(profile_id,memory_id,kind)
+      SELECT m.profile_id,m.id,'memory' FROM memories m
+      WHERE m.profile_id=? AND m.origin_source_id=? AND m.forgotten=0 AND m.type NOT IN ('cluster','task')
+      """).params(profileId,sourceId).update();
+  }
+
   @Override public Optional<Cluster> overlappingDiscovery(String profileId,List<Member> proposed) {
     if(proposed==null || proposed.isEmpty()) return Optional.empty();
     Set<Member> incoming=new HashSet<>(proposed);

@@ -89,6 +89,11 @@ public interface ClusterRepository {
   void finishRegeneration(String itemId, String status, String detail);
   Optional<Cluster> byScope(String profileId, String scope);
   boolean excluded(String profileId, String clusterId, Member member);
+  /**
+   * A source's switch flipped, or the source was removed: dirties every active cluster resting on one of its
+   * memories, and when {@code on} queues those memories for discovery again. Safe to repeat.
+   */
+  void sourceSwitched(String profileId, String sourceId, boolean on);
   List<Run> activateDueBoundaries(java.time.Instant now);
   Map<String,Object> exportProfile(String profileId);
   void deleteProfile(String profileId);

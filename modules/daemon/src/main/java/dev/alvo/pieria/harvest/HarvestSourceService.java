@@ -169,6 +169,9 @@ public class HarvestSourceService {
         store.items(id).forEach(item -> ingestor.delete(source, item.externalId()));
       }
       store.deleteSource(id);
+      if (!forgetMemories) {
+        switchListener.switched(source.profileId(), id, false);
+      }
       secrets.remove(id);
     } finally {
       scheduler.release(id);
