@@ -51,7 +51,8 @@ public interface ModelGateway {
     return false;
   }
 
-  default boolean validateClusterGroup(String title, String scope, List<String> originals) {
+  default boolean validateClusterGroup(String title, String scope,
+      List<dev.alvo.pieria.cluster.ClusterRepository.Evidence> evidence) {
     return false;
   }
 

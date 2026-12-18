@@ -54,7 +54,7 @@ public final class ProfileRecallCommand extends AbstractProfileCommand {
       log.info("");
       log.info("Evidence:");
       for (MemoryResponse memory : memories) {
-        log.info("  - [{}] {}{}", memory.type(), memory.origin() == null ? "" : "[" + memory.origin().renderLabel() + "] ", memory.content());
+        log.info("  - [{}] {}{}", memory.type(), memory.renderLabel() == null ? "" : "[" + memory.renderLabel() + "] ", memory.content());
       }
     }
 

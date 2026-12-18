@@ -242,7 +242,7 @@ public class AssessmentWorker {
 
   private static AssessmentItem item(Pending pending) {
     Memory memory = pending.memory();
-    String label = MemoryOrigins.parse(memory.payload()).map(origin -> origin.renderLabel()).orElse(null);
+    String label = MemoryOrigins.label(memory.payload()).orElse(null);
     return new AssessmentItem(memory.type().wire(), memory.content(), AssessmentRules.statedOn(memory), label);
   }
 }

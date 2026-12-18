@@ -29,6 +29,7 @@ public final class MemoryResponseConverter implements Converter<Memory, MemoryRe
       memory.payload(),
       memory.createdAt())
       .withOrigin(MemoryOrigins.parse(memory.payload()).orElse(null))
-      .withCitation(MemoryCitations.parse(memory.payload()).orElse(null));
+      .withCitation(MemoryCitations.parse(memory.payload()).orElse(null))
+      .withDerivedFrom(MemoryOrigins.derivedFrom(memory.payload()));
   }
 }

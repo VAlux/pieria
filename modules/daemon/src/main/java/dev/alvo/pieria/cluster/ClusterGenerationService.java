@@ -6,6 +6,7 @@ import dev.alvo.pieria.cluster.ClusterRepository.Claim;
 import dev.alvo.pieria.cluster.ClusterRepository.Evidence;
 import dev.alvo.pieria.cluster.ClusterRepository.Source;
 import dev.alvo.pieria.cluster.ClusterRepository.Topic;
+import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.slots.ModelRoleOverride;
 import dev.alvo.pieria.model.slots.ServedBy;
@@ -38,22 +39,24 @@ public class ClusterGenerationService {
   }
 
   boolean coherent(String profileId,Topic topic) {
-    List<String> contents=new ArrayList<>();
+    List<Evidence> inputs=new ArrayList<>();
     for(var member:topic.members()) {
       if(member.kind().equals("memory")) {
         var memory=store.findMemoryById(member.id()).orElse(null);
         if(memory==null) return false;
-        contents.add(memory.content());
+        inputs.add(new Evidence(memory.id(),null,memory.content(),memory.sessionId(),
+          MemoryOrigins.parse(memory.payload()).orElse(null)));
       } else {
         var child=store.readClusters(repo->repo.synthesis(profileId,member.id(),null)).orElse(null);
         if(child==null) return false;
-        contents.add(child.claims().stream().map(Claim::text).reduce((a,b)->a+"\n"+b).orElse(""));
+        inputs.add(new Evidence(member.id(),null,
+          child.claims().stream().map(Claim::text).reduce((a,b)->a+"\n"+b).orElse(""),null,null));
       }
     }
-    if(contents.stream().mapToLong(Tokens::estimate).sum()>MAX_INPUT_TOKENS) return false;
+    if(inputs.stream().mapToLong(e->Tokens.estimate(e.content())).sum()>MAX_INPUT_TOKENS) return false;
     var usage=new InferenceUsageAccumulator();
     try(var ignored=InferenceUsageSink.bind(usage)) {
-      return model.validateClusterGroup(topic.title(),topic.scope(),contents);
+      return model.validateClusterGroup(topic.title(),topic.scope(),inputs);
     } finally {recordUsage(profileId,usage);}
   }
 
@@ -117,8 +120,7 @@ public class ClusterGenerationService {
     });
     var usage=new InferenceUsageAccumulator();
     try(var ignored=InferenceUsageSink.bind(usage)) {
-    List<String> originals=prepared.input.evidence().stream().map(Evidence::content).toList();
-    if(!model.validateClusterGroup(prepared.input.title(),prepared.input.scope(),originals))
+    if(!model.validateClusterGroup(prepared.input.title(),prepared.input.scope(),prepared.input.evidence()))
       throw new IllegalArgumentException("cluster coherence rejected");
     // Only the synthesis call is the big slot's; the checks around it run on the small slot, which a
     // forced role must not reach, so the role is bound for this one call.
@@ -175,7 +177,7 @@ public class ClusterGenerationService {
         Map.of("grounded",true,"usage",usage.snapshot(),"supportedOriginals",supportedOriginals.size(),
           "claimCount",claims.size()));
       return repo.publish(prepared.profileId,prepared.clusterId,prepared.revision,
-        prepared.fingerprint,body,claims,"large","cluster-v1",validation,"automatic",claimEmbeddings,writer);
+        prepared.fingerprint,body,claims,"large","cluster-v2",validation,"automatic",claimEmbeddings,writer);
     });
     } finally {recordUsage(profileId,usage);}
   }

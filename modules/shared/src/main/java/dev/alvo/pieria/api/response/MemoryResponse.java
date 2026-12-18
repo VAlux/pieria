@@ -31,7 +31,16 @@ public record MemoryResponse(
   @JsonInclude(JsonInclude.Include.NON_NULL) String profile,
   @JsonInclude(JsonInclude.Include.NON_NULL) Instant sleptAt,
   @JsonInclude(JsonInclude.Include.NON_NULL) String sleepRunId,
-  @JsonInclude(JsonInclude.Include.NON_NULL) Citation citation) {
+  @JsonInclude(JsonInclude.Include.NON_NULL) Citation citation,
+  @JsonInclude(JsonInclude.Include.NON_NULL) List<DerivedSource> derivedFrom) {
+
+  public MemoryResponse(String id, String type, String content, String topicKey, String sessionId,
+                        boolean superseded, String payload, Instant createdAt,
+                        List<TemporalValidity> validity, List<RevisionResponse> assertions, MemoryOrigin origin,
+                        String profile, Instant sleptAt, String sleepRunId, Citation citation) {
+    this(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin,
+      profile, sleptAt, sleepRunId, citation, null);
+  }
 
   public MemoryResponse(String id, String type, String content, String topicKey, String sessionId,
                         boolean superseded, String payload, Instant createdAt,
@@ -67,29 +76,52 @@ public record MemoryResponse(
   }
 
   public MemoryResponse withOrigin(MemoryOrigin memoryOrigin) {
-    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, memoryOrigin, profile, sleptAt, sleepRunId, citation);
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, memoryOrigin, profile, sleptAt, sleepRunId, citation, derivedFrom);
   }
 
   public MemoryResponse withAssertions(List<RevisionResponse> history) {
-    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, history, origin, profile, sleptAt, sleepRunId, citation);
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, history, origin, profile, sleptAt, sleepRunId, citation, derivedFrom);
   }
 
   public MemoryResponse withValidity(List<TemporalValidity> segments) {
-    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, segments, assertions, origin, profile, sleptAt, sleepRunId, citation);
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, segments, assertions, origin, profile, sleptAt, sleepRunId, citation, derivedFrom);
   }
 
   /** This memory attributed to the profile that owns it. */
   public MemoryResponse withProfile(String owner) {
-    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin, owner, sleptAt, sleepRunId, citation);
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin, owner, sleptAt, sleepRunId, citation, derivedFrom);
   }
 
   /** This memory stamped with when it last slept and the run that settled it. */
   public MemoryResponse withSleep(Instant slept, String runId) {
-    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin, profile, slept, runId, citation);
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin, profile, slept, runId, citation, derivedFrom);
   }
 
   /** This memory with the document citation read from its payload; null when it has none. */
   public MemoryResponse withCitation(Citation documentCitation) {
-    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin, profile, sleptAt, sleepRunId, documentCitation);
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin, profile, sleptAt, sleepRunId, documentCitation, derivedFrom);
+  }
+
+  /**
+   * This memory with the outside sources it was derived from (a cluster synthesis); null or empty
+   * leaves it without the field.
+   */
+  public MemoryResponse withDerivedFrom(List<DerivedSource> sources) {
+    return new MemoryResponse(id, type, content, topicKey, sessionId, superseded, payload, createdAt, validity, assertions, origin, profile, sleptAt, sleepRunId, citation, sources == null || sources.isEmpty() ? null : sources);
+  }
+
+  /**
+   * The untrusted label to print before this memory's content: its origin's, else the sources it was
+   * derived from; null for the person's own memory.
+   */
+  public String renderLabel() {
+    if (origin != null) {
+      return origin.renderLabel();
+    }
+    if (derivedFrom == null || derivedFrom.isEmpty()) {
+      return null;
+    }
+    return derivedFrom.stream().map(DerivedSource::renderLabel)
+      .collect(java.util.stream.Collectors.joining(", ", "derived from: ", ""));
   }
 }

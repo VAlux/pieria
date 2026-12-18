@@ -1,7 +1,6 @@
 package dev.alvo.pieria.importance;
 
 import dev.alvo.pieria.api.response.GeneratedBy;
-import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.config.ImportanceProperties;
 import dev.alvo.pieria.domain.error.NotFoundException;
@@ -147,7 +146,7 @@ public class NowService {
     Memory memory = row.memory();
     Effective effective = placed.ranked().effective();
     Placement placement = placed.ranked().placement();
-    String sourceLabel = MemoryOrigins.parse(memory.payload()).map(MemoryOrigin::renderLabel).orElse(null);
+    String sourceLabel = MemoryOrigins.label(memory.payload()).orElse(null);
     return new NowView.ItemView(memory.id(), memory.content(), memory.type().wire(),
       multiSpace ? row.profileName() : null, sourceLabel, effective.importance(), effective.importanceSetBy(),
       effective.anchor(), effective.anchorSetBy(), placement.label(), placement.urgent(), placement.days(),

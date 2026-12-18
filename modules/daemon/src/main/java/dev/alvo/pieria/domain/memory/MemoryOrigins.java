@@ -90,6 +90,23 @@ public final class MemoryOrigins {
     return object.toString();
   }
 
+  /**
+   * {@code payload} without any {@code derivedFrom}, returned as it was when it has none. Only a
+   * cluster publish may write that field: it is what labels a memory as derived from outside
+   * sources, so a model- or caller-supplied one would put a false label on an own memory.
+   */
+  public static String withoutDerivedFrom(String payload) {
+    if (payload == null || !payload.contains(DERIVED_FROM)) {
+      return payload;
+    }
+    ObjectNode object = readObject(payload);
+    if (!object.has(DERIVED_FROM)) {
+      return payload;
+    }
+    object.remove(DERIVED_FROM);
+    return object.toString();
+  }
+
   /** The outside sources recorded in {@code payload}'s {@code derivedFrom}; empty when it has none. */
   public static List<DerivedSource> derivedFrom(String payload) {
     JsonNode derived = readObject(payload).path(DERIVED_FROM);

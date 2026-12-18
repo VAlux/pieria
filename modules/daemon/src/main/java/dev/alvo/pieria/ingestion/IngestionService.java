@@ -1051,7 +1051,7 @@ public class IngestionService {
       classification.payload() == null ? "{}" : classification.payload(), statedAt),
       usage.servedBy(Slot.SMALL));
     String originPayload = origin == null ? statedPayload : MemoryOrigins.withOrigin(statedPayload, origin);
-    String payload = MemoryCitations.withCitation(originPayload, citations, sourceChunk);
+    String payload = MemoryOrigins.withoutDerivedFrom(MemoryCitations.withCitation(originPayload, citations, sourceChunk));
     Memory candidate = new Memory(
       null, sessionId, classification.type(), content, classification.topicKey(),
       null, false, payload, embedText, null);
@@ -1128,6 +1128,12 @@ public class IngestionService {
 
   public Memory remember(String profileName, Memory memory, boolean checkConflicts) {
     Profile profile = store.getOrCreateProfile(profileName);
+    String clean = MemoryOrigins.withoutDerivedFrom(memory.payload());
+    if (!java.util.Objects.equals(clean, memory.payload())) {
+      memory = new Memory(memory.id(), memory.sessionId(), memory.type(), memory.content(), memory.topicKey(),
+        memory.supersedes(), memory.superseded(), clean, memory.embedText(), memory.createdAt(), memory.validFrom(),
+        memory.validTo(), memory.sourceOccurrence(), memory.conflict(), memory.semanticChecked());
+    }
     if (checkConflicts) memory = SemanticConflictResolver.check(store, modelGateway, profile.id(), memory);
     MemoryStore.StoreOutcome outcome = store.store(profile.id(), memory);
     log.info("remember profile={} memoryId={} type={} supersededId={} vectorEnqueued={}",

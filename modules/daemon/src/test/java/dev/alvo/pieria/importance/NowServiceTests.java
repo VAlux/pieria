@@ -230,6 +230,19 @@ class NowServiceTests {
   }
 
   @Test
+  void nowLabelsAClusterMemoryWithItsSources() {
+    String id = fx.store.store(p.id(), Memory.of(MemoryType.FACT, "a synthesis", "s", null,
+      "{\"derivedFrom\":[{\"sourceId\":\"jira-a\",\"harvester\":\"jira\",\"trust\":\"untrusted\"}]}"))
+      .stored().id();
+    fx.assess(p, id, Importance.NORMAL, Anchor.NONE);
+
+    NowView view = read("now");
+
+    assertThat(view.groups().get(3).items()).extracting(NowView.ItemView::sourceLabel)
+      .containsExactly("derived from: untrusted · jira · jira-a");
+  }
+
+  @Test
   void aPinnedItemLeadsItsGroupAndAPersonValueIsLabelledSo() {
     fx.assess(p, fx.fact(p, "soon"), Importance.NORMAL, Anchor.NONE);
     String pinned = fx.fact(p, "pinned");

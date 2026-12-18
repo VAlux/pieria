@@ -433,7 +433,7 @@ class SqliteClusterStoreTests {
     return new ModelGateway() {
       @Override public float[] embed(String text) {return new float[]{1,0,0};}
       @Override public String synthesizeRecall(String query,List<dev.alvo.pieria.retrieval.model.RecallCandidate> candidates) {return "";}
-      @Override public boolean validateClusterGroup(String title,String scope,List<String> originals) {return true;}
+      @Override public boolean validateClusterGroup(String title,String scope,List<ClusterRepository.Evidence> originals) {return true;}
       @Override public boolean validateClusterClaim(String claim,List<String> originals) {return true;}
       @Override public boolean validateClusterCoverage(String original,String claim) {return true;}
       @Override public ClusterModelInput.Draft synthesizeCluster(ClusterModelInput input) {
@@ -456,7 +456,7 @@ class SqliteClusterStoreTests {
     return new ModelGateway() {
       @Override public float[] embed(String text) {return delegate.embed(text);}
       @Override public String synthesizeRecall(String query,List<dev.alvo.pieria.retrieval.model.RecallCandidate> candidates) {return "";}
-      @Override public boolean validateClusterGroup(String title,String scope,List<String> originals) {
+      @Override public boolean validateClusterGroup(String title,String scope,List<ClusterRepository.Evidence> originals) {
         assertNull(dev.alvo.pieria.model.slots.ModelRoleOverride.current(),"a forced role must not reach the small slot's checks");
         return true;
       }

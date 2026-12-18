@@ -1335,28 +1335,7 @@ public class OpenAiModelGateway implements ModelGateway {
   @Override
   public dev.alvo.pieria.cluster.ClusterModelInput.Draft synthesizeCluster(
       dev.alvo.pieria.cluster.ClusterModelInput input) {
-    StringBuilder evidence=new StringBuilder();
-    for(var source:input.evidence()) evidence.append(source.memoryId()).append(": ")
-      .append(source.content()).append('\n');
-    StringBuilder children=new StringBuilder();
-    for(var child:input.children()) {
-      children.append("Child ").append(child.clusterId()).append(" revision ")
-        .append(child.synthesisId()).append('\n');
-      for(var claim:child.claims()) children.append("- ").append(claim.text()).append('\n');
-    }
-    String prompt="""
-      Synthesize one evidence-backed knowledge cluster. Return ONLY JSON:
-      {"body":"concise synthesis","claims":[{"text":"one verifiable claim","supports":["original memory id"],"covers":["original memory id"]}]}
-      Cite only original memory IDs listed below. Every claim needs support. Mark covers only when
-      the claim preserves the detail, not merely when the memory was consulted. Do not infer facts
-      from repeated citations or from child prose alone. Omit unsupported claims.
-      Title: %s
-      Scope: %s
-      Validated child claims:
-      %s
-      Original evidence:
-      %s
-      """.formatted(input.title(),input.scope(),children,evidence);
+    String prompt=dev.alvo.pieria.cluster.ClusterPrompts.synthesis(input);
     try {
       ChatResponse response=bigChat("synthesizeCluster",prompt,
         member -> reasoningOptions(member,"synthesizeCluster").maxTokens(input.maxOutputTokens()));
@@ -1381,16 +1360,9 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   @Override
-  public boolean validateClusterGroup(String title,String scope,List<String> originals) {
-    if(originals==null || originals.size()<3) return false;
-    String prompt="""
-      Do these DISTINCT sources form one coherent knowledge topic with the proposed title and
-      scope? Reject generic vocabulary overlap, redundant wrappers, and incompatible subjects.
-      Reply only YES or NO.
-      Title: %s
-      Scope: %s
-      Sources:\n%s
-      """.formatted(title,scope,String.join("\n",originals));
+  public boolean validateClusterGroup(String title,String scope,List<dev.alvo.pieria.cluster.ClusterRepository.Evidence> evidence) {
+    if(evidence==null || evidence.size()<3) return false;
+    String prompt=dev.alvo.pieria.cluster.ClusterPrompts.coherence(title,scope,evidence);
     try {return callExtractionText(prompt,"cluster-coherence").strip().equalsIgnoreCase("YES");}
     catch(RuntimeException e) {return false;}
   }

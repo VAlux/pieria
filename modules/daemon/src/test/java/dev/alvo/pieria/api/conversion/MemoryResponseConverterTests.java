@@ -1,6 +1,7 @@
 package dev.alvo.pieria.api.conversion;
 
 import dev.alvo.pieria.api.response.Citation;
+import dev.alvo.pieria.api.response.DerivedSource;
 import dev.alvo.pieria.api.response.MemoryResponse;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
@@ -44,5 +45,17 @@ class MemoryResponseConverterTests {
       assertThat(response.citation()).as(payload).isNull();
       assertThat(MAPPER.valueToTree(response).has("citation")).as(payload).isFalse();
     }
+  }
+
+  @Test
+  void converterFillsDerivedFromFromThePayload() {
+    MemoryResponse response = converter.convert(memory(
+      "{\"derivedFrom\":[{\"sourceId\":\"jira-a\",\"harvester\":\"jira\",\"trust\":\"untrusted\"}]}"));
+
+    assertThat(response.origin()).isNull();
+    assertThat(response.derivedFrom()).containsExactly(new DerivedSource("jira-a", "jira", "untrusted"));
+    assertThat(MAPPER.valueToTree(response).path("derivedFrom").get(0).path("sourceId").asString()).isEqualTo("jira-a");
+    assertThat(MAPPER.valueToTree(converter.convert(memory("{}"))).has("derivedFrom")).isFalse();
+    assertThat(converter.convert(memory("{}")).derivedFrom()).isNull();
   }
 }

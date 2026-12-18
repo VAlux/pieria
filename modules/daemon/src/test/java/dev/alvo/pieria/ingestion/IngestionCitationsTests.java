@@ -10,6 +10,7 @@ import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryCitations;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
+import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.Message;
 import dev.alvo.pieria.ingestion.model.Chunk;
 import dev.alvo.pieria.ingestion.model.Classification;
@@ -208,6 +209,23 @@ class IngestionCitationsTests {
 
     assertThat(forgedOwn).isEqualTo(OWN_BEFORE);
     assertThat(forgedHarvested).isEqualTo(HARVESTED_BEFORE);
+  }
+
+  @Test
+  void aForgedDerivedFromIsRemovedFromIngestedAndRememberedPayloads() {
+    String forged = "[{\"sourceId\":\"jira-a\",\"harvester\":\"jira\",\"trust\":\"untrusted\"}]";
+    gateway.extraPayload = ",\"derivedFrom\":" + forged;
+
+    Memory ingested = ingest("forged-derived", conversation(), null, null).getFirst();
+    Memory harvested = ingest("forged-derived-h", conversation(), ORIGIN, null).getFirst();
+    Memory remembered = service.remember("p", Memory.of(MemoryType.FACT, "the cache is redis", "s", null,
+      "{\"derivedFrom\":" + forged + ",\"k\":\"v\"}"));
+
+    assertThat(ingested.payload()).doesNotContain("derivedFrom");
+    assertThat(harvested.payload()).doesNotContain("derivedFrom");
+    assertThat(remembered.payload()).doesNotContain("derivedFrom").contains("\"k\":\"v\"");
+    assertThat(MemoryOrigins.label(ingested.payload())).isEmpty();
+    assertThat(MemoryOrigins.label(remembered.payload())).isEmpty();
   }
 
   @Test

@@ -78,4 +78,29 @@ class ProfileRecallCommandTests {
         .contains("[untrusted · jira · ACME-12 · https://a/12]");
     }
   }
+
+  private static final String DERIVED = """
+    {"id":"m3","type":"cluster","content":"the db story","topicKey":null,"sessionId":"s","superseded":false,"payload":"{}",
+     "createdAt":"2026-03-01T00:00:00Z","validity":[],"assertions":[],
+     "derivedFrom":[{"sourceId":"jira-acme","harvester":"jira","trust":"untrusted"}]}""";
+
+  @Test
+  void recallCommandPrintsDerivedFromLabel() {
+    try (StubDaemon daemon = StubDaemon.start()) {
+      stubRecall(daemon, DERIVED);
+
+      assertThat(stdout("profile", "recall", "p", "q", "--daemon-url", daemon.baseUrl()))
+        .contains("[cluster] [derived from: untrusted · jira · jira-acme] the db story");
+    }
+  }
+
+  @Test
+  void memoriesCommandPrintsDerivedFromLabel() {
+    try (StubDaemon daemon = StubDaemon.start()) {
+      daemon.stub("/v1/profiles/p/memories", 200, "{\"memories\":[" + DERIVED + "]}");
+
+      assertThat(stdout("profile", "memories", "p", "--daemon-url", daemon.baseUrl()))
+        .contains("[derived from: untrusted · jira · jira-acme] the db story");
+    }
+  }
 }
