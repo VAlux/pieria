@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,7 @@ class SubjectResolverTests {
   }
 
   private static List<Subject> resolve(List<EntityStat> e, List<ClusterStat> c) {
-    return SubjectResolver.resolve(PROFILE, e, c, List.of(), 5, 10);
+    return SubjectResolver.resolve(PROFILE, e, c, List.of(), Map.of(), 0, 5, 10);
   }
 
   private static Subject byTitle(List<Subject> all, String title) {
@@ -142,6 +143,8 @@ class SubjectResolverTests {
                 stat("e3", "gamma", 15, 20)),
             List.of(),
             List.of(),
+            Map.of(),
+            0,
             5,
             2);
     assertEquals(2, out.stream().filter(s -> s.state() == State.PAGE).count());
@@ -154,7 +157,7 @@ class SubjectResolverTests {
     Subject old =
         new Subject(
             "S1", Kind.ENTITY, prev.title(), List.of(), "concept", List.of("e1"), List.of(),
-            List.of(), prev.memoryIds(), prev.support(), 0, State.PAGE, null, "x");
+            List.of(), prev.memoryIds(), prev.support(), 0, 1, 0.0, State.PAGE, null, "x");
     List<Subject> out =
         SubjectResolver.resolve(
             PROFILE,
@@ -162,6 +165,8 @@ class SubjectResolverTests {
                 stat("e1", "ukrainian regions", 1, 6), stat("e2", "ukrainian region", 1, 9)),
             List.of(),
             List.of(old),
+            Map.of(),
+            0,
             5,
             10);
     assertEquals(1, out.size());
@@ -210,7 +215,7 @@ class SubjectResolverTests {
   private static Subject previousSubject(String id, List<String> entityIds, Set<String> mems) {
     return new Subject(
         id, Kind.ENTITY, "Old", List.of(), "concept", entityIds, List.of(), List.of(), mems,
-        mems.size(), 0, State.PAGE, null, "x");
+        mems.size(), 0, 1, 0.0, State.PAGE, null, "x");
   }
 
   private static void assertUniqueIds(List<Subject> out) {
@@ -227,6 +232,8 @@ class SubjectResolverTests {
             List.of(stat("e1", "alpha", 1, 6), stat("e2", "beta", 20, 28)),
             List.of(),
             List.of(old),
+            Map.of(),
+            0,
             5,
             10);
     assertEquals(2, out.size());
@@ -244,10 +251,70 @@ class SubjectResolverTests {
             List.of(stat("e1", "alpha", 1, 6), stat("e2", "beta", 20, 28)),
             List.of(),
             List.of(old),
+            Map.of(),
+            0,
             5,
             10);
     assertUniqueIds(out);
     assertEquals("S1", byTitle(out, "Beta").id());
     assertNotEquals("S1", byTitle(out, "Alpha").id());
+  }
+
+  private static List<Subject> resolveWith(
+      List<EntityStat> e, Map<String, String> sessions, int eligible) {
+    return SubjectResolver.resolve(PROFILE, e, List.of(), List.of(), sessions, eligible, 5, 10);
+  }
+
+  @Test
+  void entitiesWithEqualCompactKeysMergeIntoOneSubject() {
+    List<Subject> out =
+        resolve(
+            List.of(
+                stat("e1", "document-readers", 1, 6),
+                stat("e2", "DocumentReaders", 20, 26),
+                stat("e3", "document readers", 40, 46)),
+            List.of());
+    assertEquals(1, out.size());
+    assertEquals(List.of("e1", "e2", "e3"), out.get(0).entityIds());
+    assertEquals(20, out.get(0).support());
+  }
+
+  @Test
+  void priorIsSupportTimesLogOnePlusPlaces() {
+    Map<String, String> sessions = new java.util.HashMap<>();
+    for (int i = 1; i <= 6; i++) {
+      sessions.put("m" + i, i <= 3 ? "s1" : "s2");
+    }
+    Subject s = resolveWith(List.of(stat("e1", "alpha", 1, 6)), sessions, 100).get(0);
+    assertEquals(2, s.places());
+    assertEquals(6 * Math.log(3), s.prior(), 1e-9);
+  }
+
+  @Test
+  void memoriesWithoutASessionCountAsTheirOwnPlace() {
+    Subject s = resolveWith(List.of(stat("e1", "alpha", 1, 4)), Map.of(), 100).get(0);
+    assertEquals(4, s.places());
+    assertEquals(4 * Math.log(5), s.prior(), 1e-9);
+  }
+
+  @Test
+  void shareIsAPercentageOfEligibleMemories() {
+    Subject s = resolveWith(List.of(stat("e1", "alpha", 1, 22)), Map.of(), 100).get(0);
+    assertEquals(22.0, s.share(), 0.0);
+    assertEquals(600.0, resolveWith(List.of(stat("e1", "alpha", 1, 6)), Map.of(), 0).get(0).share(), 0.0);
+  }
+
+  @Test
+  void subjectsAreOrderedByPriorThenId() {
+    List<Subject> out =
+        resolveWith(
+            List.of(
+                stat("e1", "alpha", 1, 6), stat("e2", "beta", 10, 25), stat("e3", "gamma", 30, 35)),
+            Map.of(),
+            100);
+    assertEquals("Beta", out.get(0).title());
+    assertTrue(out.get(0).prior() > out.get(1).prior());
+    assertTrue(out.get(1).prior() == out.get(2).prior());
+    assertTrue(out.get(1).id().compareTo(out.get(2).id()) < 0);
   }
 }

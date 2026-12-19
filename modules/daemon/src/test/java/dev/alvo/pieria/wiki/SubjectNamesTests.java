@@ -56,4 +56,17 @@ class SubjectNamesTests {
         SubjectNames.title("ukrainian administrative regions", Kind.ENTITY));
     assertEquals("app/Tensor.java", SubjectNames.title("app/Tensor.java", Kind.CODE));
   }
+
+  @Test
+  void compactKeyJoinsSpellingsOfOneName() {
+    assertEquals(
+        List.of("documentreader"),
+        java.util.stream.Stream.of(
+                "document-readers", "documentreaders", "DocumentReaders", "document readers")
+            .map(SubjectNames::compact)
+            .distinct()
+            .toList());
+    assertEquals("class", SubjectNames.compact("class"));
+    assertEquals("src/main.java", SubjectNames.compact("src/Main.java"));
+  }
 }

@@ -60,6 +60,23 @@ public final class SubjectNames {
     return String.join(" ", tokens);
   }
 
+  /**
+   * The compact merge key: lowercase letters and digits only, one trailing {@code s} dropped from a name longer
+   * than four characters that does not end in {@code ss}. It joins spellings that differ only in separators
+   * or case ("document-readers", "DocumentReaders"). Code keeps its {@link #key}.
+   */
+  public static String compact(String name) {
+    if (codeLike(name)) {
+      return key(name);
+    }
+    StringBuilder sb = new StringBuilder();
+    name.toLowerCase(Locale.ROOT).codePoints()
+        .filter(Character::isLetterOrDigit)
+        .forEach(sb::appendCodePoint);
+    String c = sb.toString();
+    return c.length() > 4 && c.endsWith("s") && !c.endsWith("ss") ? c.substring(0, c.length() - 1) : c;
+  }
+
   /** Title-cases word by word for non-code subjects; code is verbatim. */
   public static String title(String name, Kind kind) {
     String stripped = name.strip();

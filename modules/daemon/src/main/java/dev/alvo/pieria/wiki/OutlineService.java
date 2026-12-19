@@ -150,7 +150,7 @@ public class OutlineService {
 
   /** One entry per page, most central first. */
   private List<OutlineEntry> entries(List<Subject> pages, Map<String, List<String>> related) {
-    return pages.stream().sorted(Comparator.comparingDouble(Subject::centrality).reversed().thenComparing(Subject::id))
+    return pages.stream().sorted(Comparator.comparingDouble(Subject::prior).reversed().thenComparing(Subject::id))
       .map(p -> new OutlineEntry(p.id(), p.title(), p.kind().wire(), p.support(),
       p.aliases().stream().limit(MAX_ALIASES).toList(),
       related.getOrDefault(p.id(), List.of()).stream().limit(MAX_RELATED).toList(), sample(p))).toList();

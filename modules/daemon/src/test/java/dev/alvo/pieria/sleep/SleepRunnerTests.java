@@ -122,7 +122,7 @@ class SleepRunnerTests {
 
   /** The default runner with the wiki on, where two memories make a page. */
   private SleepRunner wikiRunner() {
-    return runner(sleep(8, 8, 0), new WikiProperties(true, 2, 200, 20, 12000, 3000, 300, 0.2, 30));
+    return runner(sleep(8, 8, 0), new WikiProperties(true, 2, 200, 20, 12000, 3000, 300, 0.2, 30, 300, 40, 30));
   }
 
   /** Stores {@code count} facts whose graph links kafka and postgres, so both become wiki pages. */
@@ -480,7 +480,7 @@ class SleepRunnerTests {
 
     seedTools(3, 3);
     AtomicInteger polls = new AtomicInteger();
-    SleepResult woke = runner(sleep(1, 2, 0), new WikiProperties(true, 2, 200, 20, 12000, 3000, 300, 0.2, 30))
+    SleepResult woke = runner(sleep(1, 2, 0), new WikiProperties(true, 2, 200, 20, 12000, 3000, 300, 0.2, 30, 300, 40, 30))
       .run(p, "run-2", AUTO, T, null, () -> polls.incrementAndGet() > 1, Lanes.noop());
 
     assertTrue(woke.wokeEarly());

@@ -54,7 +54,9 @@ public final class WikiData {
       List<String> synthesisIds,
       Set<String> memoryIds,
       int support,
-      double centrality,
+      double prior,
+      int places,
+      double share,
       State state,
       String parentId,
       String signature) {}

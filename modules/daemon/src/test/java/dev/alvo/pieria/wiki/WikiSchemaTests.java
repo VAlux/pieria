@@ -80,4 +80,17 @@ class WikiSchemaTests {
     assertThat(jdbc.sql("SELECT body FROM wiki_articles WHERE id='a1'").query(String.class).single()).isEmpty();
     assertThat(jdbc.sql("SELECT count(*) FROM wiki_subject_memories").query(Integer.class).single()).isZero();
   }
+
+  @Test void curationTableAndSubjectColumnsExist() {
+    assertThat(names("table")).contains("wiki_curation");
+    assertThat(columns("wiki_subjects")).contains("prior", "places", "share").doesNotContain("centrality");
+    assertThat(columns("wiki_curation")).containsExactlyInAnyOrder("profile_id", "subject_id", "action", "title",
+      "into_id", "reason", "support", "names_hash", "decided_at", "generated_role", "generated_provider",
+      "generated_model");
+    assertThat(names("index")).contains("wiki_subject_state");
+  }
+
+  private Set<String> columns(String table) {
+    return Set.copyOf(jdbc.sql("SELECT name FROM pragma_table_info(?)").param(table).query(String.class).list());
+  }
 }

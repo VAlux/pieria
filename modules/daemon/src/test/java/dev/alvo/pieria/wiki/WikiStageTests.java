@@ -103,7 +103,7 @@ class WikiStageTests {
     PieriaProperties props = new PieriaProperties(null, null, null,
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70), WikiTestSupport.retrieval(), null);
-    var wiki = new WikiProperties(true, 2, 200, 20, 12000, 3000, timeoutSeconds, 0.2, 30);
+    var wiki = new WikiProperties(true, 2, 200, 20, 12000, 3000, timeoutSeconds, 0.2, 30, 300, 40, 30);
     stage = WikiTestSupport.stage(store, model, new EffectiveConfigResolver(props, null, wiki));
   }
 
@@ -310,7 +310,7 @@ class WikiStageTests {
     assertThat(article(id("postgres"))).isPresent();
     assertThat(gateway.promptsAbout("Kafka")).isEqualTo(2);
 
-    // A new memory changes Kafka's signature, which puts it back in centrality order.
+    // A new memory changes Kafka's signature, which puts it back in prior order.
     link("kafka", "zookeeper", "Kafka brokers elect a controller through Zookeeper");
     run(1);
     assertThat(gateway.promptsAbout("Kafka")).isEqualTo(4);

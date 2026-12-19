@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 class WikiPromptsTests {
   private static Subject page(String id, String title) {
-    return new Subject(id, Kind.ENTITY, title, List.of(), "tool", List.of(), List.of(), List.of(), Set.of(), 3, 1.0,
+    return new Subject(id, Kind.ENTITY, title, List.of(), "tool", List.of(), List.of(), List.of(), Set.of(), 3, 1.0, 1, 0.0,
       State.PAGE, null, "sig-" + id);
   }
 

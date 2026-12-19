@@ -30,7 +30,7 @@ final class SqliteWikiStore implements WikiRepository {
   SqliteWikiStore(JdbcClient db, MemoryStore memories) { this.db=db; this.memories=memories; }
 
   void deleteProfile(String profileId) {
-    for (String table : new String[]{"wiki_article_citations","wiki_articles","wiki_outline","wiki_subject_memories","wiki_subjects"})
+    for (String table : new String[]{"wiki_article_citations","wiki_articles","wiki_outline","wiki_subject_memories","wiki_subjects","wiki_curation"})
       db.sql("DELETE FROM "+table+" WHERE profile_id=?").param(profileId).update();
     db.sql("DELETE FROM wiki_fts WHERE profile_id=?").param(profileId).update();
   }
@@ -108,17 +108,17 @@ final class SqliteWikiStore implements WikiRepository {
     return new Subject(id,Kind.valueOf(r.getString("kind").toUpperCase(Locale.ROOT)),r.getString("title"),
       JSON.readValue(r.getString("aliases"),STRINGS),r.getString("entity_type"),JSON.readValue(r.getString("entity_ids"),STRINGS),
       JSON.readValue(r.getString("cluster_ids"),STRINGS),JSON.readValue(r.getString("synthesis_ids"),STRINGS),
-      members.getOrDefault(id,new LinkedHashSet<>()),r.getInt("support"),r.getDouble("centrality"),
+      members.getOrDefault(id,new LinkedHashSet<>()),r.getInt("support"),r.getDouble("prior"),r.getInt("places"),r.getDouble("share"),
       State.valueOf(r.getString("state").toUpperCase(Locale.ROOT)),r.getString("parent_id"),r.getString("signature"));
   }
-  /** The subjects matching {@code where} (over {@code s}), with their memories, by centrality descending, then id. */
+  /** The subjects matching {@code where} (over {@code s}), with their memories, by prior descending, then id. */
   private List<Subject> select(String where, Object... params) {
     Map<String,Set<String>> members=new HashMap<>();
     db.sql("SELECT m.subject_id,m.memory_id FROM wiki_subject_memories m JOIN wiki_subjects s ON s.profile_id=m.profile_id"
         +" AND s.id=m.subject_id WHERE "+where+" ORDER BY m.memory_id")
       .params(params).query((r,n)->Map.entry(r.getString(1),r.getString(2))).list()
       .forEach(e->members.computeIfAbsent(e.getKey(),k->new LinkedHashSet<>()).add(e.getValue()));
-    return db.sql("SELECT * FROM wiki_subjects s WHERE "+where+" ORDER BY s.centrality DESC,s.id").params(params)
+    return db.sql("SELECT * FROM wiki_subjects s WHERE "+where+" ORDER BY s.prior DESC,s.id").params(params)
       .query((r,n)->subject(r,members)).list();
   }
   @Override public List<Subject> subjects(String p) {
@@ -132,7 +132,7 @@ final class SqliteWikiStore implements WikiRepository {
   }
   @Override public Map<String,String> pageSignatures(String p) {
     Map<String,String> out=new LinkedHashMap<>();
-    db.sql("SELECT id,signature FROM wiki_subjects WHERE profile_id=? AND state=? ORDER BY centrality DESC,id")
+    db.sql("SELECT id,signature FROM wiki_subjects WHERE profile_id=? AND state=? ORDER BY prior DESC,id")
       .params(p,State.PAGE.wire()).query((r,n)->Map.entry(r.getString(1),r.getString(2))).list()
       .forEach(e->out.put(e.getKey(),e.getValue()));
     return out;
@@ -173,13 +173,13 @@ final class SqliteWikiStore implements WikiRepository {
       List<Object[]> rows=new ArrayList<>(), memberships=new ArrayList<>(), fts=new ArrayList<>();
       for (Subject s : subjects) {
         rows.add(new Object[]{p,s.id(),s.kind().wire(),s.title(),json(s.aliases()),s.entityType(),json(s.entityIds()),
-          json(s.clusterIds()),json(s.synthesisIds()),s.support(),s.centrality(),s.state().wire(),s.parentId(),s.signature(),
+          json(s.clusterIds()),json(s.synthesisIds()),s.support(),s.prior(),s.places(),s.share(),s.state().wire(),s.parentId(),s.signature(),
           time(resolvedAt)});
         for (String memory : s.memoryIds()) memberships.add(new Object[]{p,s.id(),memory});
         fts.add(new Object[]{s.title(),String.join("\n",s.aliases()),p,s.id()});
       }
       insert("wiki_subjects","profile_id,id,kind,title,aliases,entity_type,entity_ids,cluster_ids,synthesis_ids,"
-        +"support,centrality,state,parent_id,signature,resolved_at",rows);
+        +"support,prior,places,share,state,parent_id,signature,resolved_at",rows);
       insert("wiki_subject_memories","profile_id,subject_id,memory_id",memberships);
       insert("wiki_fts","title,aliases,profile_id,subject_id",fts);
     }
@@ -259,6 +259,17 @@ final class SqliteWikiStore implements WikiRepository {
   @Override public List<String> searchSubjects(String p, String ftsMatch, int limit) {
     return db.sql("SELECT subject_id FROM wiki_fts WHERE wiki_fts MATCH ? AND profile_id=? ORDER BY rank LIMIT ?")
       .params(ftsMatch,p,limit).query(String.class).list();
+  }
+  @Override public Map<String,String> sessions(String p, Collection<String> memoryIds) {
+    Map<String,String> sessions=new HashMap<>();
+    if (memoryIds.isEmpty()) return sessions;
+    db.sql("SELECT id,session_id FROM memories WHERE profile_id=? AND session_id IS NOT NULL AND id IN (SELECT value FROM json_each(?))")
+      .params(p,json(List.copyOf(memoryIds))).query((r,n)->Map.entry(r.getString(1),r.getString(2))).list()
+      .forEach(e->sessions.put(e.getKey(),e.getValue()));
+    return sessions;
+  }
+  @Override public int eligibleMemoryCount(String p, TemporalSnapshot s) {
+    return db.sql("SELECT COUNT(*) FROM memories m WHERE m.profile_id=? AND "+eligible("m",s)).param(p).query(Integer.class).single();
   }
   @Override public Map<String,List<String>> subjectsForMemories(String p, Collection<String> memoryIds) {
     Map<String,List<String>> subjects=new LinkedHashMap<>();

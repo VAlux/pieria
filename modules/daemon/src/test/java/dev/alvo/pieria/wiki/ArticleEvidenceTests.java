@@ -100,7 +100,7 @@ class ArticleEvidenceTests {
 
   private static Subject subject(String title, Set<String> members, List<String> clusterIds) {
     return new Subject("s-subject", Kind.ENTITY, title, List.of(), "concept", List.of("e-1"), clusterIds, List.of(),
-      members, members.size(), 1.0, State.PAGE, null, "sig");
+      members, members.size(), 1.0, 1, 0.0, State.PAGE, null, "sig");
   }
 
   private ArticleInput gather(Subject subject, WikiProperties cfg) {
@@ -263,7 +263,7 @@ class ArticleEvidenceTests {
   }
 
   @Test void itemsAreDroppedFromTheEndToFitTheInputBudget() {
-    WikiProperties tight = new WikiProperties(true, 5, 200, 20, 1000, 3000, 300, 0.2, 30);
+    WikiProperties tight = new WikiProperties(true, 5, 200, 20, 1000, 3000, 300, 0.2, 30, 300, 40, 30);
     List<Memory> members = new ArrayList<>();
     for (int i = 0; i < 40; i++) {
       String day = Instant.parse("2026-01-01T00:00:00Z").plusSeconds(86_400L * i).toString();
@@ -283,7 +283,7 @@ class ArticleEvidenceTests {
   }
 
   @Test void clusterClaimsCiteOnlyRefsPresentInEvidence() {
-    WikiProperties tight = new WikiProperties(true, 5, 200, 20, 1000, 3000, 300, 0.2, 30);
+    WikiProperties tight = new WikiProperties(true, 5, 200, 20, 1000, 3000, 300, 0.2, 30, 300, 40, 30);
     Memory m1 = stated("Storage uses one writer", "2026-03-02T00:00:00Z");
     Memory m2 = stated("Storage keeps a write-ahead log", "2026-03-01T00:00:00Z");
     Memory m9 = stated("Storage history " + "detail ".repeat(800), "2026-01-01T00:00:00Z");

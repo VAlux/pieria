@@ -62,7 +62,7 @@ class OutlineServiceTests {
 
   private static Subject page(String id) {
     return new Subject(id, Kind.ENTITY, "Page " + id, List.of(), "tool", List.of(), List.of(), List.of(),
-      Set.of("m-" + id), 5, 1.0, State.PAGE, null, "sig-" + id);
+      Set.of("m-" + id), 5, 1.0, 1, 0.0, State.PAGE, null, "sig-" + id);
   }
 
   private static List<Subject> pages(int from, int to) {
@@ -198,7 +198,7 @@ class OutlineServiceTests {
     var pages = pages(1, 3);
     slow.outlineReply = reply(pages);
     var properties = new PieriaProperties(null, null, new PieriaProperties.Model(null, null, null), null, null, null);
-    var wiki = new WikiProperties(true, 5, 200, 20, 12000, 3000, 1, 0.2, 30);
+    var wiki = new WikiProperties(true, 5, 200, 20, 12000, 3000, 1, 0.2, 30, 300, 40, 30);
     var bounded = new OutlineService(store, slow, new EffectiveConfigResolver(properties, null, wiki));
     long started = System.nanoTime();
 
@@ -253,10 +253,10 @@ class OutlineServiceTests {
   @Test void theOutlinePromptDropsTheLeastCentralPagesUntilItFitsTheInputBudget() {
     List<Subject> many = IntStream.rangeClosed(1, 40).mapToObj(i -> new Subject("p" + i, Kind.ENTITY,
       "A long page title that takes up room in the prompt, number " + i + " ".repeat(60), List.of(), "tool",
-      List.of(), List.of(), List.of(), Set.of("m-p" + i), 5, 100 - i, State.PAGE, null, "sig-p" + i)).toList();
+      List.of(), List.of(), List.of(), Set.of("m-p" + i), 5, 100 - i, 1, 0.0, State.PAGE, null, "sig-p" + i)).toList();
     model.outlineReply = reply(many);
     var properties = new PieriaProperties(null, null, new PieriaProperties.Model(null, null, null), null, null, null);
-    var wiki = new WikiProperties(true, 5, 200, 20, 1000, 3000, 30, 0.2, 30);
+    var wiki = new WikiProperties(true, 5, 200, 20, 1000, 3000, 30, 0.2, 30, 300, 40, 30);
     var budgeted = new OutlineService(store, model, new EffectiveConfigResolver(properties, null, wiki));
 
     var result = budgeted.refresh(profile, "wiki", many, Map.of(), false);

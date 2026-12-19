@@ -91,9 +91,9 @@ class SqliteWikiStoreTests {
     return jdbc.sql("SELECT id FROM entities WHERE profile_id=? AND name=?").params(profile, name).query(String.class).single();
   }
 
-  private static Subject subject(String id, String title, List<String> aliases, Set<String> memories, double centrality) {
+  private static Subject subject(String id, String title, List<String> aliases, Set<String> memories, double prior) {
     return new Subject(id, Kind.ENTITY, title, aliases, "place", List.of("e-" + id), List.of("c-" + id), List.of("syn-" + id),
-      memories, memories.size(), centrality, State.PAGE, null, "sig-" + id);
+      memories, memories.size(), prior, 1, 0.0, State.PAGE, null, "sig-" + id);
   }
 
   private Article article(String id, String subjectId, Memory cited) {
@@ -151,11 +151,27 @@ class SqliteWikiStoreTests {
     assertThat(stats).containsExactly(new ClusterStat(storage.id(), "Storage", synthesis.id(), Set.of(a.id(), b.id(), d.id())));
   }
 
+  @Test void sessionsOmitMemoriesWithoutOneAndEligibleCountSkipsIneligibleMemories() {
+    Memory inSession = store.insertMemory(profile, Memory.of(MemoryType.FACT, "In a session", "sess-1", null, "{}"));
+    Memory loose = store.insertMemory(profile, Memory.of(MemoryType.FACT, "Loose", null, null, "{}"));
+    Memory harvested = store.insertMemory(profile, Memory.of(MemoryType.FACT, "From outside", "sess-2", null, HARVESTED));
+    Memory task = store.insertMemory(profile, Memory.of(MemoryType.TASK, "Do something", "sess-1", null, "{}"));
+
+    Map<String, String> sessions = store.readWiki(w -> w.sessions(profile,
+      List.of(inSession.id(), loose.id(), harvested.id(), task.id())));
+
+    assertThat(sessions).containsEntry(inSession.id(), "sess-1").doesNotContainKey(loose.id());
+    Map<String, String> none = store.readWiki(w -> w.sessions(profile, List.of()));
+    assertThat(none).isEmpty();
+    int eligible = store.readWiki(w -> w.eligibleMemoryCount(profile, now()));
+    assertThat(eligible).isEqualTo(2);
+  }
+
   @Test void replaceSubjectsRoundTripsAndIndexesTitlesAndAliases() {
     Memory m1 = fact("Kyiv is the capital"), m2 = fact("Lviv is in the west"), m3 = fact("Rust has ownership");
     Subject ukraine = subject("s-ukraine", "Ukraine", List.of("regions in ukraine", "ua"), Set.of(m1.id(), m2.id()), 3.5);
     Subject rust = new Subject("s-rust", Kind.CODE, "src/Main.rs", List.of(), null, List.of(), List.of(), List.of(),
-      Set.of(m3.id()), 1, 0.5, State.HIDDEN, "s-ukraine", "sig-rust");
+      Set.of(m3.id()), 1, 0.5, 1, 0.0, State.HIDDEN, "s-ukraine", "sig-rust");
 
     store.writeWiki(w -> { w.replaceSubjects(profile, List.of(rust, ukraine), AT); return null; });
 
@@ -274,7 +290,7 @@ class SqliteWikiStoreTests {
 
   private Subject withState(Subject s, State state, String parent) {
     return new Subject(s.id(), s.kind(), s.title(), s.aliases(), s.entityType(), s.entityIds(), s.clusterIds(),
-      s.synthesisIds(), s.memoryIds(), s.support(), s.centrality(), state, parent, s.signature());
+      s.synthesisIds(), s.memoryIds(), s.support(), s.prior(), s.places(), s.share(), state, parent, s.signature());
   }
 
   private void save(Article article, List<String> consulted) {
@@ -337,7 +353,7 @@ class SqliteWikiStoreTests {
     assertThat(search("ua")).containsExactly("s-a");
 
     Subject moved = new Subject(a.id(), a.kind(), a.title(), a.aliases(), a.entityType(), a.entityIds(), a.clusterIds(),
-      a.synthesisIds(), a.memoryIds(), a.support(), 3.0, a.state(), a.parentId(), a.signature());
+      a.synthesisIds(), a.memoryIds(), a.support(), 3.0, 1, 0.0, a.state(), a.parentId(), a.signature());
     store.writeWiki(w -> { w.replaceSubjects(profile, List.of(moved), AT.plusSeconds(120)); return null; });
     assertThat(jdbc.sql("SELECT COUNT(*) FROM subject_writes").query(Integer.class).single()).isEqualTo(1);
     assertThat(subjects()).containsExactly(moved);

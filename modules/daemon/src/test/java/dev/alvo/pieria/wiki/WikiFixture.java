@@ -66,7 +66,7 @@ public final class WikiFixture implements AutoCloseable {
     PieriaProperties props = new PieriaProperties(null, null, null,
       new PieriaProperties.Ingestion(10000, 2, 4, VerifyMode.ALWAYS,
         1, 0, 0, false, 3, 3, 32, 5, false, 5000, true, 0.70), WikiTestSupport.retrieval(), null);
-    var config = new EffectiveConfigResolver(props, null, new WikiProperties(enabled, 2, 200, 20, 12000, 3000, 300, 0.2, 30));
+    var config = new EffectiveConfigResolver(props, null, new WikiProperties(enabled, 2, 200, 20, 12000, 3000, 300, 0.2, 30, 300, 40, 30));
     var retrieval = new RetrievalService(store, model, new DeterministicQueryAnalyzer(), new NoOpCodeIndexStore(),
       config, TraceProperties.defaults());
     var writer = new WikiArticleWriter(store, model, config, new ArticleEvidence(store, retrieval));

@@ -30,12 +30,12 @@ public interface WikiRepository {
   /** Active clusters with their eligible original memories and current synthesis id. */
   List<ClusterStat> clusterStats(String profileId, TemporalSnapshot s);
 
-  /** The resolved subjects, by centrality descending, then id. */
+  /** The resolved subjects, by prior descending, then id. */
   List<Subject> subjects(String profileId);
 
   Optional<Subject> subject(String profileId, String id);
 
-  /** The page subjects with their memories, by centrality descending, then id. */
+  /** The page subjects with their memories, by prior descending, then id. */
   List<Subject> pages(String profileId);
 
   /** Each page subject's id and signature, without reading memberships. */
@@ -44,7 +44,7 @@ public interface WikiRepository {
   /** How many subjects are in each state; a state with none is absent. */
   Map<State, Integer> stateCounts(String profileId);
 
-  /** The glossary subjects whose parent is {@code parentId}, by centrality descending, then id. */
+  /** The glossary subjects whose parent is {@code parentId}, by prior descending, then id. */
   List<Subject> glossary(String profileId, String parentId);
 
   /**
@@ -79,6 +79,12 @@ public interface WikiRepository {
 
   /** For each memory id that belongs to a subject, the ids of its subjects. */
   Map<String, List<String>> subjectsForMemories(String profileId, Collection<String> memoryIds);
+
+  /** Memory id to session id for those of {@code memoryIds} that have a session; the others are omitted. */
+  Map<String, String> sessions(String profileId, Collection<String> memoryIds);
+
+  /** How many of the profile's memories are wiki inputs visible at the snapshot. */
+  int eligibleMemoryCount(String profileId, TemporalSnapshot s);
 
   /** The ids of the outside sources switched on for synthesis in the profile. */
   Set<String> synthesisSources(String profileId);

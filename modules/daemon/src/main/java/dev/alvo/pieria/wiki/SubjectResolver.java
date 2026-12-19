@@ -41,7 +41,9 @@ public final class SubjectResolver {
     List<String> synthesisIds = new ArrayList<>();
     Set<String> memoryIds = new TreeSet<>();
     Set<String> keyTokens = Set.of();
-    double centrality;
+    double prior;
+    int places;
+    double share;
     State state = State.HIDDEN;
     String parentId;
   }
@@ -51,11 +53,13 @@ public final class SubjectResolver {
       List<EntityStat> entities,
       List<ClusterStat> clusters,
       List<Subject> previous,
+      Map<String, String> sessionOf,
+      int eligibleMemories,
       int minPageSupport,
       int maxPages) {
     List<Draft> drafts = entitySubjects(profileId, entities, previous);
     attachClusters(profileId, drafts, clusters, minPageSupport);
-    measure(drafts);
+    measure(drafts, sessionOf, eligibleMemories);
     assignStates(drafts, minPageSupport, maxPages);
 
     List<Subject> out = new ArrayList<>();
@@ -64,12 +68,12 @@ public final class SubjectResolver {
           new Subject(
               d.id, d.kind, d.title, d.aliases, d.entityType, d.entityIds,
               sorted(d.clusterIds), sorted(d.synthesisIds), d.memoryIds, d.memoryIds.size(),
-              d.centrality, d.state, d.parentId, signature(d)));
+              d.prior, d.places, d.share, d.state, d.parentId, signature(d)));
     }
     if (out.stream().map(Subject::id).distinct().count() != out.size()) {
       throw new IllegalStateException("duplicate subject id");
     }
-    out.sort(Comparator.comparingDouble(Subject::centrality).reversed().thenComparing(Subject::id));
+    out.sort(Comparator.comparingDouble(Subject::prior).reversed().thenComparing(Subject::id));
     return out;
   }
 
@@ -85,9 +89,11 @@ public final class SubjectResolver {
             .toList();
     int n = kept.size();
     String[] keys = new String[n];
+    String[] compacts = new String[n];
     List<Set<String>> tokens = new ArrayList<>();
     for (int i = 0; i < n; i++) {
       keys[i] = SubjectNames.key(kept.get(i).name());
+      compacts[i] = SubjectNames.compact(kept.get(i).name());
       tokens.add(new HashSet<>(Arrays.asList(keys[i].split(" "))));
     }
 
@@ -96,16 +102,20 @@ public final class SubjectResolver {
       parent[i] = i;
     }
     Map<String, List<Integer>> byKey = new HashMap<>();
+    Map<String, List<Integer>> byCompact = new HashMap<>();
     Map<String, List<Integer>> byToken = new HashMap<>();
     for (int i = 0; i < n; i++) {
       byKey.computeIfAbsent(keys[i], k -> new ArrayList<>()).add(i);
+      byCompact.computeIfAbsent(compacts[i], k -> new ArrayList<>()).add(i);
       for (String t : tokens.get(i)) {
         byToken.computeIfAbsent(t, k -> new ArrayList<>()).add(i);
       }
     }
-    for (List<Integer> same : byKey.values()) {
-      for (int j = 1; j < same.size(); j++) {
-        union(parent, same.get(0), same.get(j));
+    for (Map<String, List<Integer>> equal : List.of(byKey, byCompact)) {
+      for (List<Integer> same : equal.values()) {
+        for (int j = 1; j < same.size(); j++) {
+          union(parent, same.get(0), same.get(j));
+        }
       }
     }
     for (List<Integer> sharing : byToken.values()) {
@@ -268,18 +278,20 @@ public final class SubjectResolver {
 
   // ---- step 6: measures ----
 
-  private static void measure(List<Draft> drafts) {
-    Map<String, List<Draft>> byMemory = new HashMap<>();
+  /**
+   * Support, the distinct places the memories sit in (a memory with no session is its own place), the prior
+   * {@code support x ln(1 + places)}, and the share of all eligible memories in percent, to one decimal.
+   */
+  private static void measure(List<Draft> drafts, Map<String, String> sessionOf, int eligibleMemories) {
     for (Draft d : drafts) {
-      d.memoryIds.forEach(m -> byMemory.computeIfAbsent(m, k -> new ArrayList<>()).add(d));
-    }
-    for (Draft d : drafts) {
-      Set<Draft> others = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+      Set<String> places = new HashSet<>();
       for (String m : d.memoryIds) {
-        others.addAll(byMemory.get(m));
+        String session = sessionOf.get(m);
+        places.add(session == null ? "m:" + m : "s:" + session);
       }
-      others.remove(d);
-      d.centrality = d.memoryIds.size() * Math.log(1 + others.size());
+      d.places = places.size();
+      d.prior = d.memoryIds.size() * Math.log(1 + d.places);
+      d.share = Math.round(1000.0 * d.memoryIds.size() / Math.max(1, eligibleMemories)) / 10.0;
     }
   }
 
@@ -292,7 +304,7 @@ public final class SubjectResolver {
                 d ->
                     d.memoryIds.size()
                         >= (d.kind == Kind.CODE ? 2 * minPageSupport : minPageSupport))
-            .sorted(Comparator.comparingDouble((Draft d) -> d.centrality).reversed()
+            .sorted(Comparator.comparingDouble((Draft d) -> d.prior).reversed()
                 .thenComparing(d -> d.id))
             .limit(Math.max(0, maxPages))
             .toList();

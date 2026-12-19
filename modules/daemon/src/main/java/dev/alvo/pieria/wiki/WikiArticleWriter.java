@@ -184,7 +184,7 @@ public class WikiArticleWriter {
     }
     List<EvidenceItem> items = List.copyOf(context.evidence().subList(0, n));
     Subject home = new Subject(HOME, Kind.HOME, profileName, List.of(), null, List.of(), List.of(), List.of(), Set.of(),
-      context.pages().size(), 0, State.PAGE, null, "");
+      context.pages().size(), 0, 0, 0, State.PAGE, null, "");
     List<LinkTarget> links = context.pages().values().stream().map(p -> new LinkTarget(p.id(), p.title())).toList();
     ArticleInput input = new ArticleInput(home, items, List.of(), List.of(), links, List.of(), cfg.outputTokens());
     return new Plan(input, WikiPrompts.home(profileName, context.sections(), context.pages(), items, context.pageRefs()),

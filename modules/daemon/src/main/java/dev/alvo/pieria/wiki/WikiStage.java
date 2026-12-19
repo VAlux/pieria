@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -120,18 +121,26 @@ public class WikiStage {
     String profileName = profileName(profileId);
 
     lane.onPhase(PHASE_SUBJECTS, 0, 1);
-    record Inputs(List<EntityStat> entities, List<ClusterStat> clusters, List<Subject> previous) {}
+    record Inputs(List<EntityStat> entities, List<ClusterStat> clusters, List<Subject> previous,
+                  Map<String, String> sessions, int eligible) {}
     TemporalSnapshot snapshot = store.temporalSnapshot(null, null);
-    Inputs inputs = store.readWiki(w -> new Inputs(w.entityStats(profileId, snapshot),
-      w.clusterStats(profileId, snapshot), w.subjects(profileId)));
+    Inputs inputs = store.readWiki(w -> {
+      List<EntityStat> entities = w.entityStats(profileId, snapshot);
+      List<ClusterStat> clusters = w.clusterStats(profileId, snapshot);
+      Set<String> memoryIds = new HashSet<>();
+      entities.forEach(e -> memoryIds.addAll(e.memoryIds()));
+      clusters.forEach(c -> memoryIds.addAll(c.memoryIds()));
+      return new Inputs(entities, clusters, w.subjects(profileId), w.sessions(profileId, memoryIds),
+        w.eligibleMemoryCount(profileId, snapshot));
+    });
     List<Subject> subjects = SubjectResolver.resolve(profileId, inputs.entities(), inputs.clusters(),
-      inputs.previous(), cfg.minPageSupport(), cfg.maxPages());
+      inputs.previous(), inputs.sessions(), inputs.eligible(), cfg.minPageSupport(), cfg.maxPages());
     Instant resolvedAt = Instant.now();
     store.writeWiki(w -> {
       w.replaceSubjects(profileId, subjects, resolvedAt);
       return null;
     });
-    // Resolution orders subjects by centrality descending, then id, and so are the pages.
+    // Resolution orders subjects by prior descending, then id, and so are the pages.
     List<Subject> pages = subjects.stream().filter(s -> s.state() == State.PAGE).toList();
     tally.subjects = subjects.size();
     tally.pages = pages.size();
@@ -160,7 +169,7 @@ public class WikiStage {
   }
 
   /**
-   * Home first when its signature moved, then the stale or missing pages in centrality order, cut to
+   * Home first when its signature moved, then the stale or missing pages in prior order, cut to
    * {@code articleLimit} (none at all, Home included, for 0); the stale pages the limit leaves out are counted as
    * pending. An article that last failed validation at its current signature goes after all the others.
    */

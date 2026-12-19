@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 class ArticleValidatorTests {
   private static final Subject SUBJECT = new Subject("s1", Kind.ENTITY, "Subject", List.of(), "tool", List.of(),
-    List.of(), List.of(), Set.of(), 3, 1.0, State.PAGE, null, "sig");
+    List.of(), List.of(), Set.of(), 3, 1.0, 1, 0.0, State.PAGE, null, "sig");
   private static final ArticleInput INPUT = new ArticleInput(SUBJECT, List.of(
     new EvidenceItem("E1", "m1", "See https://example.com/docs for details", "fact", "direct", List.of(), null),
     new EvidenceItem("E2", "m2", "Second fact with https://other.org/x", "fact", "direct", List.of(), null),

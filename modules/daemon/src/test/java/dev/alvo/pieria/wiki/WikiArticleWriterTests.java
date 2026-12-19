@@ -87,7 +87,7 @@ class WikiArticleWriterTests {
       ids.add(store.insertMemory(profile, Memory.of(MemoryType.FACT, title + " fact number " + i, "s", null,
         "{\"stated_at\":\"2026-01-0" + (i + 1) + "T00:00:00Z\"}")).id());
     }
-    return new Subject(id, Kind.ENTITY, title, List.of(), "tool", List.of(), List.of(), List.of(), ids, members, 1.0,
+    return new Subject(id, Kind.ENTITY, title, List.of(), "tool", List.of(), List.of(), List.of(), ids, members, 1.0, 1, 0.0,
       State.PAGE, null, "sig-" + id);
   }
 
@@ -145,7 +145,7 @@ class WikiArticleWriterTests {
 
   private static Subject glossary(Subject s, String parent) {
     return new Subject(s.id(), s.kind(), s.title(), s.aliases(), s.entityType(), s.entityIds(), s.clusterIds(),
-      s.synthesisIds(), s.memoryIds(), s.support(), 0.1, State.GLOSSARY, parent, s.signature());
+      s.synthesisIds(), s.memoryIds(), s.support(), 0.1, 1, 0.0, State.GLOSSARY, parent, s.signature());
   }
 
   @Test void invalidFirstReplyIsRetriedOnce() {

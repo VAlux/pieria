@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 class OutlinesTests {
   static Subject page(String id, Kind kind, String entityType) {
-    return new Subject(id, kind, id, List.of(), entityType, List.of(), List.of(), List.of(), Set.of(id), 5, 1.0,
+    return new Subject(id, kind, id, List.of(), entityType, List.of(), List.of(), List.of(), Set.of(id), 5, 1.0, 1, 0.0,
       State.PAGE, null, "sig-" + id);
   }
 
