@@ -124,7 +124,10 @@ public class ProfileService {
   /** A single memory of the profile, superseded ones included; forgotten or unknown ids are 404. */
   public Memory get(String name, String memoryId) {
     Profile profile = findOrThrow(name);
-    return store.findMemory(profile.id(), memoryId).orElseThrow(() -> NotFoundException.memory(memoryId));
+    // A cluster memory is read only while it stands for eligible evidence, as every listing reads it.
+    return store.findMemory(profile.id(), memoryId)
+      .filter(memory -> memory.type() != MemoryType.CLUSTER || store.eligibleClusterMemory(profile.id(), memory.id(), null, false))
+      .orElseThrow(() -> NotFoundException.memory(memoryId));
   }
 
   public List<TopicKeyEntry> topicKeys(String name, String text, MemoryType type, boolean includeSystem, int limit) {

@@ -150,6 +150,22 @@ class ClusterProvenanceTests {
   }
 
   @Test
+  void aHiddenSynthesisIsNotFoundByIdWhileAVisibleOneIs() {
+    Member a = own("own one"), b = own("own two"), j = fromJira("jira fact");
+    String memory = publish(mixed(a, b, j), List.of(a, b, j), "Own and Jira facts.");
+    var profiles = new dev.alvo.pieria.profile.ProfileService(store,
+      new org.springframework.beans.factory.support.StaticListableBeanFactory()
+        .getBeanProvider(dev.alvo.pieria.harvest.HarvestSourceService.class), null, null);
+
+    assertThat(profiles.get("provenance", memory).id()).isEqualTo(memory);
+
+    jdbc.sql("UPDATE harvest_sources SET synthesis=0 WHERE id='jira-a'").update();
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> profiles.get("provenance", memory))
+      .isInstanceOf(dev.alvo.pieria.domain.error.NotFoundException.class);
+  }
+
+  @Test
   void anOwnOnlySynthesisRecordsOwnInputsAndNoSources() {
     Member a = own("own one"), b = own("own two"), c = own("own three");
     String memory = publish(create("Own", a, b, c), List.of(a, b, c), "Three own facts.");
