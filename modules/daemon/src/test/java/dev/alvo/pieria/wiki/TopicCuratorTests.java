@@ -94,7 +94,7 @@ class TopicCuratorTests {
   }
 
   private TopicCurator.Outcome curate(List<Subject> candidates, boolean force, WikiProperties cfg) {
-    return curator.curate(profile, "wiki", candidates, Map.of(), force, cfg);
+    return curator.curate(profile, "wiki", candidates, Map.of(), force, cfg, () -> false);
   }
 
   private Map<String, Decision> stored() {
@@ -247,10 +247,54 @@ class TopicCuratorTests {
 
     var outcome = curate(subjects(80, 10), false, cfg(40, 100000, 30));
 
-    assertThat(outcome.stopped()).isEqualTo("invalid_curation");
+    assertThat(outcome.stopped()).isEqualTo("invalid-curation");
+    // The second batch failed, then its front half failed too; a candidate sent twice is counted once.
+    assertThat(model.prompts).hasSize(3);
+    assertThat(asks(model.prompts.get(2), "s40")).isTrue();
+    assertThat(asks(model.prompts.get(2), "s59")).isTrue();
+    assertThat(asks(model.prompts.get(2), "s60")).isFalse();
     assertThat(outcome.asked()).isEqualTo(80);
     assertThat(stored()).hasSize(40);
     assertThat(outcome.decisions()).hasSize(40);
+  }
+
+  @Test
+  void anInvalidBatchIsRetriedOnceAtHalfItsSizeAndTheRunGoesOn() {
+    var weak = new FakeModelGateway() {
+      int calls;
+
+      @Override
+      public String writeWikiCuration(String prompt) {
+        String reply = super.writeWikiCuration(prompt);
+        return ++calls == 1 ? "not json" : reply;
+      }
+    };
+    weak.setServingRole(SlotRole.PRIMARY);
+
+    var outcome = new TopicCurator(store, weak).curate(profile, "wiki", subjects(10, 10), Map.of(), false,
+      cfg(10, 100000, 30), () -> false);
+
+    assertThat(weak.prompts).hasSize(3);
+    assertThat(asks(weak.prompts.get(1), "s04")).isTrue();
+    assertThat(asks(weak.prompts.get(1), "s05")).isFalse();
+    assertThat(asks(weak.prompts.get(2), "s05")).isTrue();
+    assertThat(asks(weak.prompts.get(2), "s09")).isTrue();
+    assertThat(outcome.stopped()).isNull();
+    assertThat(outcome.asked()).isEqualTo(10);
+    assertThat(stored()).hasSize(10);
+  }
+
+  @Test
+  void curationYieldsToWakeBeforeABatchAndKeepsWhatItDecided() {
+    int[] polls = {0};
+
+    var outcome = curator.curate(profile, "wiki", subjects(6, 10), Map.of(), false, cfg(3, 100000, 30),
+      () -> polls[0]++ >= 1);
+
+    assertThat(outcome.stopped()).isEqualTo("woke");
+    assertThat(model.prompts).hasSize(1);
+    assertThat(outcome.asked()).isEqualTo(3);
+    assertThat(stored().keySet()).containsExactlyInAnyOrder("s00", "s01", "s02");
   }
 
   @Test
@@ -334,7 +378,7 @@ class TopicCuratorTests {
       }
     };
     var outcome = new TopicCurator(store, slow).curate(profile, "wiki", subjects(3, 10), Map.of(), false,
-      new WikiProperties(true, 2, 80, 20, 100000, 3000, 1, 0.2, 30, 300, 40, 30));
+      new WikiProperties(true, 2, 80, 20, 100000, 3000, 1, 0.2, 30, 300, 40, 30), () -> false);
 
     assertThat(outcome.stopped()).isEqualTo("model-unavailable");
     assertThat(outcome.asked()).isEqualTo(3);

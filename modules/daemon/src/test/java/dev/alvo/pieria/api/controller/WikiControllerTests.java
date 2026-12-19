@@ -295,6 +295,19 @@ class WikiControllerTests {
     assertThat(fx.store.<java.util.Optional<?>>readWiki(w -> w.outline(fx.profile))).isPresent();
   }
 
+  @Test void buildTaskResultReportsWhyCurationStopped() throws Exception {
+    seeded();
+    model.curationFailure = true;
+
+    String started = mvc.perform(post(BASE + "/build").param("articles", "0")).andExpect(status().isAccepted())
+      .andReturn().getResponse().getContentAsString();
+    await(taskId(started));
+
+    var result = fx.tasks.find(UUID.fromString(taskId(started))).orElseThrow().result();
+    assertThat(result.get("pages").asInt()).isZero();
+    assertThat(result.get("stopped").asString()).isEqualTo("model-unavailable");
+  }
+
   @Test void buildWithForceRegeneratesAnOutlineThatHasNotDrifted() throws Exception {
     seeded();
     fx.runStage(0);

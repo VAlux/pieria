@@ -61,10 +61,13 @@ public record SleepResult(String runId, String trigger, Instant sleptAt, int mem
    *                 every other stale article (remembered in memory only, until the daemon restarts) until its
    *                 subject's signature changes, so pages that always fail cannot starve the rest
    * @param pending  stale or missing articles left for a later run
-   * @param stopped  why writing stopped early: {@code model-unavailable} (the model is lost, or an article call
-   *                 outlived {@code timeout-seconds}, since every later call would wait as long), {@code woke},
-   *                 {@code cancelled}, {@code failed} (resolution, curation or the outline failed unexpectedly), or null
-   *                 when it did not
+   * @param stopped  why the stage stopped early: {@code model-unavailable} (the model is lost, or a curation or
+   *                 article call outlived {@code timeout-seconds}, since every later call would wait as long),
+   *                 {@code invalid-curation} (a curation batch and then its front half both failed validation),
+   *                 {@code woke}, {@code cancelled}, {@code failed} (resolution, curation or the outline failed
+   *                 unexpectedly), or null when it did not. A curation that stops early never stops the writing, so
+   *                 its reason is reported even when articles were written, unless the writing stopped for a
+   *                 reason of its own
    */
   public record Wiki(int subjects, int pages, int curated, String outline, int written, int failed, int pending,
                      String stopped) {

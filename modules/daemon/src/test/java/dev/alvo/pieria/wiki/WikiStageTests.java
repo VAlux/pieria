@@ -238,7 +238,8 @@ class WikiStageTests {
     model.articleReply = VALID;
     AtomicInteger polls = new AtomicInteger();
 
-    SleepResult.Wiki result = stage.run(profile, 20, () -> polls.getAndIncrement() >= 1, IngestProgressListener.noop());
+    // The first poll is curation's, before its only batch; the second is before Home.
+    SleepResult.Wiki result = stage.run(profile, 20, () -> polls.getAndIncrement() >= 2, IngestProgressListener.noop());
 
     assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 3, "model", 1, 0, 3, "woke"));
     assertThat(article(WikiArticleWriter.HOME)).isPresent();
@@ -498,8 +499,49 @@ class WikiStageTests {
     // The failed call still carried Redis.
     assertThat(second.curated()).isEqualTo(1);
     assertThat(second.pages()).isEqualTo(3);
-    assertThat(second.stopped()).isNull();
+    // Curation reports why it stopped; the writing went on and set no reason of its own.
+    assertThat(second.stopped()).isEqualTo("model-unavailable");
     assertThat(second.written()).isEqualTo(2);
+  }
+
+  @Test void aFirstRunWithAnUnavailableModelReportsWhyItHasNoPages() {
+    seedThreeTools();
+    model.curationFailure = true;
+
+    SleepResult.Wiki result = run(20);
+
+    assertThat(result.pages()).isZero();
+    assertThat(result.curated()).isEqualTo(3);
+    assertThat(result.stopped()).isEqualTo("model-unavailable");
+  }
+
+  @Test void curationYieldsToWakeAndTheRunReportsIt() {
+    seedThreeTools();
+    model.outlineReply = outlineReply();
+    model.articleReply = VALID;
+
+    SleepResult.Wiki result = stage.run(profile, 20, () -> true, IngestProgressListener.noop());
+
+    assertThat(prompts(CURATE)).isZero();
+    assertThat(prompts(ARTICLE)).isZero();
+    assertThat(result.pages()).isZero();
+    assertThat(result.stopped()).isEqualTo("woke");
+  }
+
+  @Test void anArticleLoopReasonWinsOverCuration() {
+    seedThreeTools();
+    model.outlineReply = outlineReply();
+    model.articleReply = VALID;
+    run(20);
+    link("redis", "memcached", "Redis replaced Memcached for sessions");
+    link("redis", "sentinel", "Sentinel watches the Redis primary");
+    model.curationFailure = true;
+    AtomicInteger polls = new AtomicInteger();
+
+    // Curation polls once, then fails; the article loop's first poll wakes it.
+    SleepResult.Wiki second = stage.run(profile, 20, () -> polls.getAndIncrement() >= 1, IngestProgressListener.noop());
+
+    assertThat(second.stopped()).isEqualTo("woke");
   }
 
   @Test void candidatesNeedSupportAndCodeNeedsTwice() {

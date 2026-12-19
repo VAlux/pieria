@@ -38,9 +38,9 @@ import org.springframework.stereotype.Component;
  * The wiki as a sleep stage: resolves the profile's subjects, has the model curate which candidates become topics
  * (asking only about those whose evidence moved), caps the pages at the budget, refreshes the outline, then writes
  * the Home article when it is stale and up to {@code articleLimit} stale or missing pages, highest prior first. It
- * stamps nothing and never fails the sleep: a curation that stops early keeps the decisions it has, a lost or
- * timed-out model ends the writing with {@code model-unavailable}, and any other failure of one article is counted
- * and the next one is written.
+ * stamps nothing and never fails the sleep: a curation that stops early keeps the decisions it has and reports why
+ * in {@code stopped} unless the writing sets its own reason, a lost or timed-out model ends the writing with
+ * {@code model-unavailable}, and any other failure of one article is counted and the next one is written.
  */
 @Component
 public class WikiStage {
@@ -106,7 +106,8 @@ public class WikiStage {
    *
    * @param forceOutline ask the model again about every curation candidate, and regenerate the outline with it even
    *     when the pages have not drifted
-   * @param wake polled before each article; true ends the run with the rest left pending
+   * @param wake polled before each curation batch and each article; true ends curation, keeping the decisions
+   *     saved so far, and ends the writing with the rest left pending
    * @param lane ticked through the phases {@code subjects}, {@code curation}, {@code outline} and {@code articles}
    */
   public SleepResult.Wiki run(String profileId, int articleLimit, boolean forceOutline, BooleanSupplier wake,
@@ -154,11 +155,12 @@ public class WikiStage {
     lane.onPhase(PHASE_CURATION, 0, 1);
     List<Subject> candidates = candidates(resolved, cfg.minPageSupport(), cfg.curationCandidates());
     CandidateHints.Result hints = CandidateHints.load(store, profileId, candidates, snapshot);
-    // A curation that stops early keeps the decisions it has; the article loop finds out on its own whether the
-    // model is gone, so a slow curation call alone does not stop the writing.
+    // A curation that stops early keeps the decisions it has and reports why, but never stops the writing: the
+    // article loop finds out on its own whether the model is gone or the run should yield, and its reason wins.
     TopicCurator.Outcome outcome = curator.curate(profileId, profileName, candidates, hints.hints(), forceOutline,
-      cfg);
+      cfg, wake);
     tally.curated = outcome.asked();
+    tally.stopped = outcome.stopped();
     Set<String> candidateIds = new TreeSet<>();
     candidates.forEach(c -> candidateIds.add(c.id()));
     // Identity stays raw: each subject keeps its own entity ids, so the next resolution gives it the same id.
@@ -188,8 +190,9 @@ public class WikiStage {
     List<String> queue = queue(profileId, pages, refreshed, articleLimit, signatures, tally);
     for (int i = 0; i < queue.size(); i++) {
       String id = queue.get(i);
-      tally.stopped = next(profileId, profileName, id, signatures.get(id), i, queue.size(), wake, lane, tally);
-      if (tally.stopped != null) {
+      String stopped = next(profileId, profileName, id, signatures.get(id), i, queue.size(), wake, lane, tally);
+      if (stopped != null) {
+        tally.stopped = stopped;
         tally.pending += queue.size() - i;
         return;
       }

@@ -16,11 +16,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -34,13 +36,19 @@ public class TopicCurator {
   private static final Logger LOG = LoggerFactory.getLogger(TopicCurator.class);
   private static final double GROWTH = 1.5;
   private static final int MAX_KEPT = 150;
+  /** The validator's error for a reply that does not parse or decides too little. */
+  private static final String INVALID = "invalid_curation";
+  private static final String INVALID_STOP = "invalid-curation";
+  private static final String MODEL_UNAVAILABLE = "model-unavailable";
+  private static final String WOKE = "woke";
   private static final Comparator<Subject> BY_PRIOR =
     Comparator.comparingDouble(Subject::prior).reversed().thenComparing(Subject::id);
 
   /**
-   * {@code asked} is the number of candidates sent to the model for a decision this run, counted when the call is
-   * made, so a call that fails or times out still counts the candidates it carried. {@code stopped} is null,
-   * {@code model-unavailable} or {@code invalid_curation}.
+   * {@code asked} is the number of distinct candidates sent to the model for a decision this run, counted when the
+   * call is made, so a call that fails or times out still counts the candidates it carried, and a retried one counts
+   * them once. {@code stopped} is null, {@code model-unavailable}, {@code invalid-curation} (a batch and then its
+   * front half both failed validation) or {@code woke}.
    */
   public record Outcome(Map<String, Decision> decisions, int asked, String stopped) {}
 
@@ -62,12 +70,13 @@ public class TopicCurator {
   }
 
   /**
-   * Decides the candidates that need it, in batches by prior, each batch seeing the topics kept so far. A model
-   * failure, an invalid reply or a timeout ends the run; decisions saved before it stay. Afterwards only the
-   * candidates keep a stored decision.
+   * Decides the candidates that need it, in batches by prior, each batch seeing the topics kept so far. A batch
+   * whose reply fails validation is retried once at half its size, its front half by prior, and the run goes on
+   * when that half succeeds. A model failure, a timeout, a failed retry or {@code wake} (polled before each batch)
+   * ends the run; decisions saved before it stay. Afterwards only the candidates keep a stored decision.
    */
   public Outcome curate(String profileId, String profileName, List<Subject> candidates, Map<String, Hint> hints,
-                        boolean force, WikiProperties cfg) {
+                        boolean force, WikiProperties cfg, BooleanSupplier wake) {
     Map<String, Subject> byId = new LinkedHashMap<>();
     candidates.forEach(c -> byId.put(c.id(), c));
     Map<String, Decision> current = new LinkedHashMap<>(store.readWiki(w -> w.decisions(profileId)));
@@ -75,42 +84,51 @@ public class TopicCurator {
     Instant now = Instant.now();
     List<Subject> pending = candidates.stream().filter(c -> needs(c, current.get(c.id()), byId.keySet(), force, cfg, now))
       .sorted(BY_PRIOR).toList();
-    int asked = 0;
+    Set<String> asked = new HashSet<>();
     String stopped = null;
     int at = 0;
+    // The size of the half batch being retried; 0 while batches are fresh.
+    int retry = 0;
     while (at < pending.size()) {
-      List<Subject> batch = pending.subList(at, Math.min(pending.size(), at + Math.max(1, cfg.curationBatch())));
-      List<Subject> kept = kept(current, byId, batch);
-      Fit fit = fitted(profileName, kept, batch, hints, cfg.inputTokens());
-      batch = fit.batch();
-      if (batch.isEmpty()) {
+      if (wake.getAsBoolean()) {
+        stopped = WOKE;
+        break;
+      }
+      int size = retry > 0 ? retry : Math.max(1, cfg.curationBatch());
+      List<Subject> batch = pending.subList(at, Math.min(pending.size(), at + size));
+      Fit fit = fitted(profileName, kept(current, byId, batch), batch, hints, cfg.inputTokens());
+      if (fit.batch().isEmpty()) {
+        Subject skipped = batch.getFirst();
+        LOG.warn("wiki curation for profile={} skipped candidate {} ({}): its prompt alone exceeds input-tokens",
+          profileId, skipped.id(), skipped.title());
         at++;
+        retry = 0;
         continue;
       }
-      at += batch.size();
-      var usage = new InferenceUsageAccumulator();
+      List<Subject> sent = fit.batch();
+      sent.forEach(c -> asked.add(c.id()));
       try {
-        List<Subject> sent = batch;
-        asked += sent.size();
-        String raw = WikiModelCall.run(() -> model.writeWikiCuration(fit.prompt()), usage, cfg.timeoutSeconds());
-        Set<String> batchIds = new LinkedHashSet<>();
-        sent.forEach(s -> batchIds.add(s.id()));
-        ServedBy served = usage.servedBy(Slot.BIG).stream().reduce((first, second) -> second).orElse(null);
-        List<Decision> decided = CurationValidator.parse(raw, batchIds, byId.keySet()).stream()
-          .map(d -> new Decision(d.subjectId(), d.action(), d.title(), d.intoId(), d.reason(),
-            byId.get(d.subjectId()).support(), namesHash(byId.get(d.subjectId())), Instant.now(), served)).toList();
+        List<Decision> decided = ask(fit.prompt(), sent, byId, cfg);
         store.writeWiki(w -> {
           w.saveDecisions(profileId, decided);
           return null;
         });
         decided.forEach(d -> current.put(d.subjectId(), d));
+        at += sent.size();
+        retry = 0;
       } catch (ModelUnavailableException e) {
         LOG.warn("wiki curation for profile={} stopped: {}", profileId, e.getMessage());
-        stopped = "model-unavailable";
+        stopped = MODEL_UNAVAILABLE;
         break;
       } catch (WikiException e) {
+        if (INVALID.equals(e.getMessage()) && retry == 0) {
+          LOG.info("wiki curation for profile={}: a batch of {} failed validation, retrying its front half",
+            profileId, sent.size());
+          retry = Math.max(1, sent.size() / 2);
+          continue;
+        }
         LOG.warn("wiki curation for profile={} stopped: {}", profileId, e.getMessage());
-        stopped = WikiModelCall.TIMEOUT.equals(e.getMessage()) ? "model-unavailable" : e.getMessage();
+        stopped = WikiModelCall.TIMEOUT.equals(e.getMessage()) ? MODEL_UNAVAILABLE : INVALID_STOP;
         break;
       }
     }
@@ -119,7 +137,19 @@ public class TopicCurator {
       w.keepDecisions(profileId, keep);
       return null;
     });
-    return new Outcome(Map.copyOf(current), asked, stopped);
+    return new Outcome(Map.copyOf(current), asked.size(), stopped);
+  }
+
+  /** One model call for {@code sent}, its reply validated and stamped with support, names, time and model. */
+  private List<Decision> ask(String prompt, List<Subject> sent, Map<String, Subject> byId, WikiProperties cfg) {
+    var usage = new InferenceUsageAccumulator();
+    String raw = WikiModelCall.run(() -> model.writeWikiCuration(prompt), usage, cfg.timeoutSeconds());
+    Set<String> batchIds = new LinkedHashSet<>();
+    sent.forEach(s -> batchIds.add(s.id()));
+    ServedBy served = usage.servedBy(Slot.BIG).stream().reduce((first, second) -> second).orElse(null);
+    return CurationValidator.parse(raw, batchIds, byId.keySet()).stream()
+      .map(d -> new Decision(d.subjectId(), d.action(), d.title(), d.intoId(), d.reason(),
+        byId.get(d.subjectId()).support(), namesHash(byId.get(d.subjectId())), Instant.now(), served)).toList();
   }
 
   private static boolean needs(Subject s, Decision d, Set<String> candidateIds, boolean force, WikiProperties cfg,
