@@ -54,7 +54,7 @@ public class TopicCurator {
     names.add(s.title());
     names.addAll(s.aliases());
     names.sort(Comparator.naturalOrder());
-    return Hash.hash128(names.toArray(String[]::new));
+    return Hash.hash128(String.join("\u0000", names));
   }
 
   /**
@@ -77,7 +77,8 @@ public class TopicCurator {
     while (at < pending.size()) {
       List<Subject> batch = pending.subList(at, Math.min(pending.size(), at + Math.max(1, cfg.curationBatch())));
       List<Subject> kept = kept(current, byId, batch);
-      batch = fitted(profileName, kept, batch, hints, cfg.inputTokens());
+      Fit fit = fitted(profileName, kept, batch, hints, cfg.inputTokens());
+      batch = fit.batch();
       if (batch.isEmpty()) {
         at++;
         continue;
@@ -86,8 +87,7 @@ public class TopicCurator {
       var usage = new InferenceUsageAccumulator();
       try {
         List<Subject> sent = batch;
-        String raw = WikiModelCall.run(
-          () -> model.writeWikiCuration(WikiPrompts.curation(profileName, kept, sent, hints)), usage, cfg.timeoutSeconds());
+        String raw = WikiModelCall.run(() -> model.writeWikiCuration(fit.prompt()), usage, cfg.timeoutSeconds());
         Set<String> batchIds = new LinkedHashSet<>();
         sent.forEach(s -> batchIds.add(s.id()));
         asked++;
@@ -106,7 +106,7 @@ public class TopicCurator {
         break;
       } catch (WikiException e) {
         LOG.warn("wiki curation for profile={} stopped: {}", profileId, e.getMessage());
-        stopped = e.status() == 504 ? "model-unavailable" : e.getMessage();
+        stopped = WikiModelCall.TIMEOUT.equals(e.getMessage()) ? "model-unavailable" : e.getMessage();
         break;
       }
     }
@@ -130,16 +130,31 @@ public class TopicCurator {
     Set<String> inBatch = new LinkedHashSet<>();
     batch.forEach(b -> inBatch.add(b.id()));
     return current.values().stream().filter(d -> "topic".equals(d.action()) && !inBatch.contains(d.subjectId()))
-      .map(d -> byId.get(d.subjectId())).filter(s -> s != null).sorted(BY_PRIOR).limit(MAX_KEPT).toList();
+      .filter(d -> byId.containsKey(d.subjectId()))
+      .map(d -> titled(byId.get(d.subjectId()), d.title())).sorted(BY_PRIOR).limit(MAX_KEPT).toList();
   }
 
+  /** The subject shown under the title the model chose for it, else its own. */
+  private static Subject titled(Subject s, String title) {
+    if (title == null) return s;
+    return new Subject(s.id(), s.kind(), title, s.aliases(), s.entityType(), s.entityIds(), s.clusterIds(),
+      s.synthesisIds(), s.memoryIds(), s.support(), s.prior(), s.places(), s.share(), s.state(), s.parentId(),
+      s.signature());
+  }
+
+  /** A batch and the prompt rendered for it. */
+  private record Fit(List<Subject> batch, String prompt) {}
+
   /** The longest leading part of {@code batch} whose prompt fits {@code inputTokens}; empty when even one does not. */
-  private static List<Subject> fitted(String profileName, List<Subject> kept, List<Subject> batch,
-                                      Map<String, Hint> hints, int inputTokens) {
-    int n = batch.size();
-    while (n > 0 && Tokens.estimate(WikiPrompts.curation(profileName, kept, batch.subList(0, n), hints)) > inputTokens) {
-      n--;
+  private static Fit fitted(String profileName, List<Subject> kept, List<Subject> batch,
+                            Map<String, Hint> hints, int inputTokens) {
+    for (int n = batch.size(); n > 0; n--) {
+      List<Subject> part = List.copyOf(batch.subList(0, n));
+      String prompt = WikiPrompts.curation(profileName, kept, part, hints);
+      if (Tokens.estimate(prompt) <= inputTokens) {
+        return new Fit(part, prompt);
+      }
     }
-    return List.copyOf(batch.subList(0, n));
+    return new Fit(List.of(), null);
   }
 }

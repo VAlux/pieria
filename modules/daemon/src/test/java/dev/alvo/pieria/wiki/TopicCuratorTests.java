@@ -265,7 +265,8 @@ class TopicCuratorTests {
 
     assertThat(model.prompts).hasSizeGreaterThan(1);
     assertThat(model.prompts).allSatisfy(p -> assertThat(Tokens.estimate(p)).isLessThanOrEqualTo(limit));
-    assertThat(outcome.decisions()).isNotEmpty();
+    assertThat(outcome.decisions()).hasSize(12);
+    assertThat(outcome.stopped()).isNull();
   }
 
   @Test
@@ -284,5 +285,51 @@ class TopicCuratorTests {
     curate(subjects(2, 10), false, cfg(40, 100000, 30));
 
     assertThat(stored().keySet()).containsExactlyInAnyOrder("s00", "s01");
+  }
+
+  @Test
+  void keptTopicsAppearUnderTheirDecidedTitle() {
+    StringBuilder reply = new StringBuilder("{\"decisions\":[");
+    for (int i = 0; i < 3; i++) {
+      reply.append(i == 0 ? "" : ",").append("{\"id\":\"s%02d\",\"action\":\"topic\",\"title\":\"Better %d\"}".formatted(i, i));
+    }
+    model.curationReply = reply.append("]}").toString();
+
+    curate(subjects(6, 10), false, cfg(3, 100000, 30));
+
+    String second = model.prompts.get(1);
+    String kept = second.substring(0, second.indexOf(MARKER));
+    assertThat(kept).contains("Better 0").contains("Better 2").doesNotContain("Title 0");
+  }
+
+  @Test
+  void namesThatConcatenateAlikeHashApart() {
+    Subject a = new Subject("a", Kind.ENTITY, "foo", List.of("bar"), null, List.of(), List.of(), List.of(),
+      Set.of("a"), 1, 0, 1, 0, State.PAGE, null, "sig");
+    Subject b = new Subject("a", Kind.ENTITY, "barfoo", List.of(), null, List.of(), List.of(), List.of(),
+      Set.of("a"), 1, 0, 1, 0, State.PAGE, null, "sig");
+
+    assertThat(TopicCurator.namesHash(a)).isNotEqualTo(TopicCurator.namesHash(b));
+  }
+
+  @Test
+  void aTimedOutCallEndsTheRunAsModelUnavailable() {
+    var slow = new FakeModelGateway() {
+      @Override
+      public String writeWikiCuration(String prompt) {
+        try {
+          Thread.sleep(5000);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+        return super.writeWikiCuration(prompt);
+      }
+    };
+    var outcome = new TopicCurator(store, slow).curate(profile, "wiki", subjects(3, 10), Map.of(), false,
+      new WikiProperties(true, 2, 80, 20, 100000, 3000, 1, 0.2, 30, 300, 40, 30));
+
+    assertThat(outcome.stopped()).isEqualTo("model-unavailable");
+    assertThat(outcome.asked()).isZero();
+    assertThat(stored()).isEmpty();
   }
 }

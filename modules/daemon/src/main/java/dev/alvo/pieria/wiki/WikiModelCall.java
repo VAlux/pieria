@@ -13,6 +13,8 @@ import java.util.function.Supplier;
 
 /** One wiki model call on a virtual thread, bounded by a timeout and recording its usage. */
 final class WikiModelCall {
+  /** The {@link WikiException} message of a call that outlived its timeout. */
+  static final String TIMEOUT = "model_timeout";
   private static final ExecutorService CALLS = Executors.newVirtualThreadPerTaskExecutor();
 
   private WikiModelCall() {}
@@ -33,7 +35,7 @@ final class WikiModelCall {
       return future.get(timeoutSeconds, TimeUnit.SECONDS);
     } catch (TimeoutException e) {
       future.cancel(true);
-      throw new WikiException(504, "model_timeout");
+      throw new WikiException(504, TIMEOUT);
     } catch (InterruptedException e) {
       future.cancel(true);
       Thread.currentThread().interrupt();
