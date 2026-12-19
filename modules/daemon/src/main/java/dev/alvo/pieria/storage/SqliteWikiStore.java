@@ -280,6 +280,14 @@ final class SqliteWikiStore implements WikiRepository {
     for (int i=0;i<ids.size()&&picked.size()<n;i+=step) picked.add(ids.get(i));
     return picked;
   }
+  @Override public Map<String,Instant> createdAt(String p, Collection<String> ids) {
+    Map<String,Instant> found=new HashMap<>();
+    if (ids.isEmpty()) return found;
+    db.sql("SELECT id,created_at FROM memories WHERE profile_id=? AND id IN (SELECT value FROM json_each(?))")
+      .params(p,json(List.copyOf(ids))).query((r,n)->Map.entry(r.getString(1),instant(r.getString(2)))).list()
+      .forEach(e->found.put(e.getKey(),e.getValue()));
+    return found;
+  }
   @Override public Map<String,SampleMemory> sampleMemories(String p, Collection<String> ids) {
     Map<String,SampleMemory> found=new LinkedHashMap<>();
     if (ids.isEmpty()) return found;

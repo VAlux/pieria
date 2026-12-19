@@ -137,4 +137,73 @@ class CandidateHintsTests {
     assertEquals(first.hints(), second.hints());
     assertEquals(first.centroids().keySet(), second.centroids().keySet());
   }
+
+  /** A unit vector in the x-y plane whose cosine with (1,0,0) is {@code cos}. */
+  private static float[] at(double cos) {
+    return v(cos, Math.sqrt(1 - cos * cos), 0);
+  }
+
+  /** Makes the profile mean zero, so a candidate's centroid is just its own direction. */
+  private void centreProfileMean() {
+    embeddings.put("s1", v(1, 0, 0));
+    embeddings.put("s2", v(-1, 0, 0));
+    embeddings.put("s3", v(0, 1, 0));
+    embeddings.put("s4", v(0, -1, 0));
+  }
+
+  @Test
+  void neighboursWithDistinctSimilaritiesAreOrderedBestFirst() {
+    centreProfileMean();
+    List<Subject> all = List.of(
+        subject("base", add("base", 3, v(1, 0, 0), 0)),
+        subject("a-low", add("low", 3, at(0.5), 0)),
+        subject("b-high", add("high", 3, at(0.9), 0)),
+        subject("c-mid", add("mid", 3, at(0.7), 0)));
+    CandidateHints.Result r = CandidateHints.compute(all, embeddings, List.of("s1", "s2", "s3", "s4"), memories);
+    List<WikiData.Neighbour> got = r.hints().get("base").neighbours();
+    assertEquals(List.of("b-high", "c-mid", "a-low"), got.stream().map(n -> n.id()).toList());
+    assertEquals(List.of(0.9, 0.7, 0.5), got.stream().map(n -> n.similarity()).toList());
+  }
+
+  @Test
+  void theThresholdIsAtPointThree() {
+    centreProfileMean();
+    List<Subject> all = List.of(
+        subject("base", add("base", 3, v(1, 0, 0), 0)),
+        subject("above", add("above", 3, at(0.31), 0)),
+        subject("below", add("below", 3, at(0.29), 0)));
+    CandidateHints.Result r = CandidateHints.compute(all, embeddings, List.of("s1", "s2", "s3", "s4"), memories);
+    assertEquals(List.of("above"), r.hints().get("base").neighbours().stream().map(n -> n.id()).toList());
+  }
+
+  @Test
+  void vectorsOfAnotherWidthAreIgnored() {
+    embeddings.put("s4", new float[] {1, 0});            // profile sample of another width: not in the mean
+    Subject a = subject("a", add("a", 3, v(1, 0, 0), 0));
+    Subject b = subject("b", add("b", 3, v(0.9, 0.1, 0), 0));
+    Set<String> twoGood = add("t", 2, v(1, 0, 0), 0);   // two good vectors plus one of another width
+    embeddings.put("t3", new float[] {1, 0});
+    memories.put("t3", new SampleMemory("t3", "content t3", T0, null));
+    twoGood.add("t3");
+    Subject t = subject("t", twoGood);
+    Set<String> threeGood = add("u", 3, v(1, 0, 0), 0);
+    embeddings.put("u4", new float[] {1, 0});
+    threeGood.add("u4");
+    Subject u = subject("u", threeGood);
+    CandidateHints.Result r = CandidateHints.compute(List.of(a, b, t, u),
+        embeddings, List.of("s1", "s2", "s3", "s4"), memories);
+    assertEquals(List.of("b", "u"), r.hints().get("a").neighbours().stream().map(n -> n.id()).sorted().toList());
+    assertTrue(!r.centroids().containsKey("t"));
+    assertTrue(r.centroids().containsKey("u"));
+  }
+
+  @Test
+  void anEmptyProfileSampleGivesNoCentroidsAndNoNeighboursButStillSamples() {
+    Subject a = subject("a", add("a", 3, v(1, 0, 0), 0));
+    Subject b = subject("b", add("b", 3, v(1, 0, 0), 0));
+    CandidateHints.Result r = CandidateHints.compute(List.of(a, b), embeddings, List.of(), memories);
+    assertTrue(r.centroids().isEmpty());
+    assertTrue(r.hints().get("a").neighbours().isEmpty());
+    assertEquals(3, r.hints().get("a").samples().size());
+  }
 }

@@ -8,8 +8,8 @@ import dev.alvo.pieria.wiki.WikiData.Neighbour;
 import dev.alvo.pieria.wiki.WikiData.Sample;
 import dev.alvo.pieria.wiki.WikiData.SampleMemory;
 import dev.alvo.pieria.wiki.WikiData.Subject;
+import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -22,6 +22,10 @@ import java.util.TreeMap;
  * Evidence a curation prompt carries for each candidate topic: the other candidates it sits next to and a few
  * memory excerpts. Closeness is cosine over vectors centred on the profile's mean embedding, because raw
  * embeddings of one person's memories all share a large common component that would make everything look alike.
+ *
+ * <p>Vectors of a width other than the profile mean's are ignored everywhere, and without a profile mean no
+ * candidate has a centroid. Each candidate's vectors are processed and dropped one candidate at a time, so only
+ * the centroids stay in memory.
  */
 public final class CandidateHints {
 
@@ -37,50 +41,76 @@ public final class CandidateHints {
   /** {@code centroids} holds the centred, normalised centroid of each candidate that has one. */
   public record Result(Map<String, Hint> hints, Map<String, float[]> centroids) {}
 
-  private CandidateHints() {}
+  /** What the vectors decided: each candidate's neighbours and the ids of its samples, plus the centroids. */
+  record Selection(
+      Map<String, List<Neighbour>> neighbours, Map<String, List<String>> sampleIds, Map<String, float[]> centroids) {
 
-  /** Reads the profile sample, embeddings and sample memories from the store, then computes the hints. */
-  public static Result load(MemoryStore store, String profileId, List<Subject> candidates, TemporalSnapshot s) {
-    List<String> sampleIds = store.readWiki(w -> w.profileSampleIds(profileId, s, PROFILE_SAMPLE));
-    Set<String> wanted = new LinkedHashSet<>(sampleIds);
-    Set<String> candidateIds = new LinkedHashSet<>();
-    for (Subject c : candidates) candidateIds.addAll(firstIds(c));
-    wanted.addAll(candidateIds);
-    Map<String, float[]> embeddings = store.embeddingsFor(profileId, wanted);
-    // Which memories become samples depends on their creation times, so every considered memory is read.
-    Map<String, SampleMemory> memories = store.readWiki(w -> w.sampleMemories(profileId, candidateIds));
-    return compute(candidates, embeddings, sampleIds, memories);
+    Set<String> allSampleIds() {
+      Set<String> ids = new LinkedHashSet<>();
+      sampleIds.values().forEach(ids::addAll);
+      return ids;
+    }
   }
 
-  /** Pure and deterministic: iteration is sorted and every tie is broken by id. */
+  private CandidateHints() {}
+
+  /**
+   * Two reads: first only creation times and vectors, which decide the samples; then the content of the chosen
+   * samples alone.
+   */
+  public static Result load(MemoryStore store, String profileId, List<Subject> candidates, TemporalSnapshot s) {
+    List<String> sampleIds = store.readWiki(w -> w.profileSampleIds(profileId, s, PROFILE_SAMPLE));
+    Map<String, List<String>> firstIds = firstIds(candidates);
+    Set<String> candidateIds = new LinkedHashSet<>();
+    firstIds.values().forEach(candidateIds::addAll);
+    Set<String> wanted = new LinkedHashSet<>(sampleIds);
+    wanted.addAll(candidateIds);
+    Map<String, float[]> embeddings = store.embeddingsFor(profileId, wanted);
+    Map<String, Instant> createdAt = store.readWiki(w -> w.createdAt(profileId, candidateIds));
+    Selection selection = select(candidates, firstIds, embeddings, sampleIds, createdAt);
+    Map<String, SampleMemory> memories = store.readWiki(w -> w.sampleMemories(profileId, selection.allSampleIds()));
+    return assemble(candidates, selection, memories);
+  }
+
+  /** Both steps over memories already in hand. */
   static Result compute(
       List<Subject> candidates,
       Map<String, float[]> embeddings,
       List<String> profileSampleIds,
       Map<String, SampleMemory> memories) {
-    double[] mu = mean(profileSampleIds.stream().sorted().map(embeddings::get).map(CandidateHints::normalise).toList());
+    Map<String, Instant> createdAt = new HashMap<>();
+    memories.forEach((id, m) -> createdAt.put(id, m.createdAt()));
+    Selection selection = select(candidates, firstIds(candidates), embeddings, profileSampleIds, createdAt);
+    return assemble(candidates, selection, memories);
+  }
+
+  /** Pure and deterministic: iteration is sorted and every tie is broken by id. */
+  static Selection select(
+      List<Subject> candidates,
+      Map<String, List<String>> firstIds,
+      Map<String, float[]> embeddings,
+      List<String> profileSampleIds,
+      Map<String, Instant> createdAt) {
+    double[] mu = profileMean(profileSampleIds, embeddings);
     List<Subject> ordered = candidates.stream().sorted(Comparator.comparing(Subject::id)).toList();
 
     Map<String, double[]> centroids = new TreeMap<>();
-    Map<String, double[]> means = new HashMap<>();
-    Map<String, Map<String, double[]>> vectors = new HashMap<>();
+    Map<String, List<String>> sampleIds = new TreeMap<>();
     for (Subject c : ordered) {
-      Map<String, double[]> own = new TreeMap<>();
-      for (String id : firstIds(c)) {
-        double[] v = normalise(embeddings.get(id));
-        if (v != null) own.put(id, v);
+      List<String> ids = firstIds.get(c.id());
+      int width = mu != null ? mu.length : firstWidth(ids, embeddings);
+      double[] mean = meanOf(ids, embeddings, width);
+      boolean enough = mean != null && count(ids, embeddings, width) >= MIN_VECTORS;
+      if (enough && mu != null) {
+        double[] centred = normalise(subtract(mean, mu));
+        if (centred != null) centroids.put(c.id(), centred);
       }
-      vectors.put(c.id(), own);
-      if (own.size() < MIN_VECTORS) continue;
-      double[] m = mean(new ArrayList<>(own.values()));
-      means.put(c.id(), m);
-      double[] centred = normalise(subtract(m, mu));
-      if (centred != null) centroids.put(c.id(), centred);
+      sampleIds.put(c.id(), chooseSamples(ids, enough ? normalise(mean) : null, embeddings, width, createdAt));
     }
 
-    Map<String, Hint> hints = new TreeMap<>();
+    Map<String, List<Neighbour>> neighbours = new TreeMap<>();
     for (Subject c : ordered) {
-      List<Neighbour> neighbours = new ArrayList<>();
+      List<Neighbour> found = new ArrayList<>();
       double[] own = centroids.get(c.id());
       if (own != null) {
         for (Subject other : ordered) {
@@ -88,63 +118,116 @@ public final class CandidateHints {
           if (other.id().equals(c.id()) || theirs == null) continue;
           double cos = dot(own, theirs);
           if (cos >= NEIGHBOUR_THRESHOLD) {
-            neighbours.add(new Neighbour(other.id(), other.title(), Math.round(cos * 100) / 100.0));
+            found.add(new Neighbour(other.id(), other.title(), Math.round(cos * 100) / 100.0));
           }
         }
-        neighbours.sort(Comparator.comparingDouble(Neighbour::similarity).reversed().thenComparing(Neighbour::id));
+        found.sort(Comparator.comparingDouble(Neighbour::similarity).reversed().thenComparing(Neighbour::id));
       }
-      List<Neighbour> top = List.copyOf(neighbours.subList(0, Math.min(MAX_NEIGHBOURS, neighbours.size())));
-      hints.put(c.id(), new Hint(c.id(), top, samples(c, own != null ? means.get(c.id()) : null,
-          vectors.get(c.id()), memories)));
+      neighbours.put(c.id(), List.copyOf(found.subList(0, Math.min(MAX_NEIGHBOURS, found.size()))));
     }
     Map<String, float[]> out = new TreeMap<>();
     centroids.forEach((id, v) -> out.put(id, toFloats(v)));
-    return new Result(hints, out);
+    return new Selection(neighbours, sampleIds, out);
   }
 
-  private static List<Sample> samples(
-      Subject c, double[] uncentredMean, Map<String, double[]> vectors, Map<String, SampleMemory> memories) {
-    Comparator<SampleMemory> newest =
-        Comparator.comparing(SampleMemory::createdAt, Comparator.nullsFirst(Comparator.naturalOrder()))
-            .thenComparing(SampleMemory::id).reversed();
-    List<SampleMemory> chosen = new ArrayList<>();
-    if (uncentredMean != null) {
-      double[] target = normalise(uncentredMean);
-      List<SampleMemory> byCloseness = firstIds(c).stream()
-          .filter(id -> vectors.containsKey(id) && memories.containsKey(id))
+  /** Turns the chosen sample ids into excerpts; an id with no memory is skipped. */
+  static Result assemble(List<Subject> candidates, Selection selection, Map<String, SampleMemory> memories) {
+    Map<String, Hint> hints = new TreeMap<>();
+    for (Subject c : candidates) {
+      List<Sample> samples = selection.sampleIds().getOrDefault(c.id(), List.of()).stream()
           .map(memories::get)
-          .sorted(Comparator.comparingDouble((SampleMemory m) -> dot(target, vectors.get(m.id()))).reversed()
-              .thenComparing(SampleMemory::id))
+          .filter(m -> m != null)
+          .map(m -> new Sample(StringKit.truncate(m.content().strip(), SAMPLE_CHARS), m.source()))
           .toList();
-      chosen.addAll(byCloseness.subList(0, Math.min(CLOSEST_SAMPLES, byCloseness.size())));
+      hints.put(c.id(), new Hint(c.id(), selection.neighbours().getOrDefault(c.id(), List.of()), samples));
     }
-    List<SampleMemory> recent = firstIds(c).stream()
-        .map(memories::get)
-        .filter(m -> m != null && !chosen.contains(m))
+    return new Result(hints, selection.centroids());
+  }
+
+  /** The 2 memories closest to the candidate's uncentred mean (when it has one), then the most recent. */
+  private static List<String> chooseSamples(
+      List<String> ids,
+      double[] uncentredMean,
+      Map<String, float[]> embeddings,
+      int width,
+      Map<String, Instant> createdAt) {
+    List<String> chosen = new ArrayList<>();
+    if (uncentredMean != null) {
+      Map<String, Double> closeness = new HashMap<>();
+      for (String id : ids) {
+        double[] v = normalised(embeddings.get(id), width);
+        if (v != null && createdAt.containsKey(id)) closeness.put(id, dot(uncentredMean, v));
+      }
+      closeness.entrySet().stream()
+          .sorted(Map.Entry.<String, Double>comparingByValue().reversed().thenComparing(Map.Entry::getKey))
+          .limit(CLOSEST_SAMPLES)
+          .forEach(e -> chosen.add(e.getKey()));
+    }
+    Comparator<String> newest = Comparator.<String, Instant>comparing(createdAt::get).thenComparing(Comparator.naturalOrder()).reversed();
+    ids.stream()
+        .filter(id -> createdAt.get(id) != null && !chosen.contains(id))
         .sorted(newest)
-        .toList();
-    for (SampleMemory m : recent) {
-      if (chosen.size() >= TOTAL_SAMPLES) break;
-      chosen.add(m);
+        .limit(TOTAL_SAMPLES - chosen.size())
+        .forEach(chosen::add);
+    return List.copyOf(chosen);
+  }
+
+  /**
+   * Each candidate's memories as the spec words it: sorted ids, the first 400, and only afterwards those with
+   * an embedding, so a candidate is not looked at beyond its first 400 ids.
+   */
+  private static Map<String, List<String>> firstIds(List<Subject> candidates) {
+    Map<String, List<String>> out = new HashMap<>();
+    for (Subject c : candidates) out.put(c.id(), c.memoryIds().stream().sorted().limit(MEMORIES_PER_CANDIDATE).toList());
+    return out;
+  }
+
+  /** The mean of the normalised profile-sample vectors of the first vector's width; null with no vector. */
+  private static double[] profileMean(List<String> profileSampleIds, Map<String, float[]> embeddings) {
+    List<String> sorted = profileSampleIds.stream().sorted().toList();
+    int width = firstWidth(sorted, embeddings);
+    return meanOf(sorted, embeddings, width);
+  }
+
+  private static int firstWidth(List<String> ids, Map<String, float[]> embeddings) {
+    for (String id : ids) {
+      float[] v = embeddings.get(id);
+      if (v != null && v.length > 0) return v.length;
     }
-    return chosen.stream()
-        .map(m -> new Sample(StringKit.truncate(m.content().strip(), SAMPLE_CHARS), m.source()))
-        .toList();
+    return 0;
   }
 
-  private static List<String> firstIds(Subject c) {
-    return c.memoryIds().stream().sorted().limit(MEMORIES_PER_CANDIDATE).toList();
+  private static int count(List<String> ids, Map<String, float[]> embeddings, int width) {
+    int n = 0;
+    for (String id : ids) if (normalised(embeddings.get(id), width) != null) n++;
+    return n;
   }
 
-  private static double[] normalise(float[] v) {
-    if (v == null) return null;
-    double[] d = new double[v.length];
-    for (int i = 0; i < v.length; i++) d[i] = v[i];
+  /** Mean of the usable normalised vectors, one at a time; null when there are none. */
+  private static double[] meanOf(List<String> ids, Map<String, float[]> embeddings, int width) {
+    if (width == 0) return null;
+    double[] sum = new double[width];
+    int n = 0;
+    for (String id : ids) {
+      double[] v = normalised(embeddings.get(id), width);
+      if (v == null) continue;
+      for (int i = 0; i < width; i++) sum[i] += v[i];
+      n++;
+    }
+    if (n == 0) return null;
+    for (int i = 0; i < width; i++) sum[i] /= n;
+    return sum;
+  }
+
+  /** The unit vector, or null when it is absent, of another width or has no length. */
+  private static double[] normalised(float[] v, int width) {
+    if (v == null || v.length != width) return null;
+    double[] d = new double[width];
+    for (int i = 0; i < width; i++) d[i] = v[i];
     return normalise(d);
   }
 
   private static double[] normalise(double[] v) {
-    if (v == null) return null;
     double norm = Math.sqrt(dot(v, v));
     if (!(norm > 1e-12)) return null;
     double[] out = new double[v.length];
@@ -152,25 +235,15 @@ public final class CandidateHints {
     return out;
   }
 
-  /** Mean of the non-null vectors; a zero vector of the right width, or empty, when there are none. */
-  private static double[] mean(Collection<double[]> vectors) {
-    List<double[]> present = vectors.stream().filter(v -> v != null).toList();
-    if (present.isEmpty()) return new double[0];
-    double[] sum = new double[present.get(0).length];
-    for (double[] v : present) for (int i = 0; i < sum.length; i++) sum[i] += v[i];
-    for (int i = 0; i < sum.length; i++) sum[i] /= present.size();
-    return sum;
-  }
-
   private static double[] subtract(double[] a, double[] mu) {
     double[] out = a.clone();
-    if (mu.length == a.length) for (int i = 0; i < out.length; i++) out[i] -= mu[i];
+    for (int i = 0; i < out.length; i++) out[i] -= mu[i];
     return out;
   }
 
   private static double dot(double[] a, double[] b) {
     double sum = 0;
-    for (int i = 0; i < Math.min(a.length, b.length); i++) sum += a[i] * b[i];
+    for (int i = 0; i < a.length; i++) sum += a[i] * b[i];
     return sum;
   }
 

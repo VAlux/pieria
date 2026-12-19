@@ -92,6 +92,9 @@ public interface WikiRepository {
    */
   List<String> profileSampleIds(String profileId, TemporalSnapshot s, int n);
 
+  /** Creation time of each of {@code ids} that is one of the profile's memories; the others are absent. */
+  Map<String, Instant> createdAt(String profileId, Collection<String> ids);
+
   /** The profile's memories among {@code ids} that exist, with the label of their outside source if any. */
   Map<String, WikiData.SampleMemory> sampleMemories(String profileId, Collection<String> ids);
 

@@ -414,4 +414,48 @@ class SqliteWikiStoreTests {
     store.writeWiki(w -> { w.saveOutline(profile, fallback); return null; });
     assertThat(outline()).contains(fallback);
   }
+
+  @Test void profileSampleIdsTakesEveryStrideThEligibleIdAndAtMostN() {
+    List<String> all = new java.util.ArrayList<>();
+    for (int i = 0; i < 10; i++) all.add(fact("Memory number " + i).id());
+    fact("Skipped task note");
+    store.insertMemory(profile, Memory.of(MemoryType.TASK, "A task", "s", null, "{}"));
+    store.insertMemory(profile, Memory.of(MemoryType.FACT, "From outside", "s", null, HARVESTED));
+    List<String> sorted = all.stream().sorted().toList();
+
+    List<String> everything = store.readWiki(w -> w.profileSampleIds(profile, now(), 100));
+    assertThat(everything).hasSize(11).isSorted().containsAll(sorted);
+    List<String> three = store.readWiki(w -> w.profileSampleIds(profile, now(), 3));
+    assertThat(three).hasSize(3).isSorted();
+    assertThat(three).containsExactly(everything.get(0), everything.get(4), everything.get(8));
+    List<String> none = store.readWiki(w -> w.profileSampleIds(profile, now(), 0));
+    assertThat(none).isEmpty();
+  }
+
+  @Test void profileSampleIdsOfAnEmptyProfileIsEmpty() {
+    List<String> none = store.readWiki(w -> w.profileSampleIds(profile, now(), 5));
+    assertThat(none).isEmpty();
+  }
+
+  @Test void sampleMemoriesCarryTheOutsideSourceLabelAndOwnOnesNone() {
+    Memory own = fact("Mine");
+    Memory outside = store.insertMemory(profile, Memory.of(MemoryType.FACT, "From outside", "s", null, HARVESTED));
+    Map<String, SampleMemory> found = store.readWiki(w -> w.sampleMemories(profile, List.of(own.id(), outside.id(), "missing")));
+    assertThat(found).containsOnlyKeys(own.id(), outside.id());
+    assertThat(found.get(own.id()).source()).isNull();
+    assertThat(found.get(own.id()).content()).isEqualTo("Mine");
+    assertThat(found.get(outside.id()).source())
+      .isEqualTo(MemoryOrigins.parse(HARVESTED).orElseThrow().renderLabel());
+    Map<String, SampleMemory> none = store.readWiki(w -> w.sampleMemories(profile, List.of()));
+    assertThat(none).isEmpty();
+  }
+
+  @Test void createdAtReadsOnlyTheCreationTimeOfTheProfilesMemories() {
+    Memory a = fact("Mine");
+    Map<String, Instant> found = store.readWiki(w -> w.createdAt(profile, List.of(a.id(), "missing")));
+    assertThat(found).containsOnlyKeys(a.id());
+    assertThat(found.get(a.id())).isNotNull();
+    Map<String, Instant> none = store.readWiki(w -> w.createdAt(profile, List.of()));
+    assertThat(none).isEmpty();
+  }
 }
