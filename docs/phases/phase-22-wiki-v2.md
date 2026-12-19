@@ -40,9 +40,12 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
   removed. An on-demand `POST /wiki/build` runs the same stage outside sleep.
 - **Pages are subjects, not keys.** A subject is a group of graph entities that name the same
   thing, merged deterministically in Java. Active clusters attach to a subject or become one.
-  A subject becomes a page only with enough support: at least `minPageSupport` (default 5)
-  distinct memories, and at most `maxPages` (default 200) pages ranked by centrality. Smaller
-  subjects become glossary entries on a parent page or stay searchable only. Generic names and
+  A subject becomes a page only if it has enough support (at least `minPageSupport`, default 5,
+  distinct memories) and the small model keeps it as a topic in the curation phase. The page
+  count is capped by a budget of `round(sqrt(eligible memories))`, at least 8 and at most
+  `maxPages` (default 80). Other subjects become glossary entries on a parent page or stay
+  searchable only. See the
+  [design](../superpowers/specs/2026-12-18-wiki-topic-curation-design.md). Generic names and
   CLI flags never become subjects. `topic_key` plays no part in the structure.
 - **Navigation is an outline written once per profile.** One big-slot call turns the page
   subjects into 3–12 sections, nested at most two deep. Java validates it: unknown ids are
@@ -50,9 +53,9 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
   regenerated only when the page set drifts more than `outlineDrift` (default 0.2, as
   page-set Jaccard below 0.8) from the page set the outline was generated for, which stays the
   baseline while smaller changes place new pages deterministically beside their most
-  co-occurring page. With no model, a fallback outline by kind keeps the wiki navigable; the next
+  co-occurring page. With no model, a fallback outline (one section, "Topics", with every page by prior) keeps the wiki navigable; the next
   refresh tries the model again. `POST /wiki/build?force=true` forces regeneration. The prompt
-  holds the most central pages that fit `inputTokens`; reconciliation places the rest.
+  holds the pages with the highest prior that fit `inputTokens`; reconciliation places the rest.
   A **Home** article summarises the profile.
 - **Articles are Markdown, written from gathered evidence.** Evidence is the subject's own
   memories plus an `EVIDENCE`-tier recall on its title and aliases, limited to the profile's
@@ -72,7 +75,7 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
   of prose blocks are uncited. Raw HTML is never rejected, because the console renders with
   `html: false`.
 - **When articles are written.** Each sleep writes the Home article and then up to
-  `articlesPerRun` (default 20) stale or missing pages in descending centrality. A page whose
+  `articlesPerRun` (default 20) stale or missing pages in descending prior. A page whose
   reply failed validation twice goes after every other stale page until its signature changes
   (remembered in memory only). An article call that outlives `timeoutSeconds` ends the run as
   `model-unavailable`. A write re-reads the current article once it holds the daemon-wide write
@@ -114,7 +117,10 @@ The inputs are the subject entities and clusters at one snapshot:
    class, field, parameter, parameters, argument, arguments`.
 2. **Key.** Lowercase the name and split on non-letter, non-digit characters. Drop the stop
    words `the, a, an, of, in, for, on, to, and, with`. Singularize tokens longer than 3 that end
-   in a single `s`. The key is the sorted, de-duplicated tokens joined by a space. A path-like
+   in a single `s`. The key is the sorted, de-duplicated tokens joined by a space. Entities also
+   merge on equal compact keys (`SubjectNames.compact`: lowercase letters and digits only, one
+   trailing `s` dropped from a name longer than four characters that does not end in `ss`), so
+   "document-readers" and "DocumentReaders" join. A path-like
    name (one containing `/`, or ending in `.java`, `.kt`, `.ts`, `.py`, `.md`, `.txt`, `.json`,
    `.sh` or `.sql`) has kind `code`, and its key is the lowercased name.
 3. **Merge** with union-find. Two entities merge on equal keys, or when key-token Jaccard and
@@ -129,28 +135,55 @@ The inputs are the subject entities and clusters at one snapshot:
    subject that already holds 70% or more of its memories. Otherwise it becomes its own
    subject of kind `cluster`, with id `Hash.hash128(profileId, "cluster", clusterId)` and the
    cluster's title.
-6. **Measures.** `support` is the number of distinct memories. `centrality` is
-   `support * ln(1 + number of other subjects sharing at least one memory)`.
-7. **State.** Subjects with at least `minPageSupport` memories, of kinds other than `code` or
-   of kind `code` with at least 2×`minPageSupport`, become `page`, keeping the top `maxPages`
-   by centrality (ties broken by id). Every other subject is `glossary` when a parent exists and
-   `hidden` otherwise. The parent is the page subject holding the largest share of its memories
-   (at least 0.5), or else a page subject whose key tokens strictly contain its own.
+6. **Measures.** `support` is the number of distinct memories. `places` is the number of distinct
+   sessions they sit in; a memory with no session is its own place. `prior` is
+   `support * ln(1 + places)`. `share` is the subject's memories as a percentage of all eligible
+   memories. Prior replaces the old centrality, which rewarded subjects that co-occur with many
+   others.
+7. **State.** Resolution leaves every subject `hidden`. The curation phase then decides which
+   subjects become `page` or `glossary` (see "Curation").
 8. **Signature.** `Hash.hash128` of the sorted memory ids and the sorted synthesis ids of its
    attached clusters.
 
+### Curation
+
+Curation runs between subject resolution and the outline. The stage order is subjects,
+`curation`, outline, articles.
+
+- **Candidates.** Subjects with `support >= minPageSupport` (kind `code` needs 2x), the top
+  `curationCandidates` (default 300) by prior.
+- **Hints.** For each candidate: up to 5 centroid neighbours (centred cosine of at least 0.3)
+  and 3 memory samples of at most 240 characters. Samples from an outside source carry their
+  `source` label.
+- **Decisions.** `TopicCurator` asks the small model for one decision per candidate: keep
+  (optionally under a new title), merge into another topic, child of another topic, or drop,
+  each with a short reason. `CurationValidator` checks the reply. Decisions are stored in
+  `wiki_curation`.
+- **Batches.** `curationBatch` (default 40) candidates per call, shrunk to fit `inputTokens`.
+  Each batch prompt lists up to 150 already kept topics under their decided titles. A failed
+  batch ends curation for the run. It never stops article writing.
+- **Re-ask.** A candidate is asked again when it has no decision, its support is 1.5x or more
+  its support at decision time, its names changed, its decision is older than `recurateDays`
+  (default 30), its target is gone, or the build is forced.
+- **Apply.** `Curation.apply` follows merge, child and drop chains. The memories of a child
+  join its parent's page. The budget keeps the highest-prior pages. Each page over the budget
+  becomes a glossary entry under the nearest page and adds no memories to it.
+- **Result.** `SleepResult.Wiki.curated` is the number of candidates sent to the model in this
+  run. `POST /wiki/build` reports it too.
+
 ### Outline
 
-The model input is, for each page subject: id, title, kind, support, up to 5 aliases, the 5
-page subjects sharing the most memories, and a sample of up to 200 characters from its most
+The model input is, for each page subject: id, title, kind, support, up to 5 aliases, its
+related pages (its centroid neighbours), and a sample of up to 200 characters from its most
 recent memory. Output is JSON:
 `{"sections":[{"title":"…","subjects":["id",…],"sections":[…]}]}`.
 `OutlineValidator` limits titles to 80 characters with no newline, allows a depth of at most 2,
 drops unknown ids and duplicates (the first placement wins), and drops empty sections. Unplaced
 ids go to "Other topics". If the JSON does not parse or fewer than 50% of ids are placed, the
-outline is rejected, and the previous outline is kept or the fallback is used. The fallback has
-sections Projects, Concepts, Tools, People, Topics (clusters), Code and Other, in that order,
-taken from the canonical entity type.
+outline is rejected, and the previous outline is kept or the fallback is used. The fallback is
+a single section, "Topics", with every page by prior. `OutlineFallback` is gone. Entries
+inside the outline are ordered by prior. The page view's "related pages" still uses shared
+memories, not centroid neighbours.
 
 ### Evidence and articles
 
@@ -194,6 +227,9 @@ unchanged subject set is not rewritten.
 | POST | `/pages/{id}/write` | Write or rewrite one page as a task (optional `use`); 409 `not_a_page` or `no_outline` |
 | POST | `/build` | Run the wiki stage now as a task (optional `articles` limit, optional `force`) |
 | GET | `/search?q=&limit=` | Subjects by title or alias, plus subjects of matching memories |
+| GET | `/curation` | Every curation candidate with its decision and reason; 404 `wiki_disabled` when the wiki is off for the profile |
+
+The console's wiki page has a "Why these topics?" toggle that shows this list.
 
 ### Configuration (`pieria.wiki.*`)
 
@@ -201,7 +237,10 @@ unchanged subject set is not rewritten.
 |---|---|---|
 | `enabled` | `false` | yes |
 | `min-page-support` | `5` | yes |
-| `max-pages` | `200` | yes |
+| `max-pages` | `80` | yes |
+| `curation-candidates` | `300` | no |
+| `curation-batch` | `40` | no |
+| `recurate-days` | `30` | no |
 | `articles-per-run` | `20` | yes |
 | `input-tokens` | `12000` | no |
 | `output-tokens` | `3000` | no |

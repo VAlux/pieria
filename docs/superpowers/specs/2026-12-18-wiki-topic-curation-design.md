@@ -1,8 +1,7 @@
 # Wiki topic curation — Design
 
 - **Date:** 2026-12-18
-- **Status:** draft, awaiting the owner's approval. Reviewed by a builder check; Claude's calls from it
-  are marked *(Claude's call)*.
+- **Status:** approved by the owner on 2026-12-18; implemented by `docs/superpowers/plans/2026-12-18-wiki-topic-curation.md`.
 - **Part of:** the wiki readability work. This is project 2 of 2. It builds on project 1,
   [outside content in clusters and the wiki](2026-12-18-outside-content-in-clusters-and-wiki-design.md),
   and is implemented after it: candidate samples carry project 1's source labels, and eligibility is

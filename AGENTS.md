@@ -104,11 +104,12 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   `POST /wiki/build` runs the same stage on demand, and no worker or change log watches the store.
   A lost model ends the writing as `model-unavailable` and never fails the sleep. Pages are
   subjects: graph entities merged in Java by `SubjectResolver`, with `topic_key` playing no part.
-  A subject is a page only with at least `minPageSupport` distinct memories, at most `maxPages` by
-  centrality, and generic names never become subjects. One big-slot call writes the outline, which
+  A subject is a page only with at least `minPageSupport` distinct memories and a keep decision from
+  the small model's curation phase, within a budget of `round(sqrt(eligible))` clamped to 8..`maxPages`
+  (default 80); the rest become glossary entries. Generic names never become subjects. One big-slot call writes the outline, which
   Java validates and regenerates only when the page set drifts past `outlineDrift`; without a model
   a fallback outline by kind is used. Each run writes Home when stale, then up to `articlesPerRun`
-  stale or missing pages by centrality. An article stores the subject signature it was written from
+  stale or missing pages by prior. An article stores the subject signature it was written from
   and is stale exactly when that differs, so no recall decides freshness. Articles are Markdown
   citing `[^En]`, and Java repairs them rather than rejecting them. Evidence reads one snapshot
   through the shared temporal predicate, forgetting suppresses every article citing the memory,
@@ -116,7 +117,8 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   sources are evidence and carry `source` (see the outside-sources bullet below), the wiki stays per
   profile, and every article records `generated_by`. Wiki prompts carry the outside-evidence rule and
   `source` labels only when outside evidence is present, so own-only prompts stay byte-identical.
-  See `docs/phases/phase-22-wiki-v2.md`.
+  See `docs/phases/phase-22-wiki-v2.md` and
+  `docs/superpowers/specs/2026-12-18-wiki-topic-curation-design.md`.
 - **Urgency is computed at read time, never stored**: the assessment worker stores only an importance
   label and a time anchor per memory. The model quotes a date phrase, and Java resolves it with
   `DatePhrases` against the day the memory was stated; a phrase that is not in the memory's content,
@@ -189,6 +191,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | GET | `/wiki/status` | Subject, page and glossary counts, article states, last resolution, outline source and the pages being written |
 | GET | `/wiki/pages/{id}` | One page: its state (`page`, `glossary`, `hidden`), article Markdown, citations, aliases, glossary, related pages and parent; `home` is the Home page |
 | POST | `/wiki/pages/{id}/write` | Write or rewrite one page as a `wiki-write` task (optional `use`); a second request for the same page returns the running task; 409 `not_a_page` for a glossary or hidden subject, 409 `no_outline` for Home before any outline |
+| GET | `/wiki/curation` | Every curation candidate with its decision and reason |
 | POST | `/wiki/build` | Run the wiki stage now as a `wiki-build` task (optional `articles` limit, 0 to 500; `force=true` regenerates the outline) |
 | GET | `/wiki/search?q=&limit=` | Subjects by title or alias, plus the subjects of matching memories, as page cards (limit 1 to 50) |
 | GET | `/v1/document-formats` | Formats the daemon can read |
