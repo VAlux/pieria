@@ -271,6 +271,24 @@ final class SqliteWikiStore implements WikiRepository {
   @Override public int eligibleMemoryCount(String p, TemporalSnapshot s) {
     return db.sql("SELECT COUNT(*) FROM memories m WHERE m.profile_id=? AND "+eligible("m",s)).param(p).query(Integer.class).single();
   }
+  @Override public List<String> profileSampleIds(String p, TemporalSnapshot s, int n) {
+    if (n<=0) return List.of();
+    List<String> ids=db.sql("SELECT m.id FROM memories m WHERE m.profile_id=? AND "+eligible("m",s)+" ORDER BY m.id")
+      .param(p).query(String.class).list();
+    int step=Math.max(1,(ids.size()+n-1)/n);
+    List<String> picked=new ArrayList<>();
+    for (int i=0;i<ids.size()&&picked.size()<n;i+=step) picked.add(ids.get(i));
+    return picked;
+  }
+  @Override public Map<String,SampleMemory> sampleMemories(String p, Collection<String> ids) {
+    Map<String,SampleMemory> found=new LinkedHashMap<>();
+    if (ids.isEmpty()) return found;
+    db.sql("SELECT id,content,created_at,payload FROM memories WHERE profile_id=? AND id IN (SELECT value FROM json_each(?)) ORDER BY id")
+      .params(p,json(List.copyOf(ids))).query((r,n)->new SampleMemory(r.getString(1),r.getString(2),instant(r.getString(3)),
+        MemoryOrigins.parse(r.getString(4)).map(o->o.renderLabel()).orElse(null))).list()
+      .forEach(m->found.put(m.id(),m));
+    return found;
+  }
   @Override public Map<String,List<String>> subjectsForMemories(String p, Collection<String> memoryIds) {
     Map<String,List<String>> subjects=new LinkedHashMap<>();
     if (memoryIds.isEmpty()) return subjects;

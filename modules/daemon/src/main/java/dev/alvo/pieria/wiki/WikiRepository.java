@@ -86,6 +86,15 @@ public interface WikiRepository {
   /** How many of the profile's memories are wiki inputs visible at the snapshot. */
   int eligibleMemoryCount(String profileId, TemporalSnapshot s);
 
+  /**
+   * Eligible memory ids sorted by id, taking every {@code ceil(count/n)}-th, so at most {@code n}; an even
+   * spread of the profile used to estimate its mean embedding.
+   */
+  List<String> profileSampleIds(String profileId, TemporalSnapshot s, int n);
+
+  /** The profile's memories among {@code ids} that exist, with the label of their outside source if any. */
+  Map<String, WikiData.SampleMemory> sampleMemories(String profileId, Collection<String> ids);
+
   /** The ids of the outside sources switched on for synthesis in the profile. */
   Set<String> synthesisSources(String profileId);
 

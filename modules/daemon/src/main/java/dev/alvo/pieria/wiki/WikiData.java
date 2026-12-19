@@ -61,6 +61,18 @@ public final class WikiData {
       String parentId,
       String signature) {}
 
+  /** A candidate topic's nearest other candidate, by centred cosine similarity (two decimals). */
+  public record Neighbour(String id, String title, double similarity) {}
+
+  /** A memory excerpt shown with a candidate; {@code source} is the outside source label, null for the person's own. */
+  public record Sample(String content, String source) {}
+
+  /** The evidence a curation prompt carries for one candidate. */
+  public record Hint(String id, List<Neighbour> neighbours, List<Sample> samples) {}
+
+  /** A memory read for sampling; {@code source} is the rendered outside-source label, null for the person's own. */
+  public record SampleMemory(String id, String content, Instant createdAt, String source) {}
+
   /** One outline section; nesting is at most two deep. */
   public record Section(String title, List<String> subjectIds, List<Section> sections) {}
 
