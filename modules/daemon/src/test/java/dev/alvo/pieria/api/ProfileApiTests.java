@@ -642,6 +642,37 @@ class ProfileApiTests {
   }
 
   @Test
+  void recallTextLabelsMemoriesDerivedFromOutsideSources() throws Exception {
+    String profileId = store.getOrCreateProfile("derivedtext").id();
+    store.insertMemory(profileId, new dev.alvo.pieria.domain.memory.Memory(null, "c1",
+      dev.alvo.pieria.domain.memory.MemoryType.FACT, "Quince ships weekly", null, null, false,
+      "{\"derivedFrom\":[{\"sourceId\":\"jira-a\",\"harvester\":\"jira\",\"trust\":\"untrusted\"}]}", null, null));
+
+    mvc.perform(post("/v1/profiles/derivedtext/recall")
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.TEXT_PLAIN)
+        .content("{\"query\":\"quince\"}"))
+      .andExpect(status().isOk())
+      .andExpect(content().string(containsString(
+        "- (fact) [derived from: untrusted · jira · jira-a] Quince ships weekly")));
+  }
+
+  @Test
+  void recallTextForOwnMemoriesCarriesNoLabel() throws Exception {
+    rememberIn("owntext", "Medlar ripens late");
+
+    mvc.perform(post("/v1/profiles/owntext/recall")
+        .contentType(MediaType.APPLICATION_JSON)
+        .accept(MediaType.TEXT_PLAIN)
+        .content("{\"query\":\"medlar\"}"))
+      .andExpect(status().isOk())
+      .andExpect(content().string(
+        "[pieria] Relevant prior context for profile \"owntext\"\n"
+          + "(recalled memories — verify against current code before relying on them):\n"
+          + "- (fact) Medlar ripens late\n"));
+  }
+
+  @Test
   void recallTextPlainReturnsInjectableBlock() throws Exception {
     remember(); // stores "Bob likes tea" in profile alice
 

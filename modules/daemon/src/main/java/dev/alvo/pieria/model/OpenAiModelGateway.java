@@ -830,8 +830,8 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   private static String promptLine(Memory memory) {
-    return MemoryOrigins.parse(memory.payload())
-      .map(origin -> "[" + origin.renderLabel() + "] " + MemoryOrigin.oneLine(memory.content()))
+    return MemoryOrigins.label(memory.payload())
+      .map(label -> "[" + label + "] " + MemoryOrigin.oneLine(memory.content()))
       .orElse(memory.content());
   }
 
@@ -1257,7 +1257,7 @@ public class OpenAiModelGateway implements ModelGateway {
       .map(c -> "- " + ownerLabel(c) + promptLine(c.memory()))
       .collect(Collectors.joining("\n"));
     boolean anyHarvested = safeCandidates.stream()
-      .anyMatch(c -> MemoryOrigins.parse(c.memory().payload()).isPresent());
+      .anyMatch(c -> MemoryOrigins.label(c.memory().payload()).isPresent());
     boolean anyOwned = safeCandidates.stream().anyMatch(c -> c.ownerProfile() != null);
     if (context.isBlank()) {
       context = "(no candidate memories were retrieved)";

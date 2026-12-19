@@ -160,8 +160,8 @@ public class ProfileController {
       if (candidate.ownerProfile() != null) {
         block.append("[profile: ").append(candidate.ownerProfile()).append("] ");
       }
-      MemoryOrigins.parse(memory.payload())
-        .ifPresent(origin -> block.append('[').append(origin.renderLabel()).append("] "));
+      MemoryOrigins.label(memory.payload())
+        .ifPresent(label -> block.append('[').append(label).append("] "));
       block.append(oneLine(memory.content(), 200)).append('\n');
     }
     return block.toString();
