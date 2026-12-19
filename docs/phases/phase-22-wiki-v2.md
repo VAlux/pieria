@@ -53,9 +53,9 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
   regenerated only when the page set drifts more than `outlineDrift` (default 0.2, as
   page-set Jaccard below 0.8) from the page set the outline was generated for, which stays the
   baseline while smaller changes place new pages deterministically beside their most
-  co-occurring page. With no model, a fallback outline (one section, "Topics", with every page by prior) keeps the wiki navigable; the next
-  refresh tries the model again. `POST /wiki/build?force=true` forces regeneration. The prompt
-  holds the pages with the highest prior that fit `inputTokens`; reconciliation places the rest.
+  co-occurring page. With no model, a fallback outline (one section, "Topics", with every page
+  by prior) keeps the wiki navigable; the next refresh tries the model again.
+  `POST /wiki/build?force=true` forces regeneration. The prompt holds the pages with the highest prior that fit `inputTokens`; reconciliation places the rest.
   A **Home** article summarises the profile.
 - **Articles are Markdown, written from gathered evidence.** Evidence is the subject's own
   memories plus an `EVIDENCE`-tier recall on its title and aliases, limited to the profile's
@@ -164,10 +164,11 @@ Curation runs between subject resolution and the outline. The stage order is sub
   batch ends curation for the run. It never stops article writing.
 - **Re-ask.** A candidate is asked again when it has no decision, its support is 1.5x or more
   its support at decision time, its names changed, its decision is older than `recurateDays`
-  (default 30), its target is gone, or the build is forced.
+  (default 30) or has no timestamp, its target is gone, or the build is forced.
 - **Apply.** `Curation.apply` follows merge, child and drop chains. The memories of a child
   join its parent's page. The budget keeps the highest-prior pages. Each page over the budget
-  becomes a glossary entry under the nearest page and adds no memories to it.
+  becomes a glossary entry under the nearest page and adds no memories to it. When no kept page
+  is near enough, it becomes hidden.
 - **Result.** `SleepResult.Wiki.curated` is the number of candidates sent to the model in this
   run. `POST /wiki/build` reports it too.
 

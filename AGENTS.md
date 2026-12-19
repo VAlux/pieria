@@ -106,9 +106,10 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   subjects: graph entities merged in Java by `SubjectResolver`, with `topic_key` playing no part.
   A subject is a page only with at least `minPageSupport` distinct memories and a keep decision from
   the small model's curation phase, within a budget of `round(sqrt(eligible))` clamped to 8..`maxPages`
-  (default 80); the rest become glossary entries. Generic names never become subjects. One big-slot call writes the outline, which
-  Java validates and regenerates only when the page set drifts past `outlineDrift`; without a model
-  a fallback outline by kind is used. Each run writes Home when stale, then up to `articlesPerRun`
+  (default 80); the rest become glossary entries. Generic names never become subjects. One big-slot
+  call writes the outline, which Java validates and regenerates only when the page set drifts past
+  `outlineDrift`; without a model the fallback is a single "Topics" section with every page by
+  prior. Each run writes Home when stale, then up to `articlesPerRun`
   stale or missing pages by prior. An article stores the subject signature it was written from
   and is stale exactly when that differs, so no recall decides freshness. Articles are Markdown
   citing `[^En]`, and Java repairs them rather than rejecting them. Evidence reads one snapshot
