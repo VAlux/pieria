@@ -299,8 +299,8 @@ class SubjectResolverTests {
 
   @Test
   void shareIsAPercentageOfEligibleMemories() {
-    Subject s = resolveWith(List.of(stat("e1", "alpha", 1, 22)), Map.of(), 100).get(0);
-    assertEquals(22.0, s.share(), 0.0);
+    Subject s = resolveWith(List.of(stat("e1", "alpha", 1, 7)), Map.of(), 30).get(0);
+    assertEquals(23.3, s.share(), 0.0);
     assertEquals(600.0, resolveWith(List.of(stat("e1", "alpha", 1, 6)), Map.of(), 0).get(0).share(), 0.0);
   }
 
