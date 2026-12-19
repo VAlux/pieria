@@ -49,7 +49,6 @@ public final class SubjectResolver {
    * Resolves the profile's entities and clusters into subjects ordered by prior descending, then id. Every subject
    * leaves resolution {@code hidden} with no parent; curation decides which become pages.
    */
-
   public static List<Subject> resolve(
       String profileId,
       List<EntityStat> entities,

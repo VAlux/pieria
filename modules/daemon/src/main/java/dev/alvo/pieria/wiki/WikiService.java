@@ -221,7 +221,6 @@ public class WikiService {
       builds.writing(profile.id()), builds.building(profile.id()));
   }
 
-  /** A suppressed newest article reads as no article, as {@link WikiRepository#currentArticle} does. */
   /** The {@value #RELATED} other pages sharing the most memories with page {@code id}, then by id. */
   private static List<String> related(String id, Map<String, Subject> pages) {
     Subject page = pages.get(id);
@@ -238,6 +237,7 @@ public class WikiService {
       .limit(RELATED).map(Map.Entry::getKey).toList();
   }
 
+  /** A suppressed newest article reads as no article, as {@link WikiRepository#currentArticle} does. */
   private static Map<String, ArticleHead> current(Map<String, ArticleHead> heads) {
     Map<String, ArticleHead> out = new HashMap<>();
     heads.forEach((id, head) -> {

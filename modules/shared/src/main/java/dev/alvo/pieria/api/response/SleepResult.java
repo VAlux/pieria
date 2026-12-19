@@ -51,8 +51,8 @@ public record SleepResult(String runId, String trigger, Instant sleptAt, int mem
   /**
    * @param subjects every subject the stage resolved
    * @param pages    the subjects that are pages: the curated topics, within the page budget
-   * @param curated  curation calls sent to the model this run, one per batch of candidates whose evidence moved
-   *                 since they were decided; 0 when every candidate kept its stored decision
+   * @param curated  candidates sent to the model for a decision this run (those whose evidence moved since they
+   *                 were decided, counted even when the call failed); 0 when every candidate kept its decision
    * @param outline  how the outline was refreshed: {@code model}, {@code fallback}, {@code kept}, or
    *                 {@code skipped} when the stage did not run
    * @param written  articles written, the Home article included; one a parallel write had already made

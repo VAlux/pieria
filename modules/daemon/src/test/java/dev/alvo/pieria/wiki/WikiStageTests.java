@@ -161,7 +161,7 @@ class WikiStageTests {
       if (!phases.contains(phase)) phases.add(phase);
     });
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 3, 0, 1, null));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 3, "model", 3, 0, 1, null));
     assertThat(phases).containsExactly("subjects", "curation", "outline", "articles");
     assertThat(article(WikiArticleWriter.HOME)).isPresent();
     assertThat(article(id("kafka"))).isPresent();
@@ -226,7 +226,7 @@ class WikiStageTests {
 
     SleepResult.Wiki result = run(20);
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "fallback", 0, 0, 4, "model-unavailable"));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 3, "fallback", 0, 0, 4, "model-unavailable"));
     assertThat(store.<List<WikiData.Subject>>readWiki(w -> w.subjects(profile))).hasSize(3);
     assertThat(store.readWiki(w -> w.outline(profile)).orElseThrow().source()).isEqualTo("fallback");
     assertThat(prompts(ARTICLE)).isZero();
@@ -240,7 +240,7 @@ class WikiStageTests {
 
     SleepResult.Wiki result = stage.run(profile, 20, () -> polls.getAndIncrement() >= 1, IngestProgressListener.noop());
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 1, 0, 3, "woke"));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 3, "model", 1, 0, 3, "woke"));
     assertThat(article(WikiArticleWriter.HOME)).isPresent();
     assertThat(article(id("kafka"))).isEmpty();
   }
@@ -254,7 +254,7 @@ class WikiStageTests {
       if (phase.equals("articles") && done == 1) throw new TaskCancelledException();
     });
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 1, 0, 3, "cancelled"));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 3, "model", 1, 0, 3, "cancelled"));
   }
 
   @Test void invalidArticleCountsAsFailedAndTheRunContinues() {
@@ -265,7 +265,7 @@ class WikiStageTests {
 
     SleepResult.Wiki result = run(20);
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 3, 1, 0, null));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 3, "model", 3, 1, 0, null));
     assertThat(article(id("redis"))).isEmpty();
     assertThat(article(id("kafka"))).isPresent();
     assertThat(article(id("postgres"))).isPresent();
@@ -292,7 +292,7 @@ class WikiStageTests {
 
     SleepResult.Wiki result = run(20);
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 0, 0, 4, "model-unavailable"));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 3, "model", 0, 0, 4, "model-unavailable"));
     assertThat(prompts(HOME) + prompts(ARTICLE)).isEqualTo(1);
     assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(8));
   }
@@ -305,7 +305,7 @@ class WikiStageTests {
     model.articleReply = VALID;
 
     // Home, then Kafka, the page with the highest prior, which fails both attempts.
-    assertThat(run(1)).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 1, 1, 2, null));
+    assertThat(run(1)).isEqualTo(new SleepResult.Wiki(3, 3, 3, "model", 1, 1, 2, null));
     assertThat(gateway.promptsAbout("Kafka")).isEqualTo(2);
 
     // Kafka failed at this signature, so Postgres is written first and Kafka waits.
@@ -346,7 +346,7 @@ class WikiStageTests {
 
     SleepResult.Wiki result = run(0);
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 0, 0, 3, null));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 3, "model", 0, 0, 3, null));
     assertThat(article(WikiArticleWriter.HOME)).isEmpty();
   }
 
@@ -399,7 +399,7 @@ class WikiStageTests {
     SleepResult.Wiki result = run(20);
 
     // Home needs evidence from at least two pages, so only Alpha's article is written.
-    assertThat(result).isEqualTo(new SleepResult.Wiki(4, 1, 1, "model", 1, 0, 0, null));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(4, 1, 4, "model", 1, 0, 0, null));
     assertThat(stored(a).state()).isEqualTo(WikiData.State.PAGE);
     // A page carries the memories of what was merged into it and of its children.
     assertThat(stored(a).support()).isEqualTo(7);
@@ -419,7 +419,8 @@ class WikiStageTests {
     seedThreeTools();
     model.outlineReply = outlineReply();
     model.articleReply = VALID;
-    assertThat(run(20).curated()).isEqualTo(1);
+    // One call carrying all three candidates.
+    assertThat(run(20).curated()).isEqualTo(3);
     assertThat(curations()).isEqualTo(1);
 
     SleepResult.Wiki second = run(20);
@@ -454,7 +455,7 @@ class WikiStageTests {
     model.curationReply = decisions(decision(a, "topic", null), decision(b, "merge", a));
     model.outlineReply = "{\"sections\":[{\"title\":\"Main\",\"subjects\":[\"" + a + "\"]}]}";
     model.articleReply = VALID;
-    assertThat(run(20).curated()).isEqualTo(1);
+    assertThat(run(20).curated()).isEqualTo(2);
     java.util.Map<String, WikiData.Decision> before = store.readWiki(w -> w.decisions(profile));
 
     // Beta grows past Alpha but by less than half, so its group is resolved first and nothing is asked again.
@@ -494,7 +495,8 @@ class WikiStageTests {
 
     SleepResult.Wiki second = run(20);
 
-    assertThat(second.curated()).isZero();
+    // The failed call still carried Redis.
+    assertThat(second.curated()).isEqualTo(1);
     assertThat(second.pages()).isEqualTo(3);
     assertThat(second.stopped()).isNull();
     assertThat(second.written()).isEqualTo(2);

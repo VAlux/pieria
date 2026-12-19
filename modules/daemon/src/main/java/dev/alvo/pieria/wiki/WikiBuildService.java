@@ -90,7 +90,7 @@ public class WikiBuildService {
       }, lane);
       lane.complete();
       return JsonNodeFactory.instance.objectNode().put("subjects", result.subjects()).put("pages", result.pages())
-        .put("outline", result.outline()).put("written", result.written()).put("failed", result.failed())
+        .put("curated", result.curated()).put("outline", result.outline()).put("written", result.written()).put("failed", result.failed())
         .put("pending", result.pending()).put("stopped", result.stopped());
     });
     builds.put(profile.id(), id);

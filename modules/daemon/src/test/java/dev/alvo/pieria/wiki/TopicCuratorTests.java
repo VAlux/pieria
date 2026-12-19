@@ -109,7 +109,7 @@ class TopicCuratorTests {
   void firstRunAsksEveryCandidateInBatchesByPrior() {
     var outcome = curate(subjects(85, 10), false, cfg(40, 100000, 30));
 
-    assertThat(outcome.asked()).isEqualTo(3);
+    assertThat(outcome.asked()).isEqualTo(85);
     assertThat(outcome.stopped()).isNull();
     assertThat(outcome.decisions()).hasSize(85);
     assertThat(stored()).hasSize(85);
@@ -120,6 +120,14 @@ class TopicCuratorTests {
     assertThat(asks(model.prompts.get(2), "s84")).isTrue();
     assertThat(stored().get("s00").generatedBy()).isNotNull();
     assertThat(stored().get("s00").support()).isEqualTo(10);
+  }
+
+  @Test
+  void askedCountsTheCandidatesSentNotTheCalls() {
+    var outcome = curate(subjects(7, 10), false, cfg(40, 100000, 30));
+
+    assertThat(model.prompts).hasSize(1);
+    assertThat(outcome.asked()).isEqualTo(7);
   }
 
   @Test
@@ -211,7 +219,7 @@ class TopicCuratorTests {
 
     var outcome = curate(subjects(5, 10), true, cfg(40, 100000, 30));
 
-    assertThat(outcome.asked()).isEqualTo(1);
+    assertThat(outcome.asked()).isEqualTo(5);
     for (int i = 0; i < 5; i++) {
       assertThat(asks(model.prompts.get(0), "s%02d".formatted(i))).isTrue();
     }
@@ -240,7 +248,7 @@ class TopicCuratorTests {
     var outcome = curate(subjects(80, 10), false, cfg(40, 100000, 30));
 
     assertThat(outcome.stopped()).isEqualTo("invalid_curation");
-    assertThat(outcome.asked()).isEqualTo(2);
+    assertThat(outcome.asked()).isEqualTo(80);
     assertThat(stored()).hasSize(40);
     assertThat(outcome.decisions()).hasSize(40);
   }
@@ -329,7 +337,7 @@ class TopicCuratorTests {
       new WikiProperties(true, 2, 80, 20, 100000, 3000, 1, 0.2, 30, 300, 40, 30));
 
     assertThat(outcome.stopped()).isEqualTo("model-unavailable");
-    assertThat(outcome.asked()).isZero();
+    assertThat(outcome.asked()).isEqualTo(3);
     assertThat(stored()).isEmpty();
   }
 }

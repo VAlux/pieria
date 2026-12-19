@@ -37,7 +37,11 @@ public class TopicCurator {
   private static final Comparator<Subject> BY_PRIOR =
     Comparator.comparingDouble(Subject::prior).reversed().thenComparing(Subject::id);
 
-  /** {@code stopped} is null, {@code model-unavailable} or {@code invalid_curation}. */
+  /**
+   * {@code asked} is the number of candidates sent to the model for a decision this run, counted when the call is
+   * made, so a call that fails or times out still counts the candidates it carried. {@code stopped} is null,
+   * {@code model-unavailable} or {@code invalid_curation}.
+   */
   public record Outcome(Map<String, Decision> decisions, int asked, String stopped) {}
 
   private final MemoryStore store;
@@ -87,10 +91,10 @@ public class TopicCurator {
       var usage = new InferenceUsageAccumulator();
       try {
         List<Subject> sent = batch;
+        asked += sent.size();
         String raw = WikiModelCall.run(() -> model.writeWikiCuration(fit.prompt()), usage, cfg.timeoutSeconds());
         Set<String> batchIds = new LinkedHashSet<>();
         sent.forEach(s -> batchIds.add(s.id()));
-        asked++;
         ServedBy served = usage.servedBy(Slot.BIG).stream().reduce((first, second) -> second).orElse(null);
         List<Decision> decided = CurationValidator.parse(raw, batchIds, byId.keySet()).stream()
           .map(d -> new Decision(d.subjectId(), d.action(), d.title(), d.intoId(), d.reason(),

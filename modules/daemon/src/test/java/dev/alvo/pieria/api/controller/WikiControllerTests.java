@@ -223,7 +223,10 @@ class WikiControllerTests {
     String started = mvc.perform(post(BASE + "/build").param("articles", "0")).andExpect(status().isAccepted())
       .andExpect(jsonPath("$.alreadyRunning", is(false))).andReturn().getResponse().getContentAsString();
     await(taskId(started));
-    assertThat(fx.tasks.find(UUID.fromString(taskId(started))).orElseThrow().result().get("written").asInt()).isZero();
+    var result = fx.tasks.find(UUID.fromString(taskId(started))).orElseThrow().result();
+    assertThat(result.get("written").asInt()).isZero();
+    // Kafka, Postgres and Redis were each sent for a decision.
+    assertThat(result.get("curated").asInt()).isEqualTo(3);
     assertThat(fx.store.<java.util.Optional<?>>readWiki(w -> w.outline(fx.profile))).isPresent();
   }
 
