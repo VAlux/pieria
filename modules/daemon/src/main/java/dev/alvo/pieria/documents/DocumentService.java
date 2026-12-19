@@ -223,7 +223,9 @@ public class DocumentService {
 
   /**
    * Forgets the document: its memories (except the person's corrections), its messages, chunk ledger,
-   * parts and row, then the original. A running ingest of it is cancelled and awaited first.
+   * parts and row, then the original. A running ingest of it is cancelled and awaited first. For an
+   * outside document the switch listener then hears that its source is gone, as for a removed harvest
+   * source, so clusters resting on the kept corrections are dirtied.
    *
    * @throws ConflictException when the running ingest does not stop in time
    */
@@ -237,6 +239,9 @@ public class DocumentService {
       memories.clearChunkLedger(profileId, sessionId);
       documents.delete(document.id());
       files.delete(profileId, document.id());
+      if (document.trust() == DocumentTrust.OUTSIDE) {
+        switchListener.switched(profileId, DocumentIdentity.sourceId(document.id()), false);
+      }
     });
   }
 

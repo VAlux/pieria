@@ -448,6 +448,28 @@ class DocumentServiceTests {
   }
 
   @Test
+  void forgettingAnOutsideDocumentTellsTheSwitchListenerItsSourceIsGone() throws Exception {
+    Added added = service.addText("p", "a note from elsewhere", null, false);
+    awaitStarted(added.documentId());
+    ingest(added.documentId());
+
+    service.forget("p", added.documentId());
+
+    assertThat(listener.flips).containsExactly(profileId + "/" + DocumentIdentity.sourceId(added.documentId()) + "/false");
+  }
+
+  @Test
+  void forgettingAnOwnDocumentTellsTheSwitchListenerNothing() throws Exception {
+    Added added = service.addText("p", "my own note", null, true);
+    awaitStarted(added.documentId());
+    ingest(added.documentId());
+
+    service.forget("p", added.documentId());
+
+    assertThat(listener.flips).isEmpty();
+  }
+
+  @Test
   void profileDeletionRemovesFiles() throws Exception {
     Added added = service.addFiles("p", List.of(upload("notes.md", NOTES)), true).getFirst();
     awaitStarted(added.documentId());
