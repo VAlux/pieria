@@ -138,22 +138,22 @@ public class ClusterGenerationService {
       if(draftClaim.text()==null || draftClaim.text().isBlank() || draftClaim.supports()==null || draftClaim.supports().isEmpty())
         throw new IllegalArgumentException("claim text and support required");
       List<Source> supports=new ArrayList<>();
-      List<String> texts=new ArrayList<>();
+      List<Evidence> cited=new ArrayList<>();
       for(String id:new LinkedHashSet<>(draftClaim.supports())) {
         Evidence evidence=byId.get(id);
         if(evidence==null) throw new IllegalArgumentException("claim cites an unknown original");
         supports.add(new Source(id,evidence.assertionRevisionId()));
-        texts.add(evidence.content());
+        cited.add(evidence);
         supportedOriginals.add(id);
       }
-      if(!model.validateClusterClaim(draftClaim.text(),texts))
+      if(!model.validateClusterClaim(draftClaim.text(),cited))
         throw new IllegalArgumentException("unsupported claim rejected");
       List<Source> covers=new ArrayList<>();
       if(draftClaim.covers()!=null) for(String id:new LinkedHashSet<>(draftClaim.covers())) {
         Evidence evidence=byId.get(id);
         if(evidence==null || !draftClaim.supports().contains(id))
           throw new IllegalArgumentException("coverage lacks claim support");
-        if(model.validateClusterCoverage(evidence.content(),draftClaim.text()))
+        if(model.validateClusterCoverage(evidence,draftClaim.text()))
           covers.add(new Source(id,evidence.assertionRevisionId()));
       }
       claims.add(new Claim(draftClaim.text().strip(),supports,covers));

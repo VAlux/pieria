@@ -47,7 +47,7 @@ public interface ModelGateway {
   }
 
   /** Small-model grounding check over one claim and its cited original evidence. */
-  default boolean validateClusterClaim(String claim, List<String> citedOriginals) {
+  default boolean validateClusterClaim(String claim, List<dev.alvo.pieria.cluster.ClusterRepository.Evidence> cited) {
     return false;
   }
 
@@ -56,7 +56,7 @@ public interface ModelGateway {
     return false;
   }
 
-  default boolean validateClusterCoverage(String original, String claim) {
+  default boolean validateClusterCoverage(dev.alvo.pieria.cluster.ClusterRepository.Evidence original, String claim) {
     return false;
   }
 

@@ -146,8 +146,8 @@ class SourceSwitchTests {
       @Override public float[] embed(String text) { return new float[] {1, 0, 0}; }
       @Override public String synthesizeRecall(String query, List<RecallCandidate> candidates) { return ""; }
       @Override public boolean validateClusterGroup(String title, String scope, List<ClusterRepository.Evidence> originals) { return true; }
-      @Override public boolean validateClusterClaim(String claim, List<String> originals) { return true; }
-      @Override public boolean validateClusterCoverage(String original, String claim) { return true; }
+      @Override public boolean validateClusterClaim(String claim, List<ClusterRepository.Evidence> originals) { return true; }
+      @Override public boolean validateClusterCoverage(ClusterRepository.Evidence original, String claim) { return true; }
       @Override public ClusterModelInput.Draft synthesizeCluster(ClusterModelInput input) {
         syntheses.incrementAndGet();
         InferenceUsageSink.current().recordServed(SERVED);

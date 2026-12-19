@@ -1348,10 +1348,10 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   @Override
-  public boolean validateClusterClaim(String claim,List<String> citedOriginals) {
-    if(citedOriginals==null || citedOriginals.isEmpty()) return false;
+  public boolean validateClusterClaim(String claim,List<dev.alvo.pieria.cluster.ClusterRepository.Evidence> cited) {
+    if(cited==null || cited.isEmpty()) return false;
     try {
-      var result=verify(claim,String.join("\n",citedOriginals));
+      var result=verify(claim,dev.alvo.pieria.cluster.ClusterPrompts.verifierEvidence(cited));
       return result!=null && result.verdict()==dev.alvo.pieria.ingestion.model.VerificationVerdict.PASS;
     } catch(RuntimeException e) {
       LOGGER.warn("cluster grounding check failed: {}",e.toString());
@@ -1368,13 +1368,8 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   @Override
-  public boolean validateClusterCoverage(String original,String claim) {
-    String prompt="""
-      Does the claim preserve every factual detail in the original statement, including any
-      qualifications, values, and dates? A citation alone is insufficient. Reply only YES or NO.
-      Original: %s
-      Claim: %s
-      """.formatted(original,claim);
+  public boolean validateClusterCoverage(dev.alvo.pieria.cluster.ClusterRepository.Evidence original,String claim) {
+    String prompt=dev.alvo.pieria.cluster.ClusterPrompts.coverage(original,claim);
     try {return callExtractionText(prompt,"cluster-coverage").strip().equalsIgnoreCase("YES");}
     catch(RuntimeException e) {return false;}
   }
