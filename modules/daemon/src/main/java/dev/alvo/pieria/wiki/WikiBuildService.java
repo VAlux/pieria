@@ -67,7 +67,8 @@ public class WikiBuildService {
    *
    * @param articles how many stale or missing articles to write; null means the profile's
    *                 {@code articles-per-run}, 0 resolves subjects and the outline only
-   * @param force    regenerate the outline with the model even when the pages have not drifted
+   * @param force    ask the model again about every curation candidate, and regenerate the outline with it even
+   *                 when the pages have not drifted
    * @throws WikiException 400 {@code invalid_articles} outside 0 to 500; 409 {@code wiki_disabled}
    */
   public synchronized TaskStarted start(String name, Integer articles, boolean force) {

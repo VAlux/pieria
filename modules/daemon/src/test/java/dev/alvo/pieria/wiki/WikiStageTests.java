@@ -40,6 +40,8 @@ class WikiStageTests {
   private static final String VALID = "Lead sentence.[^E1]\n\n## Details\n\nMore detail.[^E2]";
   private static final String ARTICLE = "You are writing one wiki article";
   private static final String HOME = "You are writing the home page";
+  private static final String CURATE = "You are choosing the topics";
+  private static final String CANDIDATES = "Candidates (JSON):";
 
   /** Answers every article about one title without a citation, so it fails validation both times. */
   private static final class UncitedGateway extends FakeModelGateway {
@@ -149,7 +151,7 @@ class WikiStageTests {
     return stage.run(profile, articleLimit, () -> false, IngestProgressListener.noop());
   }
 
-  @Test void resolvesOutlinesAndWritesHomeThenTopStalePagesByCentrality() {
+  @Test void resolvesCuratesOutlinesAndWritesHomeThenTopStalePagesByPrior() {
     seedThreeTools();
     model.outlineReply = outlineReply();
     model.articleReply = VALID;
@@ -159,14 +161,15 @@ class WikiStageTests {
       if (!phases.contains(phase)) phases.add(phase);
     });
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, "model", 3, 0, 1, null));
-    assertThat(phases).containsExactly("subjects", "outline", "articles");
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 3, 0, 1, null));
+    assertThat(phases).containsExactly("subjects", "curation", "outline", "articles");
     assertThat(article(WikiArticleWriter.HOME)).isPresent();
     assertThat(article(id("kafka"))).isPresent();
     assertThat(article(id("postgres"))).isPresent();
     assertThat(article(id("redis"))).isEmpty();
-    assertThat(model.prompts.getFirst()).doesNotStartWith(ARTICLE).doesNotStartWith(HOME);
-    assertThat(model.prompts.get(1)).startsWith(HOME);
+    assertThat(model.prompts.getFirst()).startsWith(CURATE);
+    assertThat(model.prompts.get(1)).doesNotStartWith(ARTICLE).doesNotStartWith(HOME).doesNotStartWith(CURATE);
+    assertThat(model.prompts.get(2)).startsWith(HOME);
   }
 
   @Test void currentArticlesAreNotRewritten() {
@@ -178,7 +181,7 @@ class WikiStageTests {
 
     SleepResult.Wiki second = run(20);
 
-    assertThat(second).isEqualTo(new SleepResult.Wiki(3, 3, "kept", 0, 0, 0, null));
+    assertThat(second).isEqualTo(new SleepResult.Wiki(3, 3, 0, "kept", 0, 0, 0, null));
     assertThat(model.prompts).hasSize(before);
   }
 
@@ -211,7 +214,7 @@ class WikiStageTests {
 
     SleepResult.Wiki result = run(20);
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(0, 0, "fallback", 0, 0, 0, null));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(0, 0, 0, "fallback", 0, 0, 0, null));
     assertThat(model.prompts).isEmpty();
     assertThat(store.readWiki(w -> w.outline(profile)).orElseThrow().sections()).isEmpty();
   }
@@ -223,7 +226,7 @@ class WikiStageTests {
 
     SleepResult.Wiki result = run(20);
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, "fallback", 0, 0, 4, "model-unavailable"));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "fallback", 0, 0, 4, "model-unavailable"));
     assertThat(store.<List<WikiData.Subject>>readWiki(w -> w.subjects(profile))).hasSize(3);
     assertThat(store.readWiki(w -> w.outline(profile)).orElseThrow().source()).isEqualTo("fallback");
     assertThat(prompts(ARTICLE)).isZero();
@@ -237,7 +240,7 @@ class WikiStageTests {
 
     SleepResult.Wiki result = stage.run(profile, 20, () -> polls.getAndIncrement() >= 1, IngestProgressListener.noop());
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, "model", 1, 0, 3, "woke"));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 1, 0, 3, "woke"));
     assertThat(article(WikiArticleWriter.HOME)).isPresent();
     assertThat(article(id("kafka"))).isEmpty();
   }
@@ -251,7 +254,7 @@ class WikiStageTests {
       if (phase.equals("articles") && done == 1) throw new TaskCancelledException();
     });
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, "model", 1, 0, 3, "cancelled"));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 1, 0, 3, "cancelled"));
   }
 
   @Test void invalidArticleCountsAsFailedAndTheRunContinues() {
@@ -262,7 +265,7 @@ class WikiStageTests {
 
     SleepResult.Wiki result = run(20);
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, "model", 3, 1, 0, null));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 3, 1, 0, null));
     assertThat(article(id("redis"))).isEmpty();
     assertThat(article(id("kafka"))).isPresent();
     assertThat(article(id("postgres"))).isPresent();
@@ -289,7 +292,7 @@ class WikiStageTests {
 
     SleepResult.Wiki result = run(20);
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, "model", 0, 0, 4, "model-unavailable"));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 0, 0, 4, "model-unavailable"));
     assertThat(prompts(HOME) + prompts(ARTICLE)).isEqualTo(1);
     assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(8));
   }
@@ -301,12 +304,12 @@ class WikiStageTests {
     model.outlineReply = outlineReply();
     model.articleReply = VALID;
 
-    // Home, then Kafka, the most central page, which fails both attempts.
-    assertThat(run(1)).isEqualTo(new SleepResult.Wiki(3, 3, "model", 1, 1, 2, null));
+    // Home, then Kafka, the page with the highest prior, which fails both attempts.
+    assertThat(run(1)).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 1, 1, 2, null));
     assertThat(gateway.promptsAbout("Kafka")).isEqualTo(2);
 
     // Kafka failed at this signature, so Postgres is written first and Kafka waits.
-    assertThat(run(1)).isEqualTo(new SleepResult.Wiki(3, 3, "kept", 1, 0, 2, null));
+    assertThat(run(1)).isEqualTo(new SleepResult.Wiki(3, 3, 0, "kept", 1, 0, 2, null));
     assertThat(article(id("postgres"))).isPresent();
     assertThat(gateway.promptsAbout("Kafka")).isEqualTo(2);
 
@@ -343,7 +346,195 @@ class WikiStageTests {
 
     SleepResult.Wiki result = run(0);
 
-    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, "model", 0, 0, 3, null));
+    assertThat(result).isEqualTo(new SleepResult.Wiki(3, 3, 1, "model", 0, 0, 3, null));
     assertThat(article(WikiArticleWriter.HOME)).isEmpty();
+  }
+
+  // ---- curation ----
+
+  private WikiData.Subject stored(String subjectId) {
+    return store.<List<WikiData.Subject>>readWiki(w -> w.subjects(profile)).stream()
+      .filter(s -> s.id().equals(subjectId)).findFirst().orElseThrow();
+  }
+
+  private String entityId(String entity) {
+    return jdbc.sql("SELECT id FROM entities WHERE profile_id=? AND name=?").params(profile, entity)
+      .query(String.class).single();
+  }
+
+  private long curations() {
+    return prompts(CURATE);
+  }
+
+  /** The candidates part of the last curation prompt. */
+  private String lastCandidates() {
+    String prompt = model.prompts.stream().filter(p -> p.startsWith(CURATE)).reduce((a, b) -> b).orElseThrow();
+    return prompt.substring(prompt.indexOf(CANDIDATES));
+  }
+
+  private static String decision(String id, String action, String into) {
+    return "{\"id\":\"" + id + "\",\"action\":\"" + action + "\""
+      + (into == null ? "" : ",\"into\":\"" + into + "\"") + ",\"reason\":\"test\"}";
+  }
+
+  private static String decisions(String... decisions) {
+    return "{\"decisions\":[" + String.join(",", decisions) + "]}";
+  }
+
+  @Test void stageWritesPagesOnlyForCuratedTopics() {
+    // Alpha in 5 memories, Beta in 3, Gamma in 4, Delta in 2.
+    link("alpha", "beta", "Alpha uses Beta for storage");
+    link("alpha", "beta", "Beta keeps Alpha snapshots");
+    link("alpha", "beta", "Alpha and Beta share a schema");
+    link("alpha", "gamma", "Gamma is the scheduler inside Alpha");
+    link("alpha", "gamma", "Alpha starts Gamma at boot");
+    link("delta", "gamma", "Delta was mentioned next to Gamma");
+    link("delta", "gamma", "Gamma logs go to Delta");
+    String a = id("alpha");
+    model.curationReply = decisions(decision(a, "topic", null), decision(id("beta"), "merge", a),
+      decision(id("gamma"), "child", a), decision(id("delta"), "drop", null));
+    model.outlineReply = "{\"sections\":[{\"title\":\"Main\",\"subjects\":[\"" + a + "\"]}]}";
+    model.articleReply = VALID;
+
+    SleepResult.Wiki result = run(20);
+
+    // Home needs evidence from at least two pages, so only Alpha's article is written.
+    assertThat(result).isEqualTo(new SleepResult.Wiki(4, 1, 1, "model", 1, 0, 0, null));
+    assertThat(stored(a).state()).isEqualTo(WikiData.State.PAGE);
+    // A page carries the memories of what was merged into it and of its children.
+    assertThat(stored(a).support()).isEqualTo(7);
+    assertThat(stored(a).aliases()).contains("Beta");
+    assertThat(stored(id("beta")).state()).isEqualTo(WikiData.State.HIDDEN);
+    assertThat(stored(id("gamma")).state()).isEqualTo(WikiData.State.GLOSSARY);
+    assertThat(stored(id("gamma")).parentId()).isEqualTo(a);
+    assertThat(stored(id("delta")).state()).isEqualTo(WikiData.State.HIDDEN);
+    assertThat(article(a)).isPresent();
+    assertThat(article(id("beta"))).isEmpty();
+    assertThat(article(id("gamma"))).isEmpty();
+    assertThat(article(id("delta"))).isEmpty();
+    assertThat(prompts(ARTICLE)).isEqualTo(1);
+  }
+
+  @Test void aSecondSleepWithNoChangesAsksNothing() {
+    seedThreeTools();
+    model.outlineReply = outlineReply();
+    model.articleReply = VALID;
+    assertThat(run(20).curated()).isEqualTo(1);
+    assertThat(curations()).isEqualTo(1);
+
+    SleepResult.Wiki second = run(20);
+
+    assertThat(second.curated()).isZero();
+    assertThat(curations()).isEqualTo(1);
+    assertThat(second.pages()).isEqualTo(3);
+  }
+
+  @Test void growingOneSubjectByHalfAsksOnlyIt() {
+    seedThreeTools();
+    model.outlineReply = outlineReply();
+    model.articleReply = VALID;
+    run(20);
+    // Redis goes from 3 memories to 5; the new entities stay below the page support.
+    link("redis", "memcached", "Redis replaced Memcached for sessions");
+    link("redis", "sentinel", "Sentinel watches the Redis primary");
+
+    SleepResult.Wiki second = run(20);
+
+    assertThat(second.curated()).isEqualTo(1);
+    assertThat(curations()).isEqualTo(2);
+    assertThat(lastCandidates()).contains(id("redis")).doesNotContain(id("kafka")).doesNotContain(id("postgres"));
+  }
+
+  @Test void mergedSubjectsKeepTheirIdsAcrossRuns() {
+    // Alpha in 6 memories, Beta in 5.
+    for (int i = 0; i < 5; i++) link("alpha", "beta", "Alpha and Beta work together, part " + i);
+    link("alpha", "solo", "Alpha once met Solo");
+    String a = id("alpha");
+    String b = id("beta");
+    model.curationReply = decisions(decision(a, "topic", null), decision(b, "merge", a));
+    model.outlineReply = "{\"sections\":[{\"title\":\"Main\",\"subjects\":[\"" + a + "\"]}]}";
+    model.articleReply = VALID;
+    assertThat(run(20).curated()).isEqualTo(1);
+    java.util.Map<String, WikiData.Decision> before = store.readWiki(w -> w.decisions(profile));
+
+    // Beta grows past Alpha but by less than half, so its group is resolved first and nothing is asked again.
+    link("beta", "memcached", "Beta caches in Memcached");
+    link("beta", "sentinel", "Sentinel watches Beta");
+    SleepResult.Wiki second = run(20);
+
+    assertThat(second.curated()).isZero();
+    assertThat(store.<java.util.Map<String, WikiData.Decision>>readWiki(w -> w.decisions(profile))).isEqualTo(before);
+    assertThat(stored(a).state()).isEqualTo(WikiData.State.PAGE);
+    assertThat(stored(a).entityIds()).containsExactly(entityId("alpha"));
+    assertThat(stored(a).support()).isEqualTo(8);
+    assertThat(stored(b).state()).isEqualTo(WikiData.State.HIDDEN);
+    assertThat(stored(b).entityIds()).containsExactly(entityId("beta"));
+    assertThat(stored(b).support()).isEqualTo(7);
+  }
+
+  @Test void curationPhaseIsReportedOnTheLane() {
+    seedThreeTools();
+    model.outlineReply = outlineReply();
+    model.articleReply = VALID;
+    List<String> ticks = new ArrayList<>();
+
+    stage.run(profile, 0, () -> false, (phase, done, total) -> ticks.add(phase + " " + done + "/" + total));
+
+    assertThat(ticks).containsSubsequence("subjects 1/1", "curation 0/1", "curation 1/1", "outline 0/1");
+  }
+
+  @Test void aFailedCurationKeepsStoredDecisionsAndStillWritesArticles() {
+    seedThreeTools();
+    model.outlineReply = outlineReply();
+    model.articleReply = VALID;
+    run(20);
+    link("redis", "memcached", "Redis replaced Memcached for sessions");
+    link("redis", "sentinel", "Sentinel watches the Redis primary");
+    model.curationFailure = true;
+
+    SleepResult.Wiki second = run(20);
+
+    assertThat(second.curated()).isZero();
+    assertThat(second.pages()).isEqualTo(3);
+    assertThat(second.stopped()).isNull();
+    assertThat(second.written()).isEqualTo(2);
+  }
+
+  @Test void candidatesNeedSupportAndCodeNeedsTwice() {
+    List<WikiData.Subject> subjects = List.of(
+      subject("big", WikiData.Kind.ENTITY, 9, 30.0), subject("code", WikiData.Kind.CODE, 3, 20.0),
+      subject("code2", WikiData.Kind.CODE, 4, 19.0), subject("mid", WikiData.Kind.CLUSTER, 2, 10.0),
+      subject("tie", WikiData.Kind.ENTITY, 2, 10.0), subject("small", WikiData.Kind.ENTITY, 1, 50.0));
+
+    assertThat(WikiStage.candidates(subjects, 2, 10)).extracting(WikiData.Subject::id)
+      .containsExactly("big", "code2", "mid", "tie");
+    assertThat(WikiStage.candidates(subjects, 2, 2)).extracting(WikiData.Subject::id)
+      .containsExactly("big", "code2");
+  }
+
+  @Test void outlineRelatedUsesCentroidNeighbours() {
+    List<WikiData.Subject> pages = List.of(
+      subject("a", WikiData.Kind.ENTITY, 5, 5.0), subject("b", WikiData.Kind.ENTITY, 5, 4.0),
+      subject("c", WikiData.Kind.ENTITY, 5, 3.0), subject("d", WikiData.Kind.ENTITY, 5, 2.0),
+      subject("e", WikiData.Kind.ENTITY, 5, 1.0));
+    java.util.Map<String, float[]> centroids = java.util.Map.of(
+      "a", new float[] {1f, 0f, 0f},
+      "b", new float[] {0.9f, 0.1f, 0f},
+      "c", new float[] {0.5f, 0.5f, 0f},
+      "d", new float[] {0f, 0f, 1f},
+      // Not a page: never a neighbour.
+      "x", new float[] {1f, 0f, 0f});
+
+    var related = WikiStage.related(pages, centroids);
+
+    assertThat(related.get("a")).containsExactly("b", "c");
+    assertThat(related.get("c")).containsExactly("b", "a");
+    assertThat(related.get("d")).isEmpty();
+    assertThat(related.get("e")).isEmpty();
+  }
+
+  private static WikiData.Subject subject(String id, WikiData.Kind kind, int support, double prior) {
+    return new WikiData.Subject(id, kind, id, List.of(), "", List.of(), List.of(), List.of(), java.util.Set.of(),
+      support, prior, 1, 0.0, WikiData.State.HIDDEN, null, "sig-" + id);
   }
 }

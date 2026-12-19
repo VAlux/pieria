@@ -10,9 +10,11 @@ import dev.alvo.pieria.ingestion.IngestProgressListener;
 import dev.alvo.pieria.model.ModelUnavailableException;
 import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.task.TaskCancelledException;
+import dev.alvo.pieria.tools.Vectors;
 import dev.alvo.pieria.wiki.WikiData.ArticleHead;
 import dev.alvo.pieria.wiki.WikiData.ClusterStat;
 import dev.alvo.pieria.wiki.WikiData.EntityStat;
+import dev.alvo.pieria.wiki.WikiData.Kind;
 import dev.alvo.pieria.wiki.WikiData.Refreshed;
 import dev.alvo.pieria.wiki.WikiData.State;
 import dev.alvo.pieria.wiki.WikiData.Subject;
@@ -25,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
@@ -32,23 +35,30 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * The wiki as a sleep stage: resolves the profile's subjects, refreshes the outline, then writes the Home
- * article when it is stale and up to {@code articleLimit} stale or missing pages, most central first. It
- * stamps nothing and never fails the sleep: a lost or timed-out model ends the writing with
- * {@code model-unavailable}, and any other failure of one article is counted and the next one is written.
+ * The wiki as a sleep stage: resolves the profile's subjects, has the model curate which candidates become topics
+ * (asking only about those whose evidence moved), caps the pages at the budget, refreshes the outline, then writes
+ * the Home article when it is stale and up to {@code articleLimit} stale or missing pages, highest prior first. It
+ * stamps nothing and never fails the sleep: a curation that stops early keeps the decisions it has, a lost or
+ * timed-out model ends the writing with {@code model-unavailable}, and any other failure of one article is counted
+ * and the next one is written.
  */
 @Component
 public class WikiStage {
   private static final Logger LOG = LoggerFactory.getLogger(WikiStage.class);
   static final String PHASE_SUBJECTS = "subjects";
+  static final String PHASE_CURATION = "curation";
   static final String PHASE_OUTLINE = "outline";
   static final String PHASE_ARTICLES = "articles";
   private static final int RELATED = 5;
+  private static final double NEAR = 0.3;
+  private static final Comparator<Subject> BY_PRIOR =
+    Comparator.comparingDouble(Subject::prior).reversed().thenComparing(Subject::id);
   private static final String INSUFFICIENT = "insufficient_evidence";
   private static final String INVALID = "invalid_article";
   private static final String TIMEOUT = "model_timeout";
 
   private final MemoryStore store;
+  private final TopicCurator curator;
   private final OutlineService outlines;
   private final WikiArticleWriter writer;
   private final EffectiveConfigResolver config;
@@ -60,9 +70,10 @@ public class WikiStage {
 
   private record Failure(String profileId, String subjectId, String signature) {}
 
-  public WikiStage(MemoryStore store, OutlineService outlines, WikiArticleWriter writer,
+  public WikiStage(MemoryStore store, TopicCurator curator, OutlineService outlines, WikiArticleWriter writer,
                    EffectiveConfigResolver config) {
     this.store = store;
+    this.curator = curator;
     this.outlines = outlines;
     this.writer = writer;
     this.config = config;
@@ -72,6 +83,7 @@ public class WikiStage {
   private static final class Tally {
     int subjects;
     int pages;
+    int curated;
     String outline = "skipped";
     int written;
     int failed;
@@ -80,7 +92,7 @@ public class WikiStage {
     String stopped;
 
     SleepResult.Wiki result() {
-      return new SleepResult.Wiki(subjects, pages, outline, written, failed, pending, stopped);
+      return new SleepResult.Wiki(subjects, pages, curated, outline, written, failed, pending, stopped);
     }
   }
 
@@ -92,9 +104,10 @@ public class WikiStage {
   /**
    * Runs the stage for {@code profileId}.
    *
-   * @param forceOutline regenerate the outline with the model even when the pages have not drifted
+   * @param forceOutline ask the model again about every curation candidate, and regenerate the outline with it even
+   *     when the pages have not drifted
    * @param wake polled before each article; true ends the run with the rest left pending
-   * @param lane ticked through the phases {@code subjects}, {@code outline} and {@code articles}
+   * @param lane ticked through the phases {@code subjects}, {@code curation}, {@code outline} and {@code articles}
    */
   public SleepResult.Wiki run(String profileId, int articleLimit, boolean forceOutline, BooleanSupplier wake,
                               IngestProgressListener lane) {
@@ -133,21 +146,37 @@ public class WikiStage {
       return new Inputs(entities, clusters, w.subjects(profileId), w.sessions(profileId, memoryIds),
         w.eligibleMemoryCount(profileId, snapshot));
     });
-    List<Subject> subjects = SubjectResolver.resolve(profileId, inputs.entities(), inputs.clusters(),
-      inputs.previous(), inputs.sessions(), inputs.eligible(), cfg.minPageSupport(), cfg.maxPages());
+    List<Subject> resolved = SubjectResolver.resolve(profileId, inputs.entities(), inputs.clusters(),
+      inputs.previous(), inputs.sessions(), inputs.eligible(), cfg.minPageSupport());
+    tally.subjects = resolved.size();
+    lane.onPhase(PHASE_SUBJECTS, 1, 1);
+
+    lane.onPhase(PHASE_CURATION, 0, 1);
+    List<Subject> candidates = candidates(resolved, cfg.minPageSupport(), cfg.curationCandidates());
+    CandidateHints.Result hints = CandidateHints.load(store, profileId, candidates, snapshot);
+    // A curation that stops early keeps the decisions it has; the article loop finds out on its own whether the
+    // model is gone, so a slow curation call alone does not stop the writing.
+    TopicCurator.Outcome outcome = curator.curate(profileId, profileName, candidates, hints.hints(), forceOutline,
+      cfg);
+    tally.curated = outcome.asked();
+    Set<String> candidateIds = new TreeSet<>();
+    candidates.forEach(c -> candidateIds.add(c.id()));
+    // Identity stays raw: each subject keeps its own entity ids, so the next resolution gives it the same id.
+    List<Subject> subjects = Curation.budget(Curation.apply(resolved, candidateIds, outcome.decisions()),
+      inputs.eligible(), cfg.maxPages(), hints.centroids());
     Instant resolvedAt = Instant.now();
     store.writeWiki(w -> {
       w.replaceSubjects(profileId, subjects, resolvedAt);
       return null;
     });
-    // Resolution orders subjects by prior descending, then id, and so are the pages.
+    // Curation orders subjects by prior descending, then id, and so are the pages.
     List<Subject> pages = subjects.stream().filter(s -> s.state() == State.PAGE).toList();
-    tally.subjects = subjects.size();
     tally.pages = pages.size();
-    lane.onPhase(PHASE_SUBJECTS, 1, 1);
+    lane.onPhase(PHASE_CURATION, 1, 1);
 
     lane.onPhase(PHASE_OUTLINE, 0, 1);
-    Refreshed refreshed = outlines.refresh(profileId, profileName, pages, related(pages), forceOutline);
+    Refreshed refreshed = outlines.refresh(profileId, profileName, pages, related(pages, hints.centroids()),
+      forceOutline);
     tally.outline = refreshed.action();
     lane.onPhase(PHASE_OUTLINE, 1, 1);
     if (pages.isEmpty()) {
@@ -266,25 +295,38 @@ public class WikiStage {
   }
 
   /**
-   * For each page, the {@value #RELATED} other pages sharing the most memories with it, then by id.
+   * The curation candidates: subjects with at least {@code minPageSupport} memories (twice that for code), the
+   * {@code limit} with the highest prior, ties by id.
    */
-  static Map<String, List<String>> related(List<Subject> pages) {
-    Map<String, List<String>> byMemory = new HashMap<>();
-    for (Subject page : pages) {
-      page.memoryIds().forEach(m -> byMemory.computeIfAbsent(m, k -> new ArrayList<>()).add(page.id()));
-    }
+  static List<Subject> candidates(List<Subject> subjects, int minPageSupport, int limit) {
+    return subjects.stream()
+      .filter(s -> s.support() >= (s.kind() == Kind.CODE ? 2 * minPageSupport : minPageSupport))
+      .sorted(BY_PRIOR).limit(Math.max(0, limit)).toList();
+  }
+
+  /**
+   * For each page, up to {@value #RELATED} other pages whose centroid is closest to its own, at a cosine of at
+   * least 0.3, best first and ties by id. A page without a centroid has none.
+   */
+  static Map<String, List<String>> related(List<Subject> pages, Map<String, float[]> centroids) {
     Map<String, List<String>> related = new LinkedHashMap<>();
     for (Subject page : pages) {
-      Map<String, Integer> shared = new HashMap<>();
-      for (String memory : page.memoryIds()) {
-        for (String other : byMemory.get(memory)) {
-          if (!other.equals(page.id())) shared.merge(other, 1, Integer::sum);
-        }
+      float[] own = centroids.get(page.id());
+      if (own == null) {
+        related.put(page.id(), List.of());
+        continue;
       }
-      related.put(page.id(), shared.entrySet().stream()
-        .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder())
-          .thenComparing(Map.Entry.comparingByKey()))
-        .limit(RELATED).map(Map.Entry::getKey).toList());
+      record Near(String id, double cosine) {}
+      List<Near> near = new ArrayList<>();
+      for (Subject other : pages) {
+        float[] theirs = centroids.get(other.id());
+        if (other.id().equals(page.id()) || theirs == null) continue;
+        double cosine = Vectors.cosine(own, theirs);
+        if (cosine >= NEAR) near.add(new Near(other.id(), cosine));
+      }
+      related.put(page.id(), near.stream()
+        .sorted(Comparator.comparingDouble(Near::cosine).reversed().thenComparing(Near::id))
+        .limit(RELATED).map(Near::id).toList());
     }
     return related;
   }

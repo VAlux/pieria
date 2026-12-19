@@ -172,8 +172,25 @@ class OutlineServiceTests {
     assertThat(result.action()).isEqualTo("fallback");
     assertThat(result.outline().source()).isEqualTo("fallback");
     assertThat(result.outline().generatedBy()).isNull();
-    assertThat(result.outline().sections()).extracting(Section::title).containsExactly("Tools");
+    assertThat(result.outline().sections()).extracting(Section::title).containsExactly("Topics");
     assertThat(stored().source()).isEqualTo("fallback");
+  }
+
+  @Test void fallbackOutlineIsOneTopicsSection() {
+    var pages = List.of(
+      new Subject("low", Kind.CLUSTER, "Low", List.of(), "", List.of(), List.of(), List.of(), Set.of("m1"), 5, 1.0,
+        1, 0.0, State.PAGE, null, "sig-low"),
+      new Subject("high", Kind.CODE, "High", List.of(), "", List.of(), List.of(), List.of(), Set.of("m2"), 5, 9.0,
+        1, 0.0, State.PAGE, null, "sig-high"),
+      new Subject("mid", Kind.ENTITY, "Mid", List.of(), "person", List.of(), List.of(), List.of(), Set.of("m3"), 5,
+        4.0, 1, 0.0, State.PAGE, null, "sig-mid"));
+    model.outlineReply = null;
+
+    var result = service.refresh(profile, "wiki", pages, Map.of(), false);
+
+    assertThat(result.outline().sections()).extracting(Section::title).containsExactly("Topics");
+    assertThat(result.outline().sections().getFirst().subjectIds()).containsExactly("high", "mid", "low");
+    assertThat(result.outline().sections().getFirst().sections()).isEmpty();
   }
 
   @Test void noPagesMakesNoModelCall() {
@@ -247,10 +264,10 @@ class OutlineServiceTests {
 
     assertThat(result.action()).isEqualTo("fallback");
     assertThat(model.prompts).hasSize(1);
-    assertThat(stored().sections()).extracting(Section::title).containsExactly("Tools");
+    assertThat(stored().sections()).extracting(Section::title).containsExactly("Topics");
   }
 
-  @Test void theOutlinePromptDropsTheLeastCentralPagesUntilItFitsTheInputBudget() {
+  @Test void theOutlinePromptDropsTheLowestPriorPagesUntilItFitsTheInputBudget() {
     List<Subject> many = IntStream.rangeClosed(1, 40).mapToObj(i -> new Subject("p" + i, Kind.ENTITY,
       "A long page title that takes up room in the prompt, number " + i + " ".repeat(60), List.of(), "tool",
       List.of(), List.of(), List.of(), Set.of("m-p" + i), 5, 100 - i, 1, 0.0, State.PAGE, null, "sig-p" + i)).toList();

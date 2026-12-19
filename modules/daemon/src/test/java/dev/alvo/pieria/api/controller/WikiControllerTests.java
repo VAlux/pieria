@@ -164,7 +164,8 @@ class WikiControllerTests {
       mvc.perform(post(BASE + "/pages/" + subject + "/write")).andExpect(status().isConflict())
         .andExpect(jsonPath("$.code", is("not_a_page")));
     }
-    assertThat(model.prompts).hasSize(1);
+    // The stage's curation and outline calls only: no write was started.
+    assertThat(model.prompts).hasSize(2);
     assertThat(fx.builds.writing(fx.profile)).isEmpty();
   }
 
@@ -229,15 +230,18 @@ class WikiControllerTests {
   @Test void buildWithForceRegeneratesAnOutlineThatHasNotDrifted() throws Exception {
     seeded();
     fx.runStage(0);
-    assertThat(model.prompts).hasSize(1);
+    // One curation call and one outline call.
+    assertThat(model.prompts).hasSize(2);
 
     await(taskId(mvc.perform(post(BASE + "/build").param("articles", "0")).andExpect(status().isAccepted())
       .andReturn().getResponse().getContentAsString()));
-    assertThat(model.prompts).hasSize(1);
+    assertThat(model.prompts).hasSize(2);
 
+    // Force asks about every candidate again and regenerates the outline.
     await(taskId(mvc.perform(post(BASE + "/build").param("articles", "0").param("force", "true"))
       .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString()));
-    assertThat(model.prompts).hasSize(2);
+    assertThat(model.prompts).hasSize(4);
+    assertThat(model.prompts.get(2)).startsWith("You are choosing the topics");
   }
 
   @Test void searchMatchesAliasesAndSubjectsOfMatchingMemoriesLimit50() throws Exception {

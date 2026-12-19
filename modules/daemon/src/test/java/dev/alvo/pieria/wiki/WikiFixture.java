@@ -70,7 +70,7 @@ public final class WikiFixture implements AutoCloseable {
     var retrieval = new RetrievalService(store, model, new DeterministicQueryAnalyzer(), new NoOpCodeIndexStore(),
       config, TraceProperties.defaults());
     var writer = new WikiArticleWriter(store, model, config, new ArticleEvidence(store, retrieval));
-    stage = new WikiStage(store, new OutlineService(store, model, config), writer, config);
+    stage = new WikiStage(store, new TopicCurator(store, model), new OutlineService(store, model, config), writer, config);
     builds = new WikiBuildService(store, config, stage, writer, tasks, slots);
     service = new WikiService(store, config, builds);
     model.articleReply = VALID;

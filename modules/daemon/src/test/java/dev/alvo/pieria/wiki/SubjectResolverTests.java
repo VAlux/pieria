@@ -41,7 +41,7 @@ class SubjectResolverTests {
   }
 
   private static List<Subject> resolve(List<EntityStat> e, List<ClusterStat> c) {
-    return SubjectResolver.resolve(PROFILE, e, c, List.of(), Map.of(), 0, 5, 10);
+    return SubjectResolver.resolve(PROFILE, e, c, List.of(), Map.of(), 0, 5);
   }
 
   private static Subject byTitle(List<Subject> all, String title) {
@@ -58,7 +58,6 @@ class SubjectResolverTests {
             List.of());
     assertEquals(1, out.size());
     Subject s = out.get(0);
-    assertEquals(State.PAGE, s.state());
     assertEquals(7, s.support());
     assertEquals("Ukrainian Administrative Regions", s.title());
     assertTrue(s.aliases().contains("ukrainian administrative divisions"));
@@ -66,15 +65,16 @@ class SubjectResolverTests {
   }
 
   @Test
-  void narrowerSubjectFoldsIntoBroaderAsGlossary() {
+  void resolutionLeavesEverySubjectHiddenWithoutAParent() {
     List<Subject> out =
         resolve(
-            List.of(stat("e1", "ukraine", 1, 8), stat("e2", "regions in ukraine", 1, 2)), List.of());
-    Subject ukraine = byTitle(out, "Ukraine");
-    Subject narrow = byTitle(out, "Regions In Ukraine");
-    assertEquals(State.PAGE, ukraine.state());
-    assertEquals(State.GLOSSARY, narrow.state());
-    assertEquals(ukraine.id(), narrow.parentId());
+            List.of(stat("e1", "ukraine", 1, 8), stat("e2", "regions in ukraine", 1, 2)),
+            List.of(new ClusterStat("c1", "Training pipeline", "syn1", range(10, 15))));
+    assertEquals(3, out.size());
+    for (Subject s : out) {
+      assertEquals(State.HIDDEN, s.state());
+      assertNull(s.parentId());
+    }
   }
 
   @Test
@@ -101,14 +101,10 @@ class SubjectResolverTests {
   }
 
   @Test
-  void codeNeedsTwiceTheSupportToBecomeAPage() {
-    List<EntityStat> six = List.of(stat("e1", "app/src/Tensor.java", 1, 6));
-    List<EntityStat> ten = List.of(stat("e1", "app/src/Tensor.java", 1, 10));
-    Subject a = resolve(six, List.of()).get(0);
+  void codeLikeNamesBecomeCodeSubjectsWithVerbatimTitles() {
+    Subject a = resolve(List.of(stat("e1", "app/src/Tensor.java", 1, 6)), List.of()).get(0);
     assertEquals(Kind.CODE, a.kind());
-    assertNotEquals(State.PAGE, a.state());
     assertEquals("app/src/Tensor.java", a.title());
-    assertEquals(State.PAGE, resolve(ten, List.of()).get(0).state());
   }
 
   @Test
@@ -128,27 +124,7 @@ class SubjectResolverTests {
     List<Subject> out = resolve(List.of(stat("e1", "ukraine", 1, 8)), List.of(c));
     Subject s = byTitle(out, "Training pipeline");
     assertEquals(Kind.CLUSTER, s.kind());
-    assertEquals(State.PAGE, s.state());
     assertEquals(List.of("c1"), s.clusterIds());
-  }
-
-  @Test
-  void pageCapKeepsMostCentral() {
-    List<Subject> out =
-        SubjectResolver.resolve(
-            PROFILE,
-            List.of(
-                stat("e1", "alpha", 1, 10),
-                stat("e2", "beta", 4, 12),
-                stat("e3", "gamma", 15, 20)),
-            List.of(),
-            List.of(),
-            Map.of(),
-            0,
-            5,
-            2);
-    assertEquals(2, out.stream().filter(s -> s.state() == State.PAGE).count());
-    assertNotEquals(State.PAGE, byTitle(out, "Gamma").state());
   }
 
   @Test
@@ -167,8 +143,7 @@ class SubjectResolverTests {
             List.of(old),
             Map.of(),
             0,
-            5,
-            10);
+            5);
     assertEquals(1, out.size());
     assertEquals("S1", out.get(0).id());
     assertEquals("e2", out.get(0).entityIds().get(1));
@@ -234,8 +209,7 @@ class SubjectResolverTests {
             List.of(old),
             Map.of(),
             0,
-            5,
-            10);
+            5);
     assertEquals(2, out.size());
     assertUniqueIds(out);
     assertEquals(defaultE1, byTitle(out, "Beta").id());
@@ -253,8 +227,7 @@ class SubjectResolverTests {
             List.of(old),
             Map.of(),
             0,
-            5,
-            10);
+            5);
     assertUniqueIds(out);
     assertEquals("S1", byTitle(out, "Beta").id());
     assertNotEquals("S1", byTitle(out, "Alpha").id());
@@ -262,7 +235,7 @@ class SubjectResolverTests {
 
   private static List<Subject> resolveWith(
       List<EntityStat> e, Map<String, String> sessions, int eligible) {
-    return SubjectResolver.resolve(PROFILE, e, List.of(), List.of(), sessions, eligible, 5, 10);
+    return SubjectResolver.resolve(PROFILE, e, List.of(), List.of(), sessions, eligible, 5);
   }
 
   @Test

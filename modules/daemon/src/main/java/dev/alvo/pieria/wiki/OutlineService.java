@@ -30,6 +30,9 @@ import org.springframework.stereotype.Service;
 public class OutlineService {
   private static final Logger LOG = LoggerFactory.getLogger(OutlineService.class);
   private static final String FALLBACK = "fallback";
+  private static final String TOPICS = "Topics";
+  private static final Comparator<Subject> BY_PRIOR =
+    Comparator.comparingDouble(Subject::prior).reversed().thenComparing(Subject::id);
   private static final int MAX_ALIASES = 5;
   private static final int MAX_RELATED = 5;
   private static final int SAMPLE_CHARS = 200;
@@ -50,8 +53,8 @@ public class OutlineService {
    * or when the pages drifted past {@code outlineDrift} from the page set the stored outline was generated for;
    * otherwise reconciles the stored one, which keeps that page set as the baseline. A failed or invalid model
    * answer keeps the previous model outline (reconciled) or, with none, uses the fallback; so does a call that
-   * outlives {@code timeoutSeconds}. The prompt holds the most central pages that fit {@code inputTokens}; the
-   * rest are placed by reconciliation. The model is called outside any storage callback.
+   * outlives {@code timeoutSeconds}. The prompt holds the pages with the highest prior that fit
+   * {@code inputTokens}; the rest are placed by reconciliation. The model is called outside any storage callback.
    */
   public Refreshed refresh(String profileId, String profileName, List<Subject> pages,
                            Map<String, List<String>> related, boolean force) {
@@ -83,12 +86,16 @@ public class OutlineService {
     if (previous != null && !FALLBACK.equals(previous.source())) {
       return save(profileId, reconciled(previous, pages, related), "kept");
     }
-    return save(profileId,
-      new Outline(OutlineFallback.byKind(pages), pageIds, FALLBACK, null, Instant.now()), FALLBACK);
+    return save(profileId, new Outline(fallback(pages), pageIds, FALLBACK, null, Instant.now()), FALLBACK);
+  }
+
+  /** The outline used when the model has none to give: one section, "Topics", with every page by prior. */
+  private static List<Section> fallback(List<Subject> pages) {
+    return List.of(new Section(TOPICS, pages.stream().sorted(BY_PRIOR).map(Subject::id).toList(), List.of()));
   }
 
   /**
-   * The most central entries whose prompt fits {@code inputTokens}: the least central are dropped first. Every
+   * The highest-prior entries whose prompt fits {@code inputTokens}: the lowest are dropped first. Every
    * entry is a fixed part of the prompt, so dropping from the end until it fits is exact.
    */
   private static List<OutlineEntry> budgeted(String profileName, List<OutlineEntry> entries, int inputTokens) {
@@ -113,9 +120,9 @@ public class OutlineService {
     return new Refreshed(outline, action);
   }
 
-  /** One entry per page, most central first. */
+  /** One entry per page, highest prior first. */
   private List<OutlineEntry> entries(List<Subject> pages, Map<String, List<String>> related) {
-    return pages.stream().sorted(Comparator.comparingDouble(Subject::prior).reversed().thenComparing(Subject::id))
+    return pages.stream().sorted(BY_PRIOR)
       .map(p -> new OutlineEntry(p.id(), p.title(), p.kind().wire(), p.support(),
       p.aliases().stream().limit(MAX_ALIASES).toList(),
       related.getOrDefault(p.id(), List.of()).stream().limit(MAX_RELATED).toList(), sample(p))).toList();

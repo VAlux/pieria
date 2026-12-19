@@ -24,7 +24,7 @@ public final class WikiTestSupport {
   public static WikiStage stage(MemoryStore store, ModelGateway model, EffectiveConfigResolver config) {
     var retrieval = new RetrievalService(store, model, new DeterministicQueryAnalyzer(), new NoOpCodeIndexStore(),
       config, TraceProperties.defaults());
-    return new WikiStage(store, new OutlineService(store, model, config),
+    return new WikiStage(store, new TopicCurator(store, model), new OutlineService(store, model, config),
       new WikiArticleWriter(store, model, config, new ArticleEvidence(store, retrieval)), config);
   }
 }

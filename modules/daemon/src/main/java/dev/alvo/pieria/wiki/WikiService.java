@@ -46,6 +46,7 @@ public class WikiService {
   private static final int RRF_K = 60;
   private static final int POOL = 100;
   private static final int EXCERPT = 300;
+  private static final int RELATED = 5;
   private static final String CURRENT = "current";
   private static final String STALE = "stale";
   private static final String ABSENT = "absent";
@@ -156,7 +157,7 @@ public class WikiService {
     List<Card> glossary = read.glossary().stream().map(view::card).toList();
     List<Card> related = List.of();
     if (subject.state() == State.PAGE) {
-      related = WikiStage.related(List.copyOf(view.pages().values())).getOrDefault(id, List.of()).stream()
+      related = related(id, view.pages()).stream()
         .map(view.pages()::get).map(view::card).toList();
     } else {
       body = null;
@@ -221,6 +222,22 @@ public class WikiService {
   }
 
   /** A suppressed newest article reads as no article, as {@link WikiRepository#currentArticle} does. */
+  /** The {@value #RELATED} other pages sharing the most memories with page {@code id}, then by id. */
+  private static List<String> related(String id, Map<String, Subject> pages) {
+    Subject page = pages.get(id);
+    if (page == null) return List.of();
+    Map<String, Long> shared = new HashMap<>();
+    for (Subject other : pages.values()) {
+      if (other.id().equals(id)) continue;
+      long common = other.memoryIds().stream().filter(page.memoryIds()::contains).count();
+      if (common > 0) shared.put(other.id(), common);
+    }
+    return shared.entrySet().stream()
+      .sorted(Map.Entry.<String, Long>comparingByValue(Comparator.reverseOrder())
+        .thenComparing(Map.Entry.comparingByKey()))
+      .limit(RELATED).map(Map.Entry::getKey).toList();
+  }
+
   private static Map<String, ArticleHead> current(Map<String, ArticleHead> heads) {
     Map<String, ArticleHead> out = new HashMap<>();
     heads.forEach((id, head) -> {

@@ -48,19 +48,4 @@ class OutlinesTests {
     assertThat(result).extracting(Section::title).containsExactly("Two", "Other topics");
     assertThat(result.get(1).subjectIds()).containsExactly("n");
   }
-
-  @Test void fallbackGroupsByEntityTypeInFixedOrder() {
-    var pages = List.of(
-      page("o", Kind.ENTITY, "place"), page("code", Kind.CODE, null), page("cl", Kind.CLUSTER, null),
-      page("pe", Kind.ENTITY, "person"), page("to", Kind.ENTITY, "tool"), page("co", Kind.ENTITY, "concept"),
-      page("pr", Kind.ENTITY, "project"), page("pr2", Kind.ENTITY, "project"));
-
-    var sections = OutlineFallback.byKind(pages);
-
-    assertThat(sections).extracting(Section::title)
-      .containsExactly("Projects", "Concepts", "Tools", "People", "Topics", "Code", "Other");
-    assertThat(sections.get(0).subjectIds()).containsExactly("pr", "pr2");
-    assertThat(OutlineFallback.byKind(List.of(page("to", Kind.ENTITY, "tool"))))
-      .extracting(Section::title).containsExactly("Tools");
-  }
 }

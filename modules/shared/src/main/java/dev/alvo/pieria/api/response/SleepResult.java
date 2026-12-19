@@ -50,7 +50,9 @@ public record SleepResult(String runId, String trigger, Instant sleptAt, int mem
 
   /**
    * @param subjects every subject the stage resolved
-   * @param pages    the subjects that are pages
+   * @param pages    the subjects that are pages: the curated topics, within the page budget
+   * @param curated  curation calls sent to the model this run, one per batch of candidates whose evidence moved
+   *                 since they were decided; 0 when every candidate kept its stored decision
    * @param outline  how the outline was refreshed: {@code model}, {@code fallback}, {@code kept}, or
    *                 {@code skipped} when the stage did not run
    * @param written  articles written, the Home article included; one a parallel write had already made
@@ -61,11 +63,11 @@ public record SleepResult(String runId, String trigger, Instant sleptAt, int mem
    * @param pending  stale or missing articles left for a later run
    * @param stopped  why writing stopped early: {@code model-unavailable} (the model is lost, or an article call
    *                 outlived {@code timeout-seconds}, since every later call would wait as long), {@code woke},
-   *                 {@code cancelled}, {@code failed} (resolution or the outline failed unexpectedly), or null
+   *                 {@code cancelled}, {@code failed} (resolution, curation or the outline failed unexpectedly), or null
    *                 when it did not
    */
-  public record Wiki(int subjects, int pages, String outline, int written, int failed, int pending,
+  public record Wiki(int subjects, int pages, int curated, String outline, int written, int failed, int pending,
                      String stopped) {
-    public static final Wiki SKIPPED = new Wiki(0, 0, "skipped", 0, 0, 0, null);
+    public static final Wiki SKIPPED = new Wiki(0, 0, 0, "skipped", 0, 0, 0, null);
   }
 }

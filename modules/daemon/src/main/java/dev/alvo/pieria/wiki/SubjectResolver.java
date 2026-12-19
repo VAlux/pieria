@@ -26,7 +26,6 @@ public final class SubjectResolver {
   private static final double MERGE_THRESHOLD = 0.5;
   private static final int MAX_TOKEN_FANOUT = 200;
   private static final double CLUSTER_ATTACH_SHARE = 0.7;
-  private static final double PARENT_SHARE = 0.5;
 
   private SubjectResolver() {}
 
@@ -41,13 +40,15 @@ public final class SubjectResolver {
     List<String> clusterIds = new ArrayList<>();
     List<String> synthesisIds = new ArrayList<>();
     Set<String> memoryIds = new TreeSet<>();
-    Set<String> keyTokens = Set.of();
     double prior;
     int places;
     double share;
-    State state = State.HIDDEN;
-    String parentId;
   }
+
+  /**
+   * Resolves the profile's entities and clusters into subjects ordered by prior descending, then id. Every subject
+   * leaves resolution {@code hidden} with no parent; curation decides which become pages.
+   */
 
   public static List<Subject> resolve(
       String profileId,
@@ -56,12 +57,10 @@ public final class SubjectResolver {
       List<Subject> previous,
       Map<String, String> sessionOf,
       int eligibleMemories,
-      int minPageSupport,
-      int maxPages) {
+      int minPageSupport) {
     List<Draft> drafts = entitySubjects(profileId, entities, previous);
     attachClusters(profileId, drafts, clusters, minPageSupport);
     measure(drafts, sessionOf, eligibleMemories);
-    assignStates(drafts, minPageSupport, maxPages);
 
     List<Subject> out = new ArrayList<>();
     for (Draft d : drafts) {
@@ -69,7 +68,7 @@ public final class SubjectResolver {
           new Subject(
               d.id, d.kind, d.title, d.aliases, d.entityType, d.entityIds,
               sorted(d.clusterIds), sorted(d.synthesisIds), d.memoryIds, d.memoryIds.size(),
-              d.prior, d.places, d.share, d.state, d.parentId, signature(d)));
+              d.prior, d.places, d.share, State.HIDDEN, null, signature(d)));
     }
     if (out.stream().map(Subject::id).distinct().count() != out.size()) {
       throw new IllegalStateException("duplicate subject id");
@@ -165,7 +164,6 @@ public final class SubjectResolver {
               .sorted()
               .toList();
       members.forEach(i -> d.memoryIds.addAll(kept.get(i).memoryIds()));
-      d.keyTokens = new HashSet<>(Arrays.asList(SubjectNames.key(canon.name()).split(" ")));
       d.id = Hash.hash128(profileId, "subject", canon.entityId());
       drafts.add(d);
       canonicalOf.put(d, canon.entityId());
@@ -272,7 +270,6 @@ public final class SubjectResolver {
       if (c.synthesisId() != null) {
         d.synthesisIds.add(c.synthesisId());
       }
-      d.keyTokens = new HashSet<>(Arrays.asList(SubjectNames.key(c.title()).split(" ")));
       drafts.add(d);
     }
   }
@@ -296,53 +293,7 @@ public final class SubjectResolver {
     }
   }
 
-  // ---- step 7: state and parent ----
-
-  private static void assignStates(List<Draft> drafts, int minPageSupport, int maxPages) {
-    List<Draft> eligible =
-        drafts.stream()
-            .filter(
-                d ->
-                    d.memoryIds.size()
-                        >= (d.kind == Kind.CODE ? 2 * minPageSupport : minPageSupport))
-            .sorted(Comparator.comparingDouble((Draft d) -> d.prior).reversed()
-                .thenComparing(d -> d.id))
-            .limit(Math.max(0, maxPages))
-            .toList();
-    eligible.forEach(d -> d.state = State.PAGE);
-
-    for (Draft d : drafts) {
-      if (d.state == State.PAGE) {
-        continue;
-      }
-      Draft parent = null;
-      double best = 0;
-      for (Draft p : eligible) {
-        double share = share(d.memoryIds, p.memoryIds);
-        if (share >= PARENT_SHARE && (share > best || (share == best && p.id.compareTo(parent.id) < 0))) {
-          parent = p;
-          best = share;
-        }
-      }
-      if (parent == null) {
-        for (Draft p : eligible) {
-          if (p.keyTokens.size() > d.keyTokens.size()
-              && p.keyTokens.containsAll(d.keyTokens)
-              && (parent == null
-                  || p.memoryIds.size() > parent.memoryIds.size()
-                  || (p.memoryIds.size() == parent.memoryIds.size() && p.id.compareTo(parent.id) < 0))) {
-            parent = p;
-          }
-        }
-      }
-      if (parent != null) {
-        d.state = State.GLOSSARY;
-        d.parentId = parent.id;
-      }
-    }
-  }
-
-  // ---- step 8: signature ----
+  // ---- step 7: signature ----
 
   private static String signature(Draft d) {
     return signature(d.memoryIds, d.synthesisIds);
