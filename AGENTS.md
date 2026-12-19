@@ -155,7 +155,10 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   (`derived_memories`, `memory_sources`, payload `derivedFrom`) and is labelled derived. A source
   filter admits a derived memory only if it admits every source behind it, and a synthesis is hidden
   while any of its sources is off, so `ownOnly` recall never returns one built from outside
-  content. Flipping a switch dirties or requeues the affected clusters and wiki pages. Wiki evidence
+  content. Flipping a switch dirties the clusters resting on that source or, when on, requeues its
+  memories for discovery; affected wiki articles go stale at the next wiki build. A cluster left with
+  fewer than three eligible originals, or resting on a hidden child, is dormant, not failed: its dirty
+  mark is cleared, its old synthesis stays hidden, and a later flip or new evidence wakes it. Wiki evidence
   and citations carry `source`, and pages expose `outsideSources`. Trace, task and code-summary
   memories still stay out. See
   `docs/superpowers/specs/2026-12-18-outside-content-in-clusters-and-wiki-design.md`.
@@ -181,6 +184,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | PUT | `/memories/{id}/attention` | Correct importance, date, pin or dismissal; the person's value always wins |
 | GET / POST | `/assessment/status`, `/assessment/reassess` | Assessment queue progress; re-queue the space as a task |
 | POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/phases/phase-20-drop-in-documents.md` |
+| PATCH | `/documents/{id}` | Change a document's settings: `synthesis` switches an outside document's memories into clusters and the wiki |
 | GET | `/wiki` | The wiki outline: the Home card and nested sections of page cards with their article state (`current`, `stale`, `absent`, `writing`) |
 | GET | `/wiki/status` | Subject, page and glossary counts, article states, last resolution, outline source and the pages being written |
 | GET | `/wiki/pages/{id}` | One page: its state (`page`, `glossary`, `hidden`), article Markdown, citations, aliases, glossary, related pages and parent; `home` is the Home page |
@@ -193,7 +197,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | GET | `/v1/models/providers/{id}/models` | Model names a provider lists |
 | GET / PUT | `/v1/models/slots`, `/v1/models/slots/{slot}` | `GET /v1/models/slots` reads the slots and what serves them; `PUT /v1/models/slots/{slot}` sets a primary and/or fallback (`clearFallback` removes the fallback) |
 | POST | `/v1/models/test` | One test call to a model on a saved, draft or edited provider |
-| various | `/sources`, `/v1/harvesters` | Harvest sources and installed harvesters; see `docs/phases/phase-16-knowledge-harvesters.md` |
+| various | `/sources`, `/v1/harvesters` | Harvest sources and installed harvesters (`PATCH /sources/{id}` takes `synthesis`, the clusters-and-wiki switch); see `docs/phases/phase-16-knowledge-harvesters.md` |
 
 The web console uses further read/control endpoints (memory search and paging, sessions, topic keys,
 daemon-wide audit and facets, task retry, provider test, restart, cluster links);

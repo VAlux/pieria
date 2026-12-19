@@ -102,8 +102,8 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
 
 The inputs are the subject entities and clusters at one snapshot:
 
-- `EntityStat(entityId, name, type, memoryIds)` for every entity with an edge to a visible,
-  visible memory (own or from a switched-on outside source) that is not a cluster, task or trace memory;
+- `EntityStat(entityId, name, type, memoryIds)` for every entity with an edge to a visible
+  memory (own or from a switched-on outside source) that is not a cluster, task or trace memory;
 - `ClusterStat(clusterId, title, synthesisId, memoryIds)` for active clusters.
 
 1. **Filter.** Drop an entity whose normalized name is shorter than 3 characters, is
