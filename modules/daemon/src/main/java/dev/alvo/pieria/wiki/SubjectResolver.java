@@ -9,6 +9,7 @@ import dev.alvo.pieria.wiki.WikiData.State;
 import dev.alvo.pieria.wiki.WikiData.Subject;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -344,8 +345,15 @@ public final class SubjectResolver {
   // ---- step 8: signature ----
 
   private static String signature(Draft d) {
+    return signature(d.memoryIds, d.synthesisIds);
+  }
+
+  /** The signature of a memory set (in its iteration order, sorted ids) and a set of synthesis ids. */
+  static String signature(Collection<String> memoryIds, Collection<String> synthesisIds) {
     return Hash.hash128(
-        String.join("\n", d.memoryIds), "|", String.join("\n", sorted(d.synthesisIds)));
+        String.join("\n", memoryIds),
+        "|",
+        String.join("\n", synthesisIds.stream().distinct().sorted().toList()));
   }
 
   // ---- helpers ----
