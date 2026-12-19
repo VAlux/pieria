@@ -82,7 +82,7 @@ public class ClusterGenerationService {
       if(detail.cluster().revision()!=expectedRevision) throw new ClusterConflictException("structure revision changed");
       if(!detail.cluster().state().equals("active")) throw new ClusterConflictException("cluster dissolved");
       List<Evidence> evidence=repo.evidence(profileId,clusterId,null);
-      if(evidence.size()<3) throw new IllegalArgumentException("at least three distinct originals required");
+      if(evidence.size()<3) throw new ClusterDormantException("at least three distinct originals required");
       if(runId!=null) {
         var run=repo.run(profileId,runId)
           .orElseThrow(() -> new ClusterConflictException("generation run unavailable"));
@@ -95,7 +95,7 @@ public class ClusterGenerationService {
       List<Child> children=new ArrayList<>();
       for(var member:detail.members()) if(member.kind().equals("cluster")) {
         var child=repo.synthesis(profileId,member.id(),null)
-          .orElseThrow(() -> new ClusterConflictException("child synthesis unavailable"));
+          .orElseThrow(() -> new ClusterDormantException("child synthesis unavailable"));
         children.add(new Child(member.id(),child.id(),child.claims()));
       }
       if(!children.isEmpty()) {

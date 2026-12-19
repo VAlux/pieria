@@ -6,6 +6,9 @@ import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryType;
+import dev.alvo.pieria.model.ModelGateway;
+import dev.alvo.pieria.model.usage.InferenceUsageSink;
+import dev.alvo.pieria.retrieval.model.RecallCandidate;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.slots.SlotRole;
@@ -27,6 +30,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -132,9 +136,92 @@ class SourceSwitchTests {
 
     assertThat(dirty()).containsExactly(group.id());
     assertThat(visible(group)).isFalse();
-    var evidence = store.readClusters(repo -> repo.evidence(profile, group.id(), store.temporalSnapshot(null, null)));
-    assertThat(evidence).hasSize(2).allMatch(item -> item.origin() == null);
-    assertThat(evidence.size()).isLessThan(3);
+  }
+
+  private final AtomicInteger syntheses = new AtomicInteger();
+
+  /** A model that would publish anything, counting every synthesis it is asked for. */
+  private ModelGateway countingModel() {
+    return new ModelGateway() {
+      @Override public float[] embed(String text) { return new float[] {1, 0, 0}; }
+      @Override public String synthesizeRecall(String query, List<RecallCandidate> candidates) { return ""; }
+      @Override public boolean validateClusterGroup(String title, String scope, List<ClusterRepository.Evidence> originals) { return true; }
+      @Override public boolean validateClusterClaim(String claim, List<String> originals) { return true; }
+      @Override public boolean validateClusterCoverage(String original, String claim) { return true; }
+      @Override public ClusterModelInput.Draft synthesizeCluster(ClusterModelInput input) {
+        syntheses.incrementAndGet();
+        InferenceUsageSink.current().recordServed(SERVED);
+        var ids = input.evidence().stream().map(ClusterRepository.Evidence::memoryId).toList();
+        return new ClusterModelInput.Draft("summary", List.of(new ClusterModelInput.DraftClaim("Facts.", ids, ids)));
+      }
+    };
+  }
+
+  /** Runs one worker slice of a sleep-triggered run and returns the run as it ended. */
+  private ClusterRepository.Run sleepRun() {
+    var run = store.writeClusters(repo -> repo.startRun(profile, "sleep"));
+    new ClusterWorker(store, new ClusterGenerationService(store, countingModel())).tick();
+    return store.readClusters(repo -> repo.run(profile, run.id())).orElseThrow();
+  }
+
+  private long discoveryWatermark() {
+    return jdbc.sql("SELECT COALESCE(MAX(last_event_id),-1) FROM cluster_discovery_state WHERE profile_id=?")
+      .param(profile).query(Long.class).single();
+  }
+
+  private List<String> workStatuses(String runId) {
+    return jdbc.sql("SELECT status FROM cluster_work_items WHERE run_id=? AND stage='regenerate'")
+      .param(runId).query(String.class).list();
+  }
+
+  @Test
+  void aClusterLeftWithTooFewEligibleOriginalsGoesDormantAndTheRunCompletes() {
+    var group = publishedMixed();
+    setSwitch(false);
+    listener.switched(profile, "jira-a", false);
+
+    var run = sleepRun();
+
+    assertThat(run.state()).isEqualTo("completed");
+    assertThat(discoveryWatermark()).isEqualTo(run.eventThrough());
+    assertThat(workStatuses(run.id())).containsExactly("dormant");
+    assertThat(syntheses).hasValue(0);
+    assertThat(dirty()).isEmpty();
+    assertThat(visible(group)).isFalse();
+
+    setSwitch(true);
+    listener.switched(profile, "jira-a", true);
+
+    assertThat(dirty()).containsExactly(group.id());
+    assertThat(visible(group)).isTrue();
+  }
+
+  @Test
+  void aParentWhoseChildSynthesisIsHiddenGoesDormantAndTheRunCompletes() {
+    var child = publishedMixed();
+    List<Member> more = List.of(own("own three"), own("own four"), own("own five"));
+    List<Member> parentMembers = new ArrayList<>(more);
+    parentMembers.add(new Member("cluster", child.id()));
+    var parent = store.writeClusters(c -> c.create(profile, "Parent", "parent scope", parentMembers, "test"));
+    List<String> originals = new ArrayList<>(store.readClusters(repo -> repo.evidence(profile, parent.id(), null))
+      .stream().map(ClusterRepository.Evidence::memoryId).toList());
+    var sources = originals.stream().map(id -> new ClusterRepository.Source(id,
+      jdbc.sql("SELECT id FROM assertion_revisions WHERE memory_id=?").param(id).query(String.class).single())).toList();
+    String fingerprint = store.readClusters(repo -> repo.fingerprint(profile, parent.id()));
+    store.writeClusters(repo -> repo.publish(profile, parent.id(), parent.revision(), fingerprint, "Parent facts.",
+      List.of(new ClusterRepository.Claim("Parent facts.", sources, sources)), "fake-large", "v1", "{}", "test", SERVED));
+    jdbc.sql("DELETE FROM cluster_dirty").update();
+    setSwitch(false);
+    listener.switched(profile, "jira-a", false);
+    assertThat(dirty()).containsExactlyInAnyOrder(child.id(), parent.id());
+
+    var run = sleepRun();
+
+    assertThat(run.state()).isEqualTo("completed");
+    assertThat(discoveryWatermark()).isEqualTo(run.eventThrough());
+    assertThat(workStatuses(run.id())).containsExactly("dormant", "dormant");
+    assertThat(syntheses).hasValue(0);
+    assertThat(dirty()).isEmpty();
   }
 
   @Test

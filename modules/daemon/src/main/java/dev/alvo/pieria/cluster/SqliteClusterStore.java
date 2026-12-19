@@ -1058,7 +1058,8 @@ public final class SqliteClusterStore implements ClusterRepository {
       .param(itemId).query((r,n)->new String[]{r.getString(1),r.getString(2)}).single();
     jdbc.sql("UPDATE cluster_work_items SET status=?,output=?,attempts=attempts+1 WHERE id=?")
       .params(status.equals("deferred")?"pending":status,detail,itemId).update();
-    if(status.equals("published")) jdbc.sql("DELETE FROM cluster_dirty WHERE cluster_id=? AND profile_id=(SELECT profile_id FROM cluster_runs WHERE id=?)")
+    // A dormant cluster is settled too: a source switched back on or new evidence dirties it again.
+    if(status.equals("published") || status.equals("dormant")) jdbc.sql("DELETE FROM cluster_dirty WHERE cluster_id=? AND profile_id=(SELECT profile_id FROM cluster_runs WHERE id=?)")
       .params(item[1],item[0]).update();
     auditRun(item[0],item[1],"regeneration",Map.of("status",status,"detail",detail));
   }

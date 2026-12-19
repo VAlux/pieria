@@ -66,6 +66,8 @@ public class ClusterWorker {
             status="published";detail=item.clusterId();published++;break;
           } catch(ClusterConflictException e) {
             status="deferred";detail=e.getMessage();break;
+          } catch(ClusterDormantException e) {
+            status="dormant";detail=e.getMessage();break;
           } catch(RuntimeException e) {
             detail=e.toString();
             if(attempt==2) log.warn("cluster regeneration failed item={}",item.itemId(),e);
@@ -124,12 +126,14 @@ public class ClusterWorker {
                 try {
                   generation.generateForProfileId(run.profileId(),cluster.id(),cluster.revision(),run.id(),workerId,null);
                   published++;status="published";detail=cluster.id();break;
-                } catch(ClusterConflictException e) { throw e; }
+                } catch(ClusterConflictException|ClusterDormantException e) { throw e; }
                 catch(RuntimeException e) { if(attempt==2) throw e; }
               }
             } else detail="all candidate edges manually excluded";
           } catch(ClusterConflictException e) {
             status="deferred";detail=e.getMessage();
+          } catch(ClusterDormantException e) {
+            status="dormant";detail=e.getMessage();
           } catch(RuntimeException e) {
             status="failed";detail=e.toString();
             log.warn("cluster topic generation failed profile={} key={}",run.profileId(),topic.key(),e);
