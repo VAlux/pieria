@@ -41,10 +41,12 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
 - **Pages are subjects, not keys.** A subject is a group of graph entities that name the same
   thing, merged deterministically in Java. Active clusters attach to a subject or become one.
   A subject becomes a page only if it has enough support (at least `minPageSupport`, default 5,
-  distinct memories) and the small model keeps it as a topic in the curation phase. The page
+  distinct memories) and the big slot decides it is a `topic` in the curation phase. The page
   count is capped by a budget of `round(sqrt(eligible memories))`, at least 8 and at most
-  `maxPages` (default 80). Other subjects become glossary entries on a parent page or stay
-  searchable only. See the
+  `maxPages` (default 80). A page over the budget becomes a glossary entry under its nearest
+  kept page by centroid, else hidden. A `child` is a glossary entry on its topic's page. Dropped
+  and undecided candidates are hidden, and so are subjects that are not candidates unless a page
+  holds at least half of their memories. Hidden subjects stay searchable. See the
   [design](../superpowers/specs/2026-12-18-wiki-topic-curation-design.md). Generic names and
   CLI flags never become subjects. `topic_key` plays no part in the structure.
 - **Navigation is an outline written once per profile.** One big-slot call turns the page
@@ -52,10 +54,12 @@ The Phase 15 wiki never produced an article on any profile. The live store on 20
   dropped, every page is placed exactly once, and leftovers go to "Other topics". It is
   regenerated only when the page set drifts more than `outlineDrift` (default 0.2, as
   page-set Jaccard below 0.8) from the page set the outline was generated for, which stays the
-  baseline while smaller changes place new pages deterministically beside their most
-  co-occurring page. With no model, a fallback outline (one section, "Topics", with every page
-  by prior) keeps the wiki navigable; the next refresh tries the model again.
-  `POST /wiki/build?force=true` forces regeneration. The prompt holds the pages with the highest prior that fit `inputTokens`; reconciliation places the rest.
+  baseline while smaller changes place each new page deterministically in the section of its
+  first related page: its nearest page by centred centroid, cosine at least 0.3. With no model,
+  a fallback outline (one section, "Topics", with every page by prior) keeps the wiki
+  navigable; the next refresh tries the model again. `POST /wiki/build?force=true` asks the
+  model again about every curation candidate and forces regeneration. The prompt holds the
+  pages with the highest prior that fit `inputTokens`; reconciliation places the rest.
   A **Home** article summarises the profile.
 - **Articles are Markdown, written from gathered evidence.** Evidence is the subject's own
   memories plus an `EVIDENCE`-tier recall on its title and aliases, limited to the profile's
@@ -155,22 +159,32 @@ Curation runs between subject resolution and the outline. The stage order is sub
 - **Hints.** For each candidate: up to 5 centroid neighbours (centred cosine of at least 0.3)
   and 3 memory samples of at most 240 characters. Samples from an outside source carry their
   `source` label.
-- **Decisions.** `TopicCurator` asks the small model for one decision per candidate: keep
+- **Decisions.** `TopicCurator` asks the big slot for one decision per candidate: keep
   (optionally under a new title), merge into another topic, child of another topic, or drop,
-  each with a short reason. `CurationValidator` checks the reply. Decisions are stored in
-  `wiki_curation`.
+  each with a short reason. `CurationValidator` checks the reply and cuts the reason to one
+  line of at most 300 characters. Decisions are stored in `wiki_curation`.
 - **Batches.** `curationBatch` (default 40) candidates per call, shrunk to fit `inputTokens`.
-  Each batch prompt lists up to 150 already kept topics under their decided titles. A failed
-  batch ends curation for the run. It never stops article writing.
+  A candidate whose prompt alone never fits is skipped with a warning. Each batch prompt lists
+  up to 150 already kept topics under their decided titles. A batch whose reply fails
+  validation is retried once at half its size, its front half by prior; when that half
+  succeeds, the run goes on. A lost model, a timeout or a failed retry ends curation for the
+  run, and `wake` is polled before each batch, so an automatic sleep yields between batches.
+  Decisions saved before the stop stay. Curation never stops article writing.
 - **Re-ask.** A candidate is asked again when it has no decision, its support is 1.5x or more
-  its support at decision time, its names changed, its decision is older than `recurateDays`
-  (default 30) or has no timestamp, its target is gone, or the build is forced.
-- **Apply.** `Curation.apply` follows merge, child and drop chains. The memories of a child
-  join its parent's page. The budget keeps the highest-prior pages. Each page over the budget
-  becomes a glossary entry under the nearest page and adds no memories to it. When no kept page
-  is near enough, it becomes hidden.
-- **Result.** `SleepResult.Wiki.curated` is the number of candidates sent to the model in this
-  run. `POST /wiki/build` reports it too.
+  its support at decision time, its raw name or aliases changed (compared lowercased), its
+  decision is older than `recurateDays` (default 30) or has no timestamp, its target is gone, or
+  the build is forced.
+- **Apply.** `Curation.apply` follows merge, child and drop chains. The memories of a child join
+  its parent's page. A topic or child whose decision gave it a new title keeps its raw name as
+  an alias, so search still finds it by the old name, and `wiki_subjects.name` keeps that raw
+  name beside the shown title. The budget keeps the highest-prior pages. Each page over the
+  budget becomes a glossary entry under the nearest page and adds no memories to it. When no
+  kept page is near enough, it becomes hidden.
+- **Result.** `SleepResult.Wiki.curated` is the number of distinct candidates sent to the model
+  in this run. When curation stops early, `stopped` is `model-unavailable`, `invalid-curation`
+  or `woke`, unless the article loop then stops for a reason of its own. A first run with no
+  model therefore reports 0 pages and `model-unavailable`. `POST /wiki/build` reports both in
+  its task result.
 
 ### Outline
 
@@ -218,6 +232,9 @@ and a trigger `wiki_forget` on `memories.forgotten` going from 0 to 1. A subject
 newest article; the articles of vanished subjects are dropped when subjects are replaced, and an
 unchanged subject set is not rewritten.
 
+V22 recreates `wiki_subjects` with the raw resolved `name` beside the shown `title`, and with
+`prior`, `places` and `share`, and adds `wiki_curation` for the stored decisions.
+
 ### REST (`/v1/profiles/{name}/wiki`)
 
 | Method | Path | Purpose |
@@ -226,11 +243,17 @@ unchanged subject set is not rewritten.
 | GET | `/status` | Counts, last resolution, outline source, pages being written |
 | GET | `/pages/{id}` | Article Markdown, citations, aliases, glossary, related, parent |
 | POST | `/pages/{id}/write` | Write or rewrite one page as a task (optional `use`); 409 `not_a_page` or `no_outline` |
-| POST | `/build` | Run the wiki stage now as a task (optional `articles` limit, optional `force`) |
+| POST | `/build` | Run the wiki stage now as a task (optional `articles` limit; optional `force` re-asks every curation candidate and regenerates the outline) |
 | GET | `/search?q=&limit=` | Subjects by title or alias, plus subjects of matching memories |
-| GET | `/curation` | Every curation candidate with its decision and reason; 404 `wiki_disabled` when the wiki is off for the profile |
+| GET | `/curation` | Every curation candidate with its decision, reason and resulting state; no entries when the wiki is off for the profile |
 
-The console's wiki page has a "Why these topics?" toggle that shows this list.
+The console's wiki page has a "Why these topics?" toggle, shown while the wiki is on, that opens
+this list. Each entry carries the shown title and the raw `name`, the decision, and the result:
+the stored `state` (`page`, `glossary` or `hidden`) with `parentId` and `parentTitle`, so a topic
+pushed over the budget, or a merge or child whose chain ended undecided, shows what became of it.
+An entry is `waiting` when it has no decision, or its decision is older than `recurateDays`, has
+no time, or points at a subject that is no longer a candidate. Support growth and name changes
+cannot be told from the stored, curated subjects, so those show as decided until the next run.
 
 ### Configuration (`pieria.wiki.*`)
 

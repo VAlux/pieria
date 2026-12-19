@@ -104,9 +104,13 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   `POST /wiki/build` runs the same stage on demand, and no worker or change log watches the store.
   A lost model ends the writing as `model-unavailable` and never fails the sleep. Pages are
   subjects: graph entities merged in Java by `SubjectResolver`, with `topic_key` playing no part.
-  A subject is a page only with at least `minPageSupport` distinct memories and a keep decision from
-  the small model's curation phase, within a budget of `round(sqrt(eligible))` clamped to 8..`maxPages`
-  (default 80); the rest become glossary entries. Generic names never become subjects. One big-slot
+  A subject is a page only with at least `minPageSupport` distinct memories and a `topic` decision
+  from the big slot's curation phase, within a budget of `round(sqrt(eligible))` clamped to
+  8..`maxPages` (default 80). A page over the budget becomes a glossary entry under the nearest kept
+  page by centroid, else hidden; dropped and undecided candidates are hidden too. A renamed topic
+  or child keeps its raw name as an alias. Curation polls `wake` before each batch, retries a batch
+  whose reply fails validation once at half its size, and reports why it stopped in the result's
+  `stopped` without ever stopping the writing. Generic names never become subjects. One big-slot
   call writes the outline, which Java validates and regenerates only when the page set drifts past
   `outlineDrift`; without a model the fallback is a single "Topics" section with every page by
   prior. Each run writes Home when stale, then up to `articlesPerRun`
@@ -192,8 +196,8 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | GET | `/wiki/status` | Subject, page and glossary counts, article states, last resolution, outline source and the pages being written |
 | GET | `/wiki/pages/{id}` | One page: its state (`page`, `glossary`, `hidden`), article Markdown, citations, aliases, glossary, related pages and parent; `home` is the Home page |
 | POST | `/wiki/pages/{id}/write` | Write or rewrite one page as a `wiki-write` task (optional `use`); a second request for the same page returns the running task; 409 `not_a_page` for a glossary or hidden subject, 409 `no_outline` for Home before any outline |
-| GET | `/wiki/curation` | Every curation candidate with its decision and reason |
-| POST | `/wiki/build` | Run the wiki stage now as a `wiki-build` task (optional `articles` limit, 0 to 500; `force=true` regenerates the outline) |
+| GET | `/wiki/curation` | Every curation candidate with its decision, reason and resulting state; no entries while the wiki is off |
+| POST | `/wiki/build` | Run the wiki stage now as a `wiki-build` task (optional `articles` limit, 0 to 500; `force=true` asks the model again about every curation candidate and regenerates the outline) |
 | GET | `/wiki/search?q=&limit=` | Subjects by title or alias, plus the subjects of matching memories, as page cards (limit 1 to 50) |
 | GET | `/v1/document-formats` | Formats the daemon can read |
 | GET / POST | `/v1/models/providers` | List saved model providers (never with a key) / add one |
