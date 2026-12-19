@@ -26,6 +26,48 @@ public final class WikiPrompts {
   }
 
   /**
+   * The curation prompt: the topics kept so far as {id, title}, and each candidate of {@code batch} with its
+   * measures, neighbours and samples. Field order is fixed so the prompt is deterministic; the extractor's entity
+   * type never reaches it.
+   */
+  public static String curation(String profileName, List<Subject> kept, List<Subject> batch,
+                                Map<String, WikiData.Hint> hints) {
+    List<Map<String, Object>> keptData = kept.stream().map(s -> {
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("id", s.id());
+      out.put("title", s.title());
+      return out;
+    }).toList();
+    List<Map<String, Object>> candidates = batch.stream().map(s -> {
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("id", s.id());
+      out.put("title", s.title());
+      out.put("kind", s.kind().wire());
+      out.put("aliases", s.aliases().stream().limit(5).toList());
+      out.put("support", s.support());
+      out.put("places", s.places());
+      out.put("share", s.share());
+      WikiData.Hint hint = hints.get(s.id());
+      out.put("neighbours", hint == null ? List.of() : hint.neighbours().stream().map(n -> {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", n.id());
+        m.put("title", n.title());
+        m.put("similarity", n.similarity());
+        return m;
+      }).toList());
+      out.put("samples", hint == null ? List.of() : hint.samples().stream().map(x -> {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("content", x.content());
+        if (x.source() != null) m.put("source", x.source());
+        return m;
+      }).toList());
+      return out;
+    }).toList();
+    return PromptTemplateLoader.render("wiki-curate", Map.of("profile", profileName,
+      "kept", JSON.writeValueAsString(keptData), "candidates", JSON.writeValueAsString(candidates)));
+  }
+
+  /**
    * The article prompt for {@code input}; every evidence item's content reaches it verbatim, JSON-escaped, with
    * only its ref, type, origin and validity dates beside it.
    */

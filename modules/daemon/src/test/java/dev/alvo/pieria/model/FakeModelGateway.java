@@ -78,6 +78,16 @@ public class FakeModelGateway implements ModelGateway {
   /** The reply {@link #writeWikiOutline} returns; {@code null} makes it throw {@link ModelUnavailableException}. */
   public String outlineReply;
 
+  /**
+   * The reply {@link #writeWikiCuration} returns; {@code null} (the default) decides every candidate in the
+   * prompt a {@code topic}, and a reply of {@code "unavailable"} is not special, so set a {@link #curationFailure}
+   * to make it throw.
+   */
+  public String curationReply;
+
+  /** When true, {@link #writeWikiCuration} throws {@link ModelUnavailableException}. */
+  public boolean curationFailure;
+
   /** Replies {@link #writeWikiArticle} returns first, in order. */
   public final java.util.Deque<String> articleReplies = new java.util.concurrent.ConcurrentLinkedDeque<>();
 
@@ -426,6 +436,33 @@ public class FakeModelGateway implements ModelGateway {
       throw new ModelUnavailableException("fake wiki outline is unavailable");
     }
     return outlineReply;
+  }
+
+  @Override
+  public String writeWikiCuration(String prompt) {
+    failIfUnavailable();
+    prompts.add(prompt);
+    recordServed(dev.alvo.pieria.model.slots.Slot.BIG);
+    if (curationFailure) {
+      throw new ModelUnavailableException("fake wiki curation is unavailable");
+    }
+    if (curationReply != null) {
+      return curationReply;
+    }
+    int at = prompt.indexOf("Candidates (JSON):");
+    var ids = new java.util.ArrayList<String>();
+    var reply = new StringBuilder("{\"decisions\":[");
+    if (at >= 0) {
+      var candidates = new tools.jackson.databind.ObjectMapper().readTree(prompt.substring(at + 18).strip());
+      for (var node : candidates) {
+        ids.add(node.get("id").asString());
+      }
+    }
+    for (int i = 0; i < ids.size(); i++) {
+      reply.append(i == 0 ? "" : ",").append("{\"id\":\"").append(ids.get(i))
+        .append("\",\"action\":\"topic\",\"reason\":\"fake\"}");
+    }
+    return reply.append("]}").toString();
   }
 
   @Override

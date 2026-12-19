@@ -1304,6 +1304,11 @@ public class OpenAiModelGateway implements ModelGateway {
   }
 
   @Override
+  public String writeWikiCuration(String prompt) {
+    return wikiCall("writeWikiCuration", prompt, null);
+  }
+
+  @Override
   public String writeWikiArticle(String prompt, int maxTokens) {
     return wikiCall("writeWikiArticle", prompt, maxTokens);
   }

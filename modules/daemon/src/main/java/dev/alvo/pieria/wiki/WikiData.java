@@ -70,6 +70,21 @@ public final class WikiData {
   /** The evidence a curation prompt carries for one candidate. */
   public record Hint(String id, List<Neighbour> neighbours, List<Sample> samples) {}
 
+  /**
+   * A stored curation decision. {@code action} is {@code topic}, {@code merge}, {@code child} or {@code drop};
+   * {@code intoId} names the target of a merge or child.
+   */
+  public record Decision(
+      String subjectId,
+      String action,
+      String title,
+      String intoId,
+      String reason,
+      int support,
+      String namesHash,
+      Instant decidedAt,
+      ServedBy generatedBy) {}
+
   /** A memory read for sampling; {@code source} is the rendered outside-source label, null for the person's own. */
   public record SampleMemory(String id, String content, Instant createdAt, String source) {}
 

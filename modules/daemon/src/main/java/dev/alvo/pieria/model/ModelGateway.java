@@ -35,6 +35,11 @@ public interface ModelGateway {
     throw new UnsupportedOperationException("Wiki outline unavailable");
   }
 
+  /** One big-slot call that decides which wiki topic candidates become pages; returns the raw reply. */
+  default String writeWikiCuration(String prompt) {
+    throw new UnsupportedOperationException("Wiki curation unavailable");
+  }
+
   /** One big-slot call that writes one wiki article within {@code maxTokens}; returns the raw reply. */
   default String writeWikiArticle(String prompt, int maxTokens) {
     throw new UnsupportedOperationException("Wiki article unavailable");
