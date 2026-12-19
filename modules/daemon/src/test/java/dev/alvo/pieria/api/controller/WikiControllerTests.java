@@ -158,10 +158,59 @@ class WikiControllerTests {
       .andExpect(jsonPath("$.entries[?(@.title == 'Kafka')].waiting").value(org.hamcrest.Matchers.contains(false)));
   }
 
-  @Test void curationIs404WhenTheWikiIsDisabled() throws Exception {
+  @Test void curationIsEmptyWhenTheWikiIsDisabled() throws Exception {
     start(false);
 
-    mvc.perform(get(BASE + "/curation")).andExpect(status().isNotFound());
+    mvc.perform(get(BASE + "/curation")).andExpect(status().isOk()).andExpect(jsonPath("$.entries", hasSize(0)));
+  }
+
+  @Test void curationShowsWhatEachSubjectBecame() throws Exception {
+    start(true);
+    fx.seedThreeTools();
+    String kafka = fx.id("kafka");
+    model.curationReply = "{\"decisions\":[" + decision(kafka, "topic", null, "central")
+      + "," + decision(fx.id("postgres"), "child", kafka, "part of it")
+      + "," + decision(fx.id("redis"), "merge", kafka, "same family") + "]}";
+    model.outlineReply = "{\"sections\":[{\"title\":\"Infra\",\"subjects\":[\"" + kafka + "\"]}]}";
+    fx.runStage(0);
+
+    mvc.perform(get(BASE + "/curation"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.entries[?(@.title == 'Kafka')].state").value(org.hamcrest.Matchers.contains("page")))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Kafka')].parentId").value(org.hamcrest.Matchers.contains(nullValue())))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Postgres')].state").value(org.hamcrest.Matchers.contains("glossary")))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Postgres')].parentId").value(org.hamcrest.Matchers.contains(kafka)))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Postgres')].parentTitle").value(org.hamcrest.Matchers.contains("Kafka")))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Redis')].state").value(org.hamcrest.Matchers.contains("hidden")));
+  }
+
+  @Test void aStaleOrDanglingDecisionIsWaiting() throws Exception {
+    start(true);
+    fx.seedThreeTools();
+    String kafka = fx.id("kafka");
+    String postgres = fx.id("postgres");
+    model.curationReply = "{\"decisions\":[" + decision(kafka, "topic", null, "central")
+      + "," + decision(postgres, "topic", null, "central") + "," + decision(fx.id("redis"), "topic", null, "central") + "]}";
+    model.outlineReply = fx.outlineReply();
+    fx.runStage(0);
+    var stored = fx.store.<java.util.Map<String, dev.alvo.pieria.wiki.WikiData.Decision>>readWiki(w -> w.decisions(fx.profile));
+    var old = stored.get(kafka);
+    var dangling = stored.get(postgres);
+    fx.store.writeWiki(w -> {
+      w.saveDecisions(fx.profile, java.util.List.of(
+        new dev.alvo.pieria.wiki.WikiData.Decision(kafka, old.action(), old.title(), null, old.reason(), old.support(),
+          old.namesHash(), java.time.Instant.now().minus(java.time.Duration.ofDays(31)), old.generatedBy()),
+        new dev.alvo.pieria.wiki.WikiData.Decision(postgres, "merge", null, "gone", dangling.reason(),
+          dangling.support(), dangling.namesHash(), java.time.Instant.now(), dangling.generatedBy())));
+      return null;
+    });
+
+    mvc.perform(get(BASE + "/curation"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.entries[?(@.title == 'Kafka')].waiting").value(org.hamcrest.Matchers.contains(true)))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Kafka')].action").value(org.hamcrest.Matchers.contains("topic")))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Postgres')].waiting").value(org.hamcrest.Matchers.contains(true)))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Redis')].waiting").value(org.hamcrest.Matchers.contains(false)));
   }
 
   @Test void disabledWikiReturns409OnBuildAndWriteAndEnabledFalseOnReads() throws Exception {

@@ -98,10 +98,12 @@ export function WikiPage() {
       <PageHeader crumb={crumb} title="Wiki" actions={<WikiSearch profile={profile} onOpen={open} />} />
       <Banner profile={profile} status={status.data} empty={Boolean(data) && data!.sections.length === 0}
         onBuild={taskId => setWatched({ taskId, pageId: null })} building={watched !== null && watched.pageId === null} />
-      <button type="button" className={styles.curationLink} aria-expanded={curation} onClick={() => setCuration(c => !c)}>
-        Why these topics?
-      </button>
-      {curation && <CurationList profile={profile} />}
+      {data?.enabled && (
+        <button type="button" className={styles.curationLink} aria-expanded={curation} onClick={() => setCuration(c => !c)}>
+          Why these topics?
+        </button>
+      )}
+      {curation && data?.enabled && <CurationList profile={profile} />}
       <div className={styles.layout}>
         <Outline profile={profile} overview={data} current={pageId} />
         <Article key={pageId} profile={profile} pageId={pageId}

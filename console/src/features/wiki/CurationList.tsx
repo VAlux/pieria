@@ -12,7 +12,11 @@ type Filter = (typeof FILTERS)[number];
 const matches = (entry: WikiCurationEntry, filter: Filter) =>
   filter === 'all' || (filter === 'waiting' ? entry.waiting : entry.action === filter);
 
-/** Every curation candidate and decision, by prior, with the model's reason for each. */
+/** What the subject became after the budget and every merge and child chain: page, glossary under a page, or hidden. */
+const result = (entry: WikiCurationEntry) =>
+  entry.state === 'glossary' && entry.parentTitle ? `glossary under ${entry.parentTitle}` : entry.state;
+
+/** Every curation candidate and decision, by prior, with the model's reason and what it led to. */
 export function CurationList({ profile }: { profile: string }) {
   const [filter, setFilter] = useState<Filter>('all');
   const curation = useQuery({ queryKey: qk.wikiCuration(profile), queryFn: ({ signal }) => wikiCuration(profile, signal) });
@@ -33,8 +37,8 @@ export function CurationList({ profile }: { profile: string }) {
           <table className={styles.table}>
             <thead>
               <tr>
-                <th scope="col">Title</th><th scope="col">Decision</th><th scope="col">Decided title</th>
-                <th scope="col">Into</th><th scope="col">Reason</th><th scope="col">Support</th>
+                <th scope="col">Title</th><th scope="col">Decision</th><th scope="col">Result</th>
+                <th scope="col">Decided title</th><th scope="col">Into</th><th scope="col">Reason</th><th scope="col">Support</th>
                 <th scope="col">Places</th><th scope="col">Share</th>
               </tr>
             </thead>
@@ -43,12 +47,13 @@ export function CurationList({ profile }: { profile: string }) {
                 <tr key={e.id}>
                   <td>{e.title}{e.name !== e.title && <span className={styles.note}> renamed from {e.name}</span>}</td>
                   <td>{e.waiting ? 'waiting' : e.action}</td>
+                  <td>{result(e)}</td>
                   <td>{e.decidedTitle ?? ''}</td>
                   <td>{e.intoTitle ?? ''}</td>
                   <td>{e.reason ?? ''}</td>
                   <td>{e.support}</td>
                   <td>{e.places}</td>
-                  <td>{e.share.toFixed(2)}</td>
+                  <td>{e.share.toFixed(1)}%</td>
                 </tr>
               ))}
             </tbody>

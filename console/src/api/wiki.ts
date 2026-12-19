@@ -125,10 +125,15 @@ export interface WikiCurationEntry {
   intoTitle: string | null;
   reason: string | null;
   decidedAt: string | null;
+  /** True while the subject is due a new decision: none yet, or one that is too old or points at a non-candidate. */
   waiting: boolean;
+  /** What the subject became after the page budget and every merge and child chain. */
+  state: 'page' | 'glossary' | 'hidden';
+  parentId: string | null;
+  parentTitle: string | null;
 }
 
-/** Why the wiki's topics are what they are, by prior; 404 `wiki_disabled` while the wiki is off. */
+/** Why the wiki's topics are what they are, by prior; no entries while the wiki is off. */
 export function wikiCuration(profile: string, signal?: AbortSignal): Promise<{ entries: WikiCurationEntry[] }> {
   return request<{ entries: WikiCurationEntry[] }>(profilePath(profile, '/wiki/curation'), { signal });
 }

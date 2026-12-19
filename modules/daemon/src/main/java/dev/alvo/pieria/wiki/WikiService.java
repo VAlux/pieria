@@ -25,6 +25,8 @@ import dev.alvo.pieria.wiki.WikiData.Outline;
 import dev.alvo.pieria.wiki.WikiData.State;
 import dev.alvo.pieria.wiki.WikiData.Subject;
 import dev.alvo.pieria.wiki.WikiData.VisibleMemory;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -287,31 +289,36 @@ public class WikiService {
   /**
    * Which stored subjects became topics and why: every subject with a decision, plus the stored subjects that
    * would be curation candidates now (the stage's own rule, over the stored support, which for a topic that took
-   * in merged subjects is the merged support), by prior. A candidate without a decision is waiting; a decision
-   * that is stale but not yet re-asked is still shown as decided.
-   *
-   * @throws WikiException 404 {@code wiki_disabled}
+   * in merged subjects is the merged support), by prior, each with the state it ended in. A candidate is waiting
+   * when it has no decision, or its decision is older than {@code recurateDays}, has no time, or points at a
+   * subject that is no longer a candidate. Support growth and name changes cannot be told from the stored, curated
+   * subjects, so such a decision is still shown as decided until the next run asks again. No entries while the wiki
+   * is off.
    */
   public WikiCurationResponse curation(String name) {
     Profile profile = profile(name);
     var cfg = config.resolve(profile.id()).wiki();
-    if (!cfg.enabled()) throw new WikiException(404, "wiki_disabled");
+    if (!cfg.enabled()) return new WikiCurationResponse(List.of());
     record Read(List<Subject> subjects, Map<String, Decision> decisions) {}
     Read read = store.readWiki(w -> new Read(w.subjects(profile.id()), w.decisions(profile.id())));
     Map<String, Subject> byId = new HashMap<>();
     read.subjects().forEach(s -> byId.put(s.id(), s));
     Set<String> candidates = WikiStage.candidates(read.subjects(), cfg.minPageSupport(), cfg.curationCandidates())
       .stream().map(Subject::id).collect(Collectors.toSet());
+    Instant expired = Instant.now().minus(Duration.ofDays(cfg.recurateDays()));
     List<WikiCurationResponse.Entry> entries = read.subjects().stream()
       .filter(s -> read.decisions().containsKey(s.id()) || candidates.contains(s.id()))
       .sorted(Comparator.comparingDouble(Subject::prior).reversed().thenComparing(Subject::id))
       .map(s -> {
         Decision d = read.decisions().get(s.id());
         Subject into = d == null || d.intoId() == null ? null : byId.get(d.intoId());
-        return new WikiCurationResponse.Entry(s.id(), s.title(), s.name(), s.prior(), s.support(), s.places(), s.share(),
-          d == null ? null : d.action(), d == null ? null : d.title(), d == null ? null : d.intoId(),
+        Subject parent = s.parentId() == null ? null : byId.get(s.parentId());
+        boolean waiting = d == null || d.decidedAt() == null || d.decidedAt().isBefore(expired)
+          || (d.intoId() != null && !candidates.contains(d.intoId()));
+        return new WikiCurationResponse.Entry(s.id(), s.title(), s.name(), s.prior(), s.support(), s.places(),
+          s.share(), d == null ? null : d.action(), d == null ? null : d.title(), d == null ? null : d.intoId(),
           into == null ? null : into.title(), d == null ? null : d.reason(), d == null ? null : d.decidedAt(),
-          d == null);
+          waiting, s.state().wire(), s.parentId(), parent == null ? null : parent.title());
       }).toList();
     return new WikiCurationResponse(entries);
   }

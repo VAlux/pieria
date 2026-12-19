@@ -46,7 +46,8 @@ describe('WikiPage', () => {
     show({
       '/v1/profiles/p/wiki/pages/s1': page(storage),
       '/v1/profiles/p/wiki/curation': { entries: [{ id: 'k', title: 'Kafka', name: 'Kafka', prior: 1, support: 5, places: 2, share: 0.5, action: 'topic',
-        decidedTitle: null, intoId: null, intoTitle: null, reason: 'central', decidedAt: null, waiting: false }] }
+        decidedTitle: null, intoId: null, intoTitle: null, reason: 'central', decidedAt: null, waiting: false, state: 'page',
+        parentId: null, parentTitle: null }] }
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Why these topics?' }));
     expect(await screen.findByText('central')).toBeInTheDocument();
@@ -196,5 +197,13 @@ describe('WikiPage', () => {
     renderAt('/p/:profile/wiki/:pageId?', '/p/p/wiki', <WikiPage />);
     expect(await screen.findByText(/wiki is off/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Build wiki' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Why these topics?' })).toBeNull();
+  });
+
+  it('offers "Why these topics?" only once the overview says the wiki is on', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>(() => {}));
+    renderAt('/p/:profile/wiki/:pageId?', '/p/p/wiki', <WikiPage />);
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Why these topics?' })).toBeNull();
   });
 });
