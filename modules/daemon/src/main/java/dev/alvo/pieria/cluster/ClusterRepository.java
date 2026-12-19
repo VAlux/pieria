@@ -94,6 +94,8 @@ public interface ClusterRepository {
    * memories, and when {@code on} queues those memories for discovery again. Safe to repeat.
    */
   void sourceSwitched(String profileId, String sourceId, boolean on);
+  /** The profile's switched-on outside sources, whose memories discovery may group. */
+  java.util.Set<String> synthesisSources(String profileId);
   List<Run> activateDueBoundaries(java.time.Instant now);
   Map<String,Object> exportProfile(String profileId);
   void deleteProfile(String profileId);

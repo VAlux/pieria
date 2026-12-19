@@ -22,6 +22,8 @@ class ClusterDiscoveryServiceTests {
     MemoryStore store = org.mockito.Mockito.mock(MemoryStore.class);
     org.mockito.Mockito.when(store.atSourceFilter(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
       .thenAnswer(invocation -> ((java.util.function.Supplier<?>) invocation.getArgument(1)).get());
+    // No outside source is switched on.
+    org.mockito.Mockito.doReturn(java.util.Set.of()).when(store).readClusters(org.mockito.ArgumentMatchers.any());
     return store;
   }
 

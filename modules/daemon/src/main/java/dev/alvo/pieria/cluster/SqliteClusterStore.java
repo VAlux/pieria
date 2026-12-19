@@ -936,6 +936,10 @@ public final class SqliteClusterStore implements ClusterRepository {
       .query(String.class).list();
   }
 
+  @Override public Set<String> synthesisSources(String profileId) {
+    return SynthesisEligibility.enabledSources(jdbc,profileId);
+  }
+
   @Override public void sourceSwitched(String profileId,String sourceId,boolean on) {
     jdbc.sql("""
       INSERT INTO cluster_dirty(profile_id,cluster_id,reason,recorded_at)

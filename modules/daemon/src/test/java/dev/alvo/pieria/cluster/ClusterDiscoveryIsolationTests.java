@@ -49,6 +49,40 @@ class ClusterDiscoveryIsolationTests {
     return store.insertMemory(profile, Memory.of(MemoryType.EVENT, content, "fixture", null, payload));
   }
 
+  private void source(String id, int synthesis) {
+    JdbcClient.create(dataSource).sql("INSERT INTO harvest_sources(id,profile_id,harvester_id,config_json,mode,"
+        + "interval_seconds,status,next_run_at,created_at,synthesis) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .params(id, profile, "jira", "{}", "poll", 3600, "idle", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", synthesis)
+      .update();
+  }
+
+  private Memory[] threeOutside() {
+    return new Memory[] {
+      insert(SENTENCE + "and a longer tail of ticket words here", STAMPED),
+      insert(SENTENCE + "and another longer tail of ticket words", STAMPED),
+      insert(SENTENCE + "and yet another longer tail of ticket words", STAMPED)};
+  }
+
+  @Test
+  void outsideMemoriesFromASwitchedOnSourceFormADiscoveryCluster() {
+    source("jira-acme", 1);
+    Memory[] outside = threeOutside();
+
+    var topic = new ClusterDiscoveryService(store).discover(profile, outside[0].id());
+
+    assertThat(topic).isNotNull();
+    assertThat(topic.members()).extracting(ClusterRepository.Member::id)
+      .containsExactlyInAnyOrder(outside[0].id(), outside[1].id(), outside[2].id());
+  }
+
+  @Test
+  void outsideMemoriesFromASwitchedOffSourceFormNoDiscoveryCluster() {
+    source("jira-acme", 0);
+    Memory[] outside = threeOutside();
+
+    assertThat(new ClusterDiscoveryService(store).discover(profile, outside[0].id())).isNull();
+  }
+
   @Test
   void harvestedNeighboursAreNotAdmittedAndCannotCrowdOutOwnMemories() {
     for (int i = 0; i < 20; i++) {

@@ -271,8 +271,7 @@ final class SqliteWikiStore implements WikiRepository {
   }
 
   @Override public Set<String> synthesisSources(String p) {
-    return new LinkedHashSet<>(db.sql("SELECT source_id FROM synthesis_sources WHERE profile_id=? ORDER BY source_id")
-      .param(p).query(String.class).list());
+    return SynthesisEligibility.enabledSources(db,p);
   }
 
   @Override public List<PastValue> pastValues(String p, String memoryId, TemporalSnapshot s, int limit) {
