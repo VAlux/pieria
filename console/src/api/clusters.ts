@@ -1,5 +1,6 @@
 import { profilePath, query, request } from './client';
 import type { GeneratedBy, SlotRole } from './models';
+import type { DerivedSource, MemoryOrigin } from './types';
 
 export interface Cluster {
   id: string;
@@ -39,6 +40,8 @@ export interface ClusterSynthesis {
   claims: ClusterClaim[];
   /** The model that wrote the synthesis; null for one stored without provenance. */
   generatedBy: GeneratedBy | null;
+  /** The outside sources the synthesis rests on; empty when it is built only from the person's own memories. */
+  derivedFrom?: DerivedSource[];
 }
 
 export interface ClusterRun {
@@ -61,6 +64,8 @@ export interface ClusterEvidence {
   assertionRevisionId: string;
   content: string;
   sessionId: string | null;
+  /** Where an outside original came from; null for the person's own memory. */
+  origin?: MemoryOrigin | null;
 }
 
 /** With `generatedModel`, only clusters whose current synthesis that model wrote. */

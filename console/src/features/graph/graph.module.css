@@ -160,6 +160,9 @@
   padding: 4px 0;
 }
 .memoryLink:hover { color: var(--text-strong); }
+.memberRow { display: flex; flex-direction: column; gap: 2px; }
+/* Outside text keeps its source label wherever it shows. */
+.outsideLabel { font-size: 11.5px; color: var(--text-muted); overflow-wrap: anywhere; }
 
 .filtersTitle { font-size: 13px !important; }
 .filtersTitle span { font-weight: 400; color: var(--text-muted); }

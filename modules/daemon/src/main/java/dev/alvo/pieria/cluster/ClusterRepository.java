@@ -1,5 +1,6 @@
 package dev.alvo.pieria.cluster;
 
+import dev.alvo.pieria.api.response.DerivedSource;
 import dev.alvo.pieria.api.response.GeneratedBy;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
@@ -29,9 +30,13 @@ public interface ClusterRepository {
   record Evidence(String memoryId, String assertionRevisionId, String content, String sessionId,
                   MemoryOrigin origin) {}
   record Claim(String text, List<Source> supports, List<Source> covers) {}
-  /** {@code generatedBy} is the model that wrote the synthesis; null for one stored without provenance. */
+  /**
+   * {@code generatedBy} is the model that wrote the synthesis; null for one stored without provenance.
+   * {@code derivedFrom} is every outside source it rests on; empty when it was built from own memories only.
+   */
   record Synthesis(String id, String clusterId, int structureRevision, String body,
-                   String fingerprint, String status, List<Claim> claims, GeneratedBy generatedBy) {}
+                   String fingerprint, String status, List<Claim> claims, GeneratedBy generatedBy,
+                   List<DerivedSource> derivedFrom) {}
   record Run(String id, String profileId, String state, String trigger, String checkpoint,
              String createdAt, String updatedAt, TemporalSnapshot snapshot,
              long eventAfter, long eventThrough) {}

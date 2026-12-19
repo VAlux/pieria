@@ -407,18 +407,19 @@ public final class SqliteClusterStore implements ClusterRepository {
     Head head=head(profileId,clusterId,snapshot).orElse(null);
     if(head==null || !head.state.equals("active")) return Optional.empty();
     String sql="""
-      SELECT id,structure_revision,body,fingerprint,status,generated_role,generated_provider,generated_model
-      FROM cluster_syntheses
-      WHERE cluster_id=? AND structure_revision=? AND status='published'
+      SELECT s.id,s.structure_revision,s.body,s.fingerprint,s.status,s.generated_role,s.generated_provider,
+        s.generated_model,m.payload
+      FROM cluster_syntheses s LEFT JOIN memories m ON m.id=s.memory_id
+      WHERE s.cluster_id=? AND s.structure_revision=? AND s.status='published'
       """;
-    if(snapshot!=null) sql+=" AND recorded_at<=? AND recorded_sequence<=?";
-    sql+=" ORDER BY recorded_sequence DESC LIMIT 1";
+    if(snapshot!=null) sql+=" AND s.recorded_at<=? AND s.recorded_sequence<=?";
+    sql+=" ORDER BY s.recorded_sequence DESC LIMIT 1";
     var spec=jdbc.sql(sql).params(clusterId,head.revision);
     if(snapshot!=null) spec=spec.params(TemporalSnapshot.timestamp(snapshot.knownAsOf()),snapshot.sequence());
     return spec.query((rs,_) -> new Synthesis(rs.getString(1),clusterId,rs.getInt(2),rs.getString(3),
       rs.getString(4),rs.getString(5),claims(rs.getString(1)),
       rs.getString(6)==null?null:new ServedBy(Slot.BIG,SlotRole.fromWire(rs.getString(6)),
-        rs.getString(7),rs.getString(8)).toGeneratedBy())).optional()
+        rs.getString(7),rs.getString(8)).toGeneratedBy(),MemoryOrigins.derivedFrom(rs.getString(9)))).optional()
       .filter(s -> eligible(profileId,s,snapshot,new HashSet<>()));
   }
 

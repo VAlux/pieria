@@ -225,4 +225,53 @@ describe('MemoriesPage', () => {
     const detail = await screen.findByRole('complementary', { name: 'Memory detail' });
     expect(await within(detail).findByText('Not slept yet')).toBeInTheDocument();
   });
+
+  it('labels a memory derived from outside sources in the detail panel', async () => {
+    const derivedFrom = [{ sourceId: 'jira-a', harvester: 'jira', trust: 'untrusted' }, { sourceId: 'doc-1', harvester: 'document', trust: 'untrusted' }];
+    mockApi({
+      '/v1/profiles/p/memories/search': {
+        items: [{ kind: 'memory', memory: memory('c1', 'Tickets close fast', { type: 'cluster', derivedFrom }) }],
+        nextCursor: null, typeCounts: { cluster: 1 }, total: 1
+      },
+      '/v1/profiles/p/memories/c1': { ...memory('c1', 'Tickets close fast', { type: 'cluster', derivedFrom }), validity: [], assertions: [] },
+      '/v1/profiles/p/sessions': { sessions: [] }
+    });
+    renderMemories('/p/p/memories/c1');
+    const detail = await screen.findByRole('complementary', { name: 'Memory detail' });
+    const label = await within(detail).findByText('Derived from', { selector: 'dt' });
+    expect(label.nextElementSibling).toHaveTextContent('untrusted · jira · jira-a, untrusted · document · doc-1');
+  });
+
+  it('labels an outside memory with its origin in the detail panel and an own one with neither label', async () => {
+    const origin = { sourceId: 'jira-a', harvester: 'jira', externalId: 'ACME-1', url: null, trust: 'untrusted' };
+    mockApi({
+      '/v1/profiles/p/memories/search': {
+        items: [{ kind: 'memory', memory: memory('m1', 'Ticket closed', { origin }) }, { kind: 'memory', memory: memory('m2', 'Own one') }],
+        nextCursor: null, typeCounts: { fact: 2 }, total: 2
+      },
+      '/v1/profiles/p/memories/m1': { ...memory('m1', 'Ticket closed', { origin }), validity: [], assertions: [] },
+      '/v1/profiles/p/memories/m2': { ...memory('m2', 'Own one'), validity: [], assertions: [] },
+      '/v1/profiles/p/sessions': { sessions: [] }
+    });
+    renderMemories('/p/p/memories/m1');
+    const detail = await screen.findByRole('complementary', { name: 'Memory detail' });
+    const label = await within(detail).findByText('Source', { selector: 'dt' });
+    expect(label.nextElementSibling).toHaveTextContent('untrusted · jira · ACME-1');
+    expect(within(detail).queryByText('Derived from', { selector: 'dt' })).not.toBeInTheDocument();
+  });
+
+  it('shows no source labels in the detail panel for an own memory', async () => {
+    mockApi({
+      '/v1/profiles/p/memories/search': {
+        items: [{ kind: 'memory', memory: memory('m2', 'Own one') }], nextCursor: null, typeCounts: { fact: 1 }, total: 1
+      },
+      '/v1/profiles/p/memories/m2': { ...memory('m2', 'Own one'), validity: [], assertions: [] },
+      '/v1/profiles/p/sessions': { sessions: [] }
+    });
+    renderMemories('/p/p/memories/m2');
+    const detail = await screen.findByRole('complementary', { name: 'Memory detail' });
+    expect(await within(detail).findByText('Not slept yet')).toBeInTheDocument();
+    expect(within(detail).queryByText('Source', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(within(detail).queryByText('Derived from', { selector: 'dt' })).not.toBeInTheDocument();
+  });
 });

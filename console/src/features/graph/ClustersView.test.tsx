@@ -47,6 +47,51 @@ describe('ClustersView', () => {
     expect(JSON.parse(String(regenerate.init?.body))).toEqual({ expectedRevision: 4, use: 'fallback' });
   });
 
+  it('labelsASynthesisDerivedFromOutsideSourcesAndItsOutsideOriginals', async () => {
+    mockApi({
+      '/v1/profiles/p/clusters': [cluster],
+      '/v1/profiles/p/clusters/c1/synthesis': {
+        id: 's1', clusterId: 'c1', structureRevision: 4, body: 'Tickets close fast.', status: 'published',
+        claims: [{ text: 'Tickets close fast.', supports: [], covers: [] }], generatedBy: null,
+        derivedFrom: [{ sourceId: 'jira-a', harvester: 'jira', trust: 'untrusted' }]
+      },
+      '/v1/profiles/p/clusters/c1/originals': [
+        { memoryId: 'm1', assertionRevisionId: 'r1', content: 'Ticket ACME-1 closed', sessionId: 's',
+          origin: { sourceId: 'jira-a', harvester: 'jira', externalId: 'ACME-1', url: null, trust: 'untrusted' } },
+        { memoryId: 'm2', assertionRevisionId: 'r2', content: 'My own note', sessionId: 's', origin: null }
+      ],
+      '/v1/profiles/p/clustering/runs': [],
+      '/v1/models/slots': { slots: [] }
+    });
+    renderAt('/p/:profile/graph', '/p/p/graph?view=clusters',
+      <ClustersView profile="p" inspector onCloseInspector={() => undefined} onOpenInspector={() => undefined} leftInset={0} />);
+
+    expect(await screen.findByText('derived from: untrusted · jira · jira-a')).toBeInTheDocument();
+    expect(await screen.findByText('untrusted · jira · ACME-1')).toBeInTheDocument();
+    expect(screen.getAllByText(/untrusted · jira/)).toHaveLength(2);
+  });
+
+  it('showsNoOutsideLabelForAnOwnOnlyCluster', async () => {
+    mockApi({
+      '/v1/profiles/p/clusters': [cluster],
+      '/v1/profiles/p/clusters/c1/synthesis': {
+        id: 's1', clusterId: 'c1', structureRevision: 4, body: 'Own facts.', status: 'published',
+        claims: [{ text: 'Own facts.', supports: [], covers: [] }], generatedBy: null
+      },
+      '/v1/profiles/p/clusters/c1/originals': [
+        { memoryId: 'm2', assertionRevisionId: 'r2', content: 'My own note', sessionId: 's', origin: null }
+      ],
+      '/v1/profiles/p/clustering/runs': [],
+      '/v1/models/slots': { slots: [] }
+    });
+    renderAt('/p/:profile/graph', '/p/p/graph?view=clusters',
+      <ClustersView profile="p" inspector onCloseInspector={() => undefined} onOpenInspector={() => undefined} leftInset={0} />);
+
+    expect(await screen.findByText('My own note')).toBeInTheDocument();
+    expect(screen.queryByText(/derived from/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/untrusted/)).not.toBeInTheDocument();
+  });
+
   it('filtersClustersByTheModelThatWroteThem', async () => {
     const calls = mockApi({
       '/v1/profiles/p/clusters': (url: URL) => (url.searchParams.get('generatedModel') ? [] : [cluster]),

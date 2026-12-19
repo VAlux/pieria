@@ -10,6 +10,7 @@ import {
 import { generatedByLabel, type SlotRole } from '../../api/models';
 import { qk } from '../../api/queries';
 import { dayTime, integer, plural } from '../../lib/format';
+import { derivedLabel, originLabel } from '../../lib/origin';
 import { profileUrl } from '../../lib/routes';
 import { Button, IconButton, TextInput, cx } from '../../ui/controls';
 import { ErrorBanner, SectionLabel, Skeleton } from '../../ui/display';
@@ -160,6 +161,9 @@ function ClusterInspector({ profile, cluster, hue, onClose }: { profile: string;
         {synthesis.isPending && <Skeleton height={60} />}
         {!synthesis.isPending && claims.length === 0 && <span className={styles.muted}>No claims written yet.</span>}
         {synthesis.data?.generatedBy && <span className={styles.muted}>Written by {generatedByLabel(synthesis.data.generatedBy)}</span>}
+        {(synthesis.data?.derivedFrom?.length ?? 0) > 0 && (
+          <span className={styles.outsideLabel}>derived from: {synthesis.data!.derivedFrom!.map(derivedLabel).join(', ')}</span>
+        )}
         {claims.map((claim, i) => (
           <div key={i} className={styles.claim}>
             <span className={styles.claimBadge}>{claim.supports.length ? 'supported' : 'unsupported'}</span>
@@ -173,7 +177,10 @@ function ClusterInspector({ profile, cluster, hue, onClose }: { profile: string;
       <div className={styles.inspectorSection}>
         <SectionLabel>Members</SectionLabel>
         {(originals.data ?? []).slice(0, 5).map(m => (
-          <Link key={m.memoryId} to={profileUrl(profile, `memories/${encodeURIComponent(m.memoryId)}`)} className={styles.memoryLink}>{m.content}</Link>
+          <div key={m.memoryId} className={styles.memberRow}>
+            <Link to={profileUrl(profile, `memories/${encodeURIComponent(m.memoryId)}`)} className={styles.memoryLink}>{m.content}</Link>
+            {m.origin && <span className={styles.outsideLabel}>{originLabel(m.origin)}</span>}
+          </div>
         ))}
         {(originals.data?.length ?? 0) > 5 && <span className={styles.muted}>+{integer((originals.data?.length ?? 0) - 5)} more</span>}
       </div>

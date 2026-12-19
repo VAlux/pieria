@@ -123,6 +123,32 @@ class ClusterProvenanceTests {
     return create("Mixed", extra);
   }
 
+  private ClusterRepository.Synthesis synthesis(ClusterRepository.Cluster group) {
+    return store.readClusters(repo -> repo.synthesis(profile, group.id(), store.temporalSnapshot(null, null))).orElseThrow();
+  }
+
+  @Test
+  void theSynthesisReadCarriesTheSourcesItIsDerivedFrom() {
+    Member a = own("own one"), b = own("own two"), j = fromJira("jira fact");
+    var group = mixed(a, b, j);
+    publish(group, List.of(a, b, j), "Own and Jira facts.");
+
+    var read = synthesis(group);
+
+    assertThat(read.derivedFrom()).containsExactly(new DerivedSource("jira-a", "jira", MemoryOrigin.UNTRUSTED));
+    assertThat(new tools.jackson.databind.ObjectMapper().valueToTree(read).path("derivedFrom").get(0).path("sourceId").asString())
+      .isEqualTo("jira-a");
+  }
+
+  @Test
+  void anOwnOnlySynthesisReadIsDerivedFromNothing() {
+    Member a = own("own one"), b = own("own two"), c = own("own three");
+    var group = create("Own", a, b, c);
+    publish(group, List.of(a, b, c), "Three own facts.");
+
+    assertThat(synthesis(group).derivedFrom()).isEmpty();
+  }
+
   @Test
   void anOwnOnlySynthesisRecordsOwnInputsAndNoSources() {
     Member a = own("own one"), b = own("own two"), c = own("own three");

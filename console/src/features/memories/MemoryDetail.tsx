@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useDocumentFormats, useMemory, useMemoryHistory } from '../../api/queries';
 import type { Memory } from '../../api/types';
 import { dateTime, shortId, sleptLabel } from '../../lib/format';
+import { derivedLabel, originLabel } from '../../lib/origin';
 import { profileUrl } from '../../lib/routes';
 import { IconButton, LinkButton } from '../../ui/controls';
 import { Card, EmptyInline, ErrorBanner, SectionLabel, Skeleton, TopicKey, TypeChip } from '../../ui/display';
@@ -98,6 +99,18 @@ export function MemoryDetail({ profile, memoryId, preview }: DetailProps) {
           <>
             <dt>Document</dt>
             <dd><CitationChip citation={memory.citation} profile={profile} formats={formats.data} /></dd>
+          </>
+        )}
+        {memory.origin && (
+          <>
+            <dt>Source</dt>
+            <dd>{originLabel(memory.origin)}</dd>
+          </>
+        )}
+        {(memory.derivedFrom?.length ?? 0) > 0 && (
+          <>
+            <dt>Derived from</dt>
+            <dd>{memory.derivedFrom!.map(derivedLabel).join(', ')}</dd>
           </>
         )}
         <dt>Stored</dt>
