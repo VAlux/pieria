@@ -365,6 +365,16 @@ class TopicCuratorTests {
   }
 
   @Test
+  void swappingWhichSpellingIsTheTitleKeepsTheHash() {
+    Subject a = new Subject("a", Kind.ENTITY, "Pieria daemon", "Pieria daemon", List.of("pieria-daemon", "pieria daemon"),
+      null, List.of(), List.of(), List.of(), Set.of("a"), 1, 0, 1, 0, State.PAGE, null, "sig");
+    Subject b = new Subject("a", Kind.ENTITY, "Pieria-Daemon", "Pieria-Daemon", List.of("pieria daemon", "Pieria Daemon"),
+      null, List.of(), List.of(), List.of(), Set.of("a"), 1, 0, 1, 0, State.PAGE, null, "sig");
+
+    assertThat(TopicCurator.namesHash(a)).isEqualTo(TopicCurator.namesHash(b));
+  }
+
+  @Test
   void aTimedOutCallEndsTheRunAsModelUnavailable() {
     var slow = new FakeModelGateway() {
       @Override

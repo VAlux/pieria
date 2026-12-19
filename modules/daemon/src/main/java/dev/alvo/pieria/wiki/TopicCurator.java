@@ -20,6 +20,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -60,11 +61,14 @@ public class TopicCurator {
     this.model = model;
   }
 
-  /** A hash of the subject's title and aliases, sorted; the resolver's raw names. */
+  /**
+   * A hash of the subject's raw name and aliases, each lowercased, then sorted. The resolver title-cases the name
+   * but keeps aliases as written, so lowercasing keeps a swap of which spelling is the name from re-asking.
+   */
   public static String namesHash(Subject s) {
     List<String> names = new ArrayList<>();
-    names.add(s.title());
-    names.addAll(s.aliases());
+    names.add(s.name().toLowerCase(Locale.ROOT));
+    s.aliases().forEach(a -> names.add(a.toLowerCase(Locale.ROOT)));
     names.sort(Comparator.naturalOrder());
     return Hash.hash128(String.join("\u0000", names));
   }

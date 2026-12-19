@@ -149,6 +149,34 @@ class CurationTests {
   }
 
   @Test
+  void anIntoOutsideTheCandidatesLeavesTheCandidateUndecidedAndHidden() {
+    List<Subject> out = Curation.apply(
+        List.of(subject("t", 5, List.of("m1")), subject("x", 1, List.of("m2")), subject("n", 0.1, List.of("m3"))),
+        Set.of("t", "x"),
+        decisions(decision("t", "topic", null, null), decision("x", "merge", null, "n")));
+    assertEquals(State.HIDDEN, find(out, "x").state());
+    assertNull(find(out, "x").parentId());
+    assertEquals(Set.of("m1"), find(out, "t").memoryIds());
+  }
+
+  @Test
+  void aMergeIntoAChildOfATopicJoinsTheTopicAndTheChildIsItsGlossary() {
+    Subject topic = subject("t", 9, List.of("m1"), List.of("tt"), State.PAGE, null);
+    Subject child = subject("c", 5, List.of("m2"));
+    Subject merged = subject("x", 1, List.of("m3"), List.of("xx"), State.PAGE, null);
+    List<Subject> out = Curation.apply(List.of(topic, child, merged), Set.of("t", "c", "x"),
+        decisions(decision("t", "topic", null, null), decision("c", "child", null, "t"),
+            decision("x", "merge", null, "c")));
+    Subject page = find(out, "t");
+    assertEquals(State.PAGE, page.state());
+    assertEquals(Set.of("m1", "m2", "m3"), page.memoryIds());
+    assertTrue(page.aliases().containsAll(List.of("tt", "xx", "Title x")));
+    assertEquals(State.GLOSSARY, find(out, "c").state());
+    assertEquals("t", find(out, "c").parentId());
+    assertEquals(State.HIDDEN, find(out, "x").state());
+  }
+
+  @Test
   void aLoopPromotesItsHighestPriorCandidate() {
     Subject a = subject("a", 1, List.of("m1"));
     Subject b = subject("b", 9, List.of("m2"));

@@ -32,6 +32,17 @@ class CurationValidatorTests {
     assertThat(out.get(3).reason()).isEqualTo("generic");
   }
 
+  @Test void reasonsAreStrippedKeptOnOneLineAndCappedAt300() {
+    List<Decision> out = CurationValidator.parse(reply(
+      "{\"id\":\"a\",\"action\":\"topic\",\"reason\":\"  first line\\nsecond\\r\\n\\nthird  \"}",
+      "{\"id\":\"b\",\"action\":\"drop\",\"reason\":\"" + "x".repeat(400) + "\"}",
+      "{\"id\":\"c\",\"action\":\"drop\",\"reason\":\" \\n \"}"), BATCH, KNOWN);
+
+    assertThat(out.get(0).reason()).isEqualTo("first line second third");
+    assertThat(out.get(1).reason()).hasSize(300);
+    assertThat(out.get(2).reason()).isNull();
+  }
+
   @Test void dropsUnknownIdsActionsAndBadTargets() {
     List<Decision> out = CurationValidator.parse(reply(
       "{\"id\":\"zzz\",\"action\":\"topic\"}",

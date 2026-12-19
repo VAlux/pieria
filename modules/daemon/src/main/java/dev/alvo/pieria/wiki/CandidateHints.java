@@ -24,8 +24,9 @@ import java.util.TreeMap;
  * embeddings of one person's memories all share a large common component that would make everything look alike.
  *
  * <p>Vectors of a width other than the profile mean's are ignored everywhere, and without a profile mean no
- * candidate has a centroid. Each candidate's vectors are processed and dropped one candidate at a time, so only
- * the centroids stay in memory.
+ * candidate has a centroid. Every embedding needed (the profile sample and each candidate's first memories) is
+ * fetched in one read and held for the whole computation; the double-precision copies made for a candidate are
+ * dropped once it is done, so beyond the fetched floats only the centroids are kept.
  */
 public final class CandidateHints {
 

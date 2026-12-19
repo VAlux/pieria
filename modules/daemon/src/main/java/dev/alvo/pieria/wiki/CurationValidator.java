@@ -12,6 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 /** Checks a model-written curation reply against the batch and the topics it may point at. */
 public final class CurationValidator {
   private static final int MAX_TITLE = 80;
+  private static final int MAX_REASON = 300;
   private static final double MIN_COVERAGE = 0.5;
   private static final Set<String> ACTIONS = Set.of("topic", "merge", "child", "drop");
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -22,9 +23,10 @@ public final class CurationValidator {
    * Parses {@code raw} into decisions whose support, hash, time and model the caller fills in. Entries with an id
    * outside {@code batchIds}, an unknown action, a {@code merge} or {@code child} without a known {@code into}, or
    * an {@code into} equal to the id are dropped; the first entry per id wins. A title over 80 characters or with a
-   * line break is cleared and the decision kept.
+   * line break is cleared and the decision kept. A reason is stripped, its line breaks collapsed to spaces and cut
+   * to 300 characters; a blank one is cleared.
    *
-   * @param knownIds ids a merge or child may point at: the batch and the kept topics
+   * @param knownIds ids a merge or child may point at: every candidate id plus the kept topics
    * @throws WikiException 502 {@code invalid_curation} when the reply does not parse or decides fewer than half of
    *     {@code batchIds}
    */
@@ -78,7 +80,20 @@ public final class CurationValidator {
     } else {
       into = null;
     }
-    return new Decision(id, action, title(text(node, "title")), into, text(node, "reason"), 0, null, null, null);
+    return new Decision(id, action, title(text(node, "title")), into, reason(text(node, "reason")), 0, null, null,
+      null);
+  }
+
+  /** The reason on one line, at most 300 characters, or null when there is none. */
+  private static String reason(String reason) {
+    if (reason == null) {
+      return null;
+    }
+    String text = reason.strip().replaceAll("\\s*[\\r\\n]+\\s*", " ");
+    if (text.isEmpty()) {
+      return null;
+    }
+    return text.length() > MAX_REASON ? text.substring(0, MAX_REASON) : text;
   }
 
   private static String title(String title) {
