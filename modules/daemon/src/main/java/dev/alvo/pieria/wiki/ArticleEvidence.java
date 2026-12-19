@@ -173,7 +173,7 @@ public class ArticleEvidence {
   private static Candidate candidate(PastValue value) {
     String payload = payload(value.validity(), null);
     return new Candidate(value.memoryId(), value.content(), value.type(), "past", value.validity(),
-      Memory.of(MemoryType.fromWire(value.type()), value.content(), null, null, payload), null);
+      Memory.of(MemoryType.fromWire(value.type()), value.content(), null, null, payload), value.source());
   }
 
   /** The selected revision's payload, which a revision may have changed, else the memory's own. */

@@ -171,6 +171,23 @@ class ArticleEvidenceTests {
       .allSatisfy(e -> assertThat(e.source()).isNull());
   }
 
+  @Test void aPastValueFromAnOutsideSourceKeepsItsLabel() {
+    source("jira-a", 1);
+    Memory old = store.store(profile, Memory.of(MemoryType.FACT, "The capital moved to Lviv", "s", "source:jira-a:capital", JIRA_A)
+      .withValidity(Instant.parse("2026-03-01T00:00:00Z"), null, "Lviv")).stored();
+    Memory now = store.store(profile, Memory.of(MemoryType.FACT, "The capital moved to Kyiv", "s", "source:jira-a:capital", JIRA_A)
+      .withValidity(Instant.parse("2026-04-01T00:00:00Z"), null, "Kyiv")).stored();
+
+    ArticleInput input = gather(subject("Capital", Set.of(now.id()), List.of()), CFG);
+
+    assertThat(ids(input)).containsExactly(now.id(), old.id());
+    assertThat(origins(input)).containsExactly("direct", "past");
+    assertThat(input.evidence()).allSatisfy(e -> assertThat(e.source()).isNotNull()
+      .extracting(dev.alvo.pieria.api.response.MemoryOrigin::sourceId).isEqualTo("jira-a"));
+    assertThat(WikiPrompts.article(input))
+      .contains("\"origin\":\"past\",\"source\":\"untrusted · jira · ACME-1\",\"content\":\"The capital moved to Lviv\"");
+  }
+
   @Test void evidenceExcludesSwitchedOffSources() {
     source("jira-a", 0);
     Memory own1 = fact("Kubernetes runs the production cluster");

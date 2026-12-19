@@ -169,6 +169,26 @@ class WikiServiceTests {
     assertThat(page.citations().get(1).source()).isNotNull();
   }
 
+  @Test void anOutsidePastValueNoLongerVisibleKeepsItsSourceInCitationsAndOutsideSources() {
+    seeded();
+    fx.runStage(0);
+    String kafka = fx.id("kafka");
+    var jira = new dev.alvo.pieria.api.response.MemoryOrigin("jira-a", "jira", "ACME-1", null, "untrusted");
+    Memory own = fact("Own note");
+    var ended = List.of(new WikiData.Validity(Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-02-01T00:00:00Z")));
+    var article = new WikiData.Article("a1", kafka, "x.[^E1][^E2]", List.of(
+      new WikiData.EvidenceItem("E1", own.id(), own.content(), "fact", "direct", List.of(), null),
+      new WikiData.EvidenceItem("E2", "gone-past", "Kafka ran on version 2", "fact", "past", ended, jira)),
+      "sig", null, Instant.now());
+    fx.store.writeWiki(w -> { w.saveArticle(fx.profile, article, List.of()); return null; });
+
+    var page = fx.service.page("wiki", kafka);
+
+    assertThat(page.citations().get(1).origin()).isEqualTo("past");
+    assertThat(page.citations().get(1).source()).isEqualTo(jira);
+    assertThat(page.outsideSources()).containsExactly(jira);
+  }
+
   @Test void ownOnlyArticleHasNoOutsideSources() {
     seeded();
     fx.runStage(0);

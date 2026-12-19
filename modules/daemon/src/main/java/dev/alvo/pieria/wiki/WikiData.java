@@ -84,7 +84,7 @@ public final class WikiData {
   /**
    * An evidence item as the model sees it and as an article stores it: the memory id is kept for citations
    * and forgetting, the validity only as dates. {@code origin} is {@code direct}, {@code recall} or {@code past}.
-   * {@code source} is the outside source the memory came from; null for the person's own and for past values.
+   * {@code source} is the outside source the memory came from, past values included; null for the person's own.
    */
   public record EvidenceItem(
       String ref,
@@ -111,9 +111,12 @@ public final class WikiData {
       ServedBy generatedBy,
       Instant createdAt) {}
 
-  /** An ended, never-forgotten value of a keyed fact, with the validity segments that ended. */
+  /**
+   * An ended, never-forgotten value of a keyed fact, with the validity segments that ended. {@code source} is the
+   * outside source it came from; null for the person's own.
+   */
   public record PastValue(
-      String memoryId, String content, String type, List<TemporalValidity> validity) {}
+      String memoryId, String content, String type, List<TemporalValidity> validity, MemoryOrigin source) {}
 
   /** One page subject as the outline model sees it. */
   public record OutlineEntry(

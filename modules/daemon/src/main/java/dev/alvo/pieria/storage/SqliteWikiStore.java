@@ -3,6 +3,7 @@ package dev.alvo.pieria.storage;
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.cluster.ClusterRepository;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.Slot;
@@ -277,17 +278,18 @@ final class SqliteWikiStore implements WikiRepository {
   @Override public List<PastValue> pastValues(String p, String memoryId, TemporalSnapshot s, int limit) {
     if (limit<=0) return List.of();
     // Peers in the memory's fact group that are no longer valid at the snapshot and were never forgotten.
-    record Peer(String id, String content, String type) {}
-    List<Peer> peers=db.sql("SELECT m.id,m.content,m.type FROM memories m WHERE m.profile_id=? AND m.id<>? AND m.forgotten=0 AND "+inputs("m")
+    record Peer(String id, String content, String type, String payload) {}
+    List<Peer> peers=db.sql("SELECT m.id,m.content,m.type,m.payload FROM memories m WHERE m.profile_id=? AND m.id<>? AND m.forgotten=0 AND "+inputs("m")
         +" AND NOT ("+SqliteTemporalStore.visible("m",s)+") AND m.id IN (SELECT r.memory_id FROM memory_assertions a"
         +" JOIN assertion_revisions r ON r.assertion_id=a.id WHERE a.profile_id=? AND a.fact_group IN (SELECT a2.fact_group FROM"
         +" memory_assertions a2 JOIN assertion_revisions r2 ON r2.assertion_id=a2.id WHERE a2.profile_id=? AND r2.memory_id=?))")
-      .params(p,memoryId,p,p,memoryId).query((r,n)->new Peer(r.getString(1),r.getString(2),r.getString(3))).list();
+      .params(p,memoryId,p,p,memoryId).query((r,n)->new Peer(r.getString(1),r.getString(2),r.getString(3),r.getString(4))).list();
     SqliteTemporalStore temporal=new SqliteTemporalStore(db);
     List<PastValue> past=new ArrayList<>();
     for (Peer peer : peers) {
       List<TemporalValidity> ended=temporal.ended(peer.id(),s);
-      if (!ended.isEmpty()) past.add(new PastValue(peer.id(),peer.content(),peer.type(),ended));
+      if (!ended.isEmpty()) past.add(new PastValue(peer.id(),peer.content(),peer.type(),ended,
+        MemoryOrigins.parse(peer.payload()).orElse(null)));
     }
     Comparator<PastValue> newestEnded=Comparator.comparing(v->v.validity().stream().map(TemporalValidity::validTo).max(Comparator.naturalOrder()).orElseThrow());
     past.sort(newestEnded.reversed().thenComparing(PastValue::memoryId));
