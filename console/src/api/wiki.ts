@@ -107,3 +107,25 @@ export function buildWiki(profile: string, articles?: number, force?: boolean): 
 export function searchWiki(profile: string, q: string, limit = 12, signal?: AbortSignal): Promise<WikiCard[]> {
   return request<WikiCard[]>(profilePath(profile, `/wiki/search${query({ q, limit })}`), { signal });
 }
+
+/** One subject's curation: what the model decided, or that it is still waiting. */
+export interface WikiCurationEntry {
+  id: string;
+  title: string;
+  prior: number;
+  support: number;
+  places: number;
+  share: number;
+  action: 'topic' | 'merge' | 'child' | 'drop' | null;
+  decidedTitle: string | null;
+  intoId: string | null;
+  intoTitle: string | null;
+  reason: string | null;
+  decidedAt: string | null;
+  waiting: boolean;
+}
+
+/** Why the wiki's topics are what they are, by prior; 404 `wiki_disabled` while the wiki is off. */
+export function wikiCuration(profile: string, signal?: AbortSignal): Promise<{ entries: WikiCurationEntry[] }> {
+  return request<{ entries: WikiCurationEntry[] }>(profilePath(profile, '/wiki/curation'), { signal });
+}

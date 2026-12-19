@@ -3,6 +3,7 @@ package dev.alvo.pieria.wiki;
 import dev.alvo.pieria.api.response.GeneratedBy;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.TemporalValidity;
+import dev.alvo.pieria.api.response.WikiCurationResponse;
 import dev.alvo.pieria.api.response.WikiResponse.Card;
 import dev.alvo.pieria.api.response.WikiResponse.Citation;
 import dev.alvo.pieria.api.response.WikiResponse.Overview;
@@ -18,6 +19,7 @@ import dev.alvo.pieria.storage.MemoryStore;
 import dev.alvo.pieria.tools.FtsQuery;
 import dev.alvo.pieria.wiki.WikiData.Article;
 import dev.alvo.pieria.wiki.WikiData.ArticleHead;
+import dev.alvo.pieria.wiki.WikiData.Decision;
 import dev.alvo.pieria.wiki.WikiData.EvidenceItem;
 import dev.alvo.pieria.wiki.WikiData.Outline;
 import dev.alvo.pieria.wiki.WikiData.State;
@@ -280,6 +282,38 @@ public class WikiService {
   private static String excerpt(String content) {
     String text = content == null ? "" : content.strip();
     return text.length() > EXCERPT ? text.substring(0, EXCERPT) : text;
+  }
+
+  /**
+   * Which stored subjects became topics and why: every subject with a decision, plus the stored subjects that
+   * would be curation candidates now (the stage's own rule, over the stored support, which for a topic that took
+   * in merged subjects is the merged support), by prior. A candidate without a decision is waiting; a decision
+   * that is stale but not yet re-asked is still shown as decided.
+   *
+   * @throws WikiException 404 {@code wiki_disabled}
+   */
+  public WikiCurationResponse curation(String name) {
+    Profile profile = profile(name);
+    var cfg = config.resolve(profile.id()).wiki();
+    if (!cfg.enabled()) throw new WikiException(404, "wiki_disabled");
+    record Read(List<Subject> subjects, Map<String, Decision> decisions) {}
+    Read read = store.readWiki(w -> new Read(w.subjects(profile.id()), w.decisions(profile.id())));
+    Map<String, Subject> byId = new HashMap<>();
+    read.subjects().forEach(s -> byId.put(s.id(), s));
+    Set<String> candidates = WikiStage.candidates(read.subjects(), cfg.minPageSupport(), cfg.curationCandidates())
+      .stream().map(Subject::id).collect(Collectors.toSet());
+    List<WikiCurationResponse.Entry> entries = read.subjects().stream()
+      .filter(s -> read.decisions().containsKey(s.id()) || candidates.contains(s.id()))
+      .sorted(Comparator.comparingDouble(Subject::prior).reversed().thenComparing(Subject::id))
+      .map(s -> {
+        Decision d = read.decisions().get(s.id());
+        Subject into = d == null || d.intoId() == null ? null : byId.get(d.intoId());
+        return new WikiCurationResponse.Entry(s.id(), s.title(), s.prior(), s.support(), s.places(), s.share(),
+          d == null ? null : d.action(), d == null ? null : d.title(), d == null ? null : d.intoId(),
+          into == null ? null : into.title(), d == null ? null : d.reason(), d == null ? null : d.decidedAt(),
+          d == null);
+      }).toList();
+    return new WikiCurationResponse(entries);
   }
 
   private boolean enabled(Profile profile) {

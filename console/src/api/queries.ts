@@ -40,6 +40,7 @@ export const qk = {
   wikiStatus: (p: string) => ['profile', p, 'wiki', 'status'] as const,
   wikiOverview: (p: string) => ['profile', p, 'wiki', 'overview'] as const,
   wikiPage: (p: string, id: string) => ['profile', p, 'wiki', 'page', id] as const,
+  wikiCuration: (p: string) => ['profile', p, 'wiki', 'curation'] as const,
   wikiSearch: (p: string, q: string) => ['profile', p, 'wiki', 'search', q] as const,
   graph: (p: string, ...rest: unknown[]) => ['profile', p, 'graph', ...rest] as const,
   clusters: (p: string, ...rest: unknown[]) => ['profile', p, 'clusters', ...rest] as const,

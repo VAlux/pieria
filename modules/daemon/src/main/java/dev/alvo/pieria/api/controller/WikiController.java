@@ -1,6 +1,7 @@
 package dev.alvo.pieria.api.controller;
 
 import dev.alvo.pieria.api.request.WikiWriteRequest;
+import dev.alvo.pieria.api.response.WikiCurationResponse;
 import dev.alvo.pieria.api.response.WikiResponse.Card;
 import dev.alvo.pieria.api.response.WikiResponse.Overview;
 import dev.alvo.pieria.api.response.WikiResponse.Page;
@@ -43,6 +44,11 @@ public class WikiController {
   @GetMapping("/status")
   public Status status(@PathVariable String name) {
     return wiki.status(name);
+  }
+
+  @GetMapping("/curation")
+  public WikiCurationResponse curation(@PathVariable String name) {
+    return wiki.curation(name);
   }
 
   @GetMapping("/pages/{id}")

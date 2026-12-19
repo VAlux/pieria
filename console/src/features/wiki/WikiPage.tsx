@@ -14,6 +14,7 @@ import { originLabel } from '../../lib/origin';
 import { profileUrl } from '../../lib/routes';
 import { Button, LinkButton, SearchField, cx } from '../../ui/controls';
 import { EmptyState, ErrorBanner, Page, PageHeader, Pill, SectionLabel, Skeleton, TypeChip } from '../../ui/display';
+import { CurationList } from './CurationList';
 import { Markdown } from '../../ui/Markdown';
 import { useToast } from '../../ui/overlay';
 import { RegenerateWith } from '../models/provenance';
@@ -43,6 +44,7 @@ export function WikiPage() {
   const toast = useToast();
   const pageId = useParams().pageId ?? HOME;
   const [watched, setWatched] = useState<Watched | null>(null);
+  const [curation, setCuration] = useState(false);
 
   const overview = useQuery({ queryKey: qk.wikiOverview(profile), queryFn: ({ signal }) => wikiOverview(profile, signal) });
   const status = useQuery({ queryKey: qk.wikiStatus(profile), queryFn: ({ signal }) => wikiStatus(profile, signal), refetchInterval: 15_000 });
@@ -96,6 +98,10 @@ export function WikiPage() {
       <PageHeader crumb={crumb} title="Wiki" actions={<WikiSearch profile={profile} onOpen={open} />} />
       <Banner profile={profile} status={status.data} empty={Boolean(data) && data!.sections.length === 0}
         onBuild={taskId => setWatched({ taskId, pageId: null })} building={watched !== null && watched.pageId === null} />
+      <button type="button" className={styles.curationLink} aria-expanded={curation} onClick={() => setCuration(c => !c)}>
+        Why these topics?
+      </button>
+      {curation && <CurationList profile={profile} />}
       <div className={styles.layout}>
         <Outline profile={profile} overview={data} current={pageId} />
         <Article key={pageId} profile={profile} pageId={pageId}

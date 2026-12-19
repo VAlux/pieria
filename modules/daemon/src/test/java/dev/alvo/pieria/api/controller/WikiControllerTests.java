@@ -99,6 +99,55 @@ class WikiControllerTests {
       .andExpect(jsonPath("$.writing", hasSize(0)));
   }
 
+  private static String decision(String id, String action, String into, String reason) {
+    return "{\"id\":\"" + id + "\",\"action\":\"" + action + "\""
+      + (into == null ? "" : ",\"into\":\"" + into + "\"") + ",\"reason\":\"" + reason + "\"}";
+  }
+
+  @Test void curationEndpointListsDecisionsWithReasonsByPrior() throws Exception {
+    start(true);
+    fx.seedThreeTools();
+    String kafka = fx.id("kafka");
+    model.curationReply = "{\"decisions\":[" + decision(kafka, "topic", null, "central")
+      + "," + decision(fx.id("postgres"), "merge", kafka, "same family")
+      + "," + decision(fx.id("redis"), "drop", null, "too thin") + "]}";
+    model.outlineReply = "{\"sections\":[{\"title\":\"Infra\",\"subjects\":[\"" + kafka + "\"]}]}";
+    fx.runStage(0);
+
+    mvc.perform(get(BASE + "/curation"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.entries", hasSize(3)))
+      .andExpect(jsonPath("$.entries[0].title", is("Kafka")))
+      .andExpect(jsonPath("$.entries[0].action", is("topic")))
+      .andExpect(jsonPath("$.entries[0].reason", is("central")))
+      .andExpect(jsonPath("$.entries[0].waiting", is(false)))
+      .andExpect(jsonPath("$.entries[?(@.action == 'merge')].intoTitle").value(org.hamcrest.Matchers.contains("Kafka")))
+      .andExpect(jsonPath("$.entries[?(@.action == 'merge')].reason").value(org.hamcrest.Matchers.contains("same family")))
+      .andExpect(jsonPath("$.entries[?(@.action == 'drop')].reason").value(org.hamcrest.Matchers.contains("too thin")));
+  }
+
+  @Test void anUndecidedCandidateIsWaiting() throws Exception {
+    start(true);
+    fx.seedThreeTools();
+    // The curator accepts a reply that covers most of a batch; Redis is left out.
+    model.curationReply = "{\"decisions\":[" + decision(fx.id("kafka"), "topic", null, "central")
+      + "," + decision(fx.id("postgres"), "topic", null, "central") + "]}";
+    model.outlineReply = fx.outlineReply();
+    fx.runStage(0);
+
+    mvc.perform(get(BASE + "/curation"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.entries[?(@.title == 'Redis')].waiting").value(org.hamcrest.Matchers.contains(true)))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Redis')].action").value(org.hamcrest.Matchers.contains(nullValue())))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Kafka')].waiting").value(org.hamcrest.Matchers.contains(false)));
+  }
+
+  @Test void curationIs404WhenTheWikiIsDisabled() throws Exception {
+    start(false);
+
+    mvc.perform(get(BASE + "/curation")).andExpect(status().isNotFound());
+  }
+
   @Test void disabledWikiReturns409OnBuildAndWriteAndEnabledFalseOnReads() throws Exception {
     start(false);
 

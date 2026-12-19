@@ -42,6 +42,16 @@ const show = (routes: Record<string, unknown>, url = '/p/p/wiki/s1') => {
 };
 
 describe('WikiPage', () => {
+  it('opens the curation list from "Why these topics?"', async () => {
+    show({
+      '/v1/profiles/p/wiki/pages/s1': page(storage),
+      '/v1/profiles/p/wiki/curation': { entries: [{ id: 'k', title: 'Kafka', prior: 1, support: 5, places: 2, share: 0.5, action: 'topic',
+        decidedTitle: null, intoId: null, intoTitle: null, reason: 'central', decidedAt: null, waiting: false }] }
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Why these topics?' }));
+    expect(await screen.findByText('central')).toBeInTheDocument();
+  });
+
   it('shows "Uses 2 outside sources" and badges outside citations', async () => {
     const a = outside('eng', 'ENG-1', 'https://jira.example/ENG-1');
     const b = outside('ops', 'OPS-2');
