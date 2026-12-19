@@ -536,7 +536,7 @@ class WikiStageTests {
   }
 
   private static WikiData.Subject subject(String id, WikiData.Kind kind, int support, double prior) {
-    return new WikiData.Subject(id, kind, id, List.of(), "", List.of(), List.of(), List.of(), java.util.Set.of(),
+    return new WikiData.Subject(id, kind, id, id, List.of(), "", List.of(), List.of(), List.of(), java.util.Set.of(),
       support, prior, 1, 0.0, WikiData.State.HIDDEN, null, "sig-" + id);
   }
 }

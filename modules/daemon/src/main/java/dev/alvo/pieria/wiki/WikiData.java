@@ -42,11 +42,16 @@ public final class WikiData {
     }
   }
 
-  /** A resolved wiki subject; {@code signature} changes only when members or syntheses change. */
+  /**
+   * A resolved wiki subject; {@code signature} changes only when members or syntheses change. {@code title} is what
+   * the wiki shows, the curated title once a decision renamed it; {@code name} is the resolver's raw title, never
+   * curated.
+   */
   public record Subject(
       String id,
       Kind kind,
       String title,
+      String name,
       List<String> aliases,
       String entityType,
       List<String> entityIds,

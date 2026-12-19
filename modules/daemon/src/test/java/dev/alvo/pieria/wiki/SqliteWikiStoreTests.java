@@ -92,7 +92,7 @@ class SqliteWikiStoreTests {
   }
 
   private static Subject subject(String id, String title, List<String> aliases, Set<String> memories, double prior) {
-    return new Subject(id, Kind.ENTITY, title, aliases, "place", List.of("e-" + id), List.of("c-" + id), List.of("syn-" + id),
+    return new Subject(id, Kind.ENTITY, title, title, aliases, "place", List.of("e-" + id), List.of("c-" + id), List.of("syn-" + id),
       memories, memories.size(), prior, 1, 0.0, State.PAGE, null, "sig-" + id);
   }
 
@@ -170,7 +170,8 @@ class SqliteWikiStoreTests {
   @Test void replaceSubjectsRoundTripsAndIndexesTitlesAndAliases() {
     Memory m1 = fact("Kyiv is the capital"), m2 = fact("Lviv is in the west"), m3 = fact("Rust has ownership");
     Subject ukraine = subject("s-ukraine", "Ukraine", List.of("regions in ukraine", "ua"), Set.of(m1.id(), m2.id()), 3.5);
-    Subject rust = new Subject("s-rust", Kind.CODE, "src/Main.rs", List.of(), null, List.of(), List.of(), List.of(),
+    // A curated title is stored beside the raw resolved name.
+    Subject rust = new Subject("s-rust", Kind.CODE, "src/Main.rs", "main.rs", List.of(), null, List.of(), List.of(), List.of(),
       Set.of(m3.id()), 1, 0.5, 1, 0.0, State.HIDDEN, "s-ukraine", "sig-rust");
 
     store.writeWiki(w -> { w.replaceSubjects(profile, List.of(rust, ukraine), AT); return null; });
@@ -289,7 +290,7 @@ class SqliteWikiStoreTests {
   }
 
   private Subject withState(Subject s, State state, String parent) {
-    return new Subject(s.id(), s.kind(), s.title(), s.aliases(), s.entityType(), s.entityIds(), s.clusterIds(),
+    return new Subject(s.id(), s.kind(), s.title(), s.title(), s.aliases(), s.entityType(), s.entityIds(), s.clusterIds(),
       s.synthesisIds(), s.memoryIds(), s.support(), s.prior(), s.places(), s.share(), state, parent, s.signature());
   }
 
@@ -352,7 +353,7 @@ class SqliteWikiStoreTests {
     assertThat(resolvedAt()).isEqualTo(AT.plusSeconds(60));
     assertThat(search("ua")).containsExactly("s-a");
 
-    Subject moved = new Subject(a.id(), a.kind(), a.title(), a.aliases(), a.entityType(), a.entityIds(), a.clusterIds(),
+    Subject moved = new Subject(a.id(), a.kind(), a.title(), a.title(), a.aliases(), a.entityType(), a.entityIds(), a.clusterIds(),
       a.synthesisIds(), a.memoryIds(), a.support(), 3.0, 1, 0.0, a.state(), a.parentId(), a.signature());
     store.writeWiki(w -> { w.replaceSubjects(profile, List.of(moved), AT.plusSeconds(120)); return null; });
     assertThat(jdbc.sql("SELECT COUNT(*) FROM subject_writes").query(Integer.class).single()).isEqualTo(1);

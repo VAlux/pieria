@@ -308,7 +308,7 @@ public class WikiService {
       .map(s -> {
         Decision d = read.decisions().get(s.id());
         Subject into = d == null || d.intoId() == null ? null : byId.get(d.intoId());
-        return new WikiCurationResponse.Entry(s.id(), s.title(), s.prior(), s.support(), s.places(), s.share(),
+        return new WikiCurationResponse.Entry(s.id(), s.title(), s.name(), s.prior(), s.support(), s.places(), s.share(),
           d == null ? null : d.action(), d == null ? null : d.title(), d == null ? null : d.intoId(),
           into == null ? null : into.title(), d == null ? null : d.reason(), d == null ? null : d.decidedAt(),
           d == null);

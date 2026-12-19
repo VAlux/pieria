@@ -30,7 +30,8 @@ public final class Curation {
   /**
    * Applies {@code decisions} to the {@code candidateIds} among {@code subjects}. A chain of merges and children is
    * followed to its topic; a chain ending in a drop or an undecided candidate hides every candidate on it; a loop
-   * promotes its highest-prior candidate to a topic under its own title. Subjects that are not candidates become
+   * promotes its highest-prior candidate to a topic under its own title. A topic or child renamed by its decision
+   * keeps its raw {@code name} as an alias, so it is still found by it. Subjects that are not candidates become
    * glossary under the page holding at least half of their memories, else hidden, and contribute nothing.
    */
   public static List<Subject> apply(
@@ -74,7 +75,10 @@ public final class Curation {
         memories.computeIfAbsent(id, k -> new TreeSet<>()).addAll(s.memoryIds());
         clusters.computeIfAbsent(id, k -> new TreeSet<>()).addAll(s.clusterIds());
         syntheses.computeIfAbsent(id, k -> new TreeSet<>()).addAll(s.synthesisIds());
-        aliases.computeIfAbsent(id, k -> new LinkedHashSet<>()).addAll(s.aliases());
+        Set<String> kept = aliases.computeIfAbsent(id, k -> new LinkedHashSet<>());
+        kept.addAll(s.aliases());
+        // A renamed topic stays findable by its raw name; the own-title filter below drops an unchanged one.
+        kept.add(s.name());
         continue;
       }
       String target = r.target();
@@ -85,11 +89,13 @@ public final class Curation {
         states.put(id, State.HIDDEN);
         Set<String> joined = aliases.computeIfAbsent(target, k -> new LinkedHashSet<>());
         joined.addAll(s.aliases());
-        joined.add(s.title());
+        joined.add(s.name());
       } else {
         states.put(id, State.GLOSSARY);
         parents.put(id, target);
         titles.put(id, own);
+        aliases.put(id, new LinkedHashSet<>(s.aliases()));
+        aliases.get(id).add(s.name());
       }
     }
 
@@ -131,14 +137,15 @@ public final class Curation {
       List<String> syn = page ? List.copyOf(syntheses.get(id)) : s.synthesisIds();
       String title = titles.getOrDefault(id, s.title());
       List<String> al = s.aliases();
-      if (page) {
+      // Pages and model-decided children carry curated aliases; everything else keeps the resolver's.
+      if (aliases.containsKey(id)) {
         al = aliases.get(id).stream()
             .filter(a -> !a.equalsIgnoreCase(title))
             .distinct()
             .toList();
       }
       String signature = SubjectResolver.signature(mem, syn);
-      result.add(new Subject(id, s.kind(), title, al, s.entityType(), s.entityIds(), cl, syn, mem,
+      result.add(new Subject(id, s.kind(), title, s.name(), al, s.entityType(), s.entityIds(), cl, syn, mem,
           mem.size(), s.prior(), s.places(), s.share(), state, parents.get(id), signature));
     }
     result.sort(ORDER);
@@ -179,7 +186,7 @@ public final class Curation {
   }
 
   private static Subject move(Subject s, String parent) {
-    return new Subject(s.id(), s.kind(), s.title(), s.aliases(), s.entityType(), s.entityIds(),
+    return new Subject(s.id(), s.kind(), s.title(), s.name(), s.aliases(), s.entityType(), s.entityIds(),
         s.clusterIds(), s.synthesisIds(), s.memoryIds(), s.support(), s.prior(), s.places(), s.share(),
         parent == null ? State.HIDDEN : State.GLOSSARY, parent, s.signature());
   }

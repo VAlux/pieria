@@ -111,7 +111,10 @@ export function searchWiki(profile: string, q: string, limit = 12, signal?: Abor
 /** One subject's curation: what the model decided, or that it is still waiting. */
 export interface WikiCurationEntry {
   id: string;
+  /** The title the wiki shows: the decided one once a decision renamed the subject. */
   title: string;
+  /** The subject's raw resolved name, before curation. */
+  name: string;
   prior: number;
   support: number;
   places: number;

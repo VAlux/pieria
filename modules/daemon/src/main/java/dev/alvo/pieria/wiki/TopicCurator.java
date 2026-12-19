@@ -141,7 +141,7 @@ public class TopicCurator {
   /** The subject shown under the title the model chose for it, else its own. */
   private static Subject titled(Subject s, String title) {
     if (title == null) return s;
-    return new Subject(s.id(), s.kind(), title, s.aliases(), s.entityType(), s.entityIds(), s.clusterIds(),
+    return new Subject(s.id(), s.kind(), title, s.name(), s.aliases(), s.entityType(), s.entityIds(), s.clusterIds(),
       s.synthesisIds(), s.memoryIds(), s.support(), s.prior(), s.places(), s.share(), s.state(), s.parentId(),
       s.signature());
   }

@@ -41,7 +41,7 @@ export function CurationList({ profile }: { profile: string }) {
             <tbody>
               {entries.map(e => (
                 <tr key={e.id}>
-                  <td>{e.title}</td>
+                  <td>{e.title}{e.name !== e.title && <span className={styles.note}> renamed from {e.name}</span>}</td>
                   <td>{e.waiting ? 'waiting' : e.action}</td>
                   <td>{e.decidedTitle ?? ''}</td>
                   <td>{e.intoTitle ?? ''}</td>

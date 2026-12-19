@@ -132,7 +132,7 @@ class SubjectResolverTests {
     Subject prev = resolve(List.of(stat("e1", "ukrainian regions", 1, 6)), List.of()).get(0);
     Subject old =
         new Subject(
-            "S1", Kind.ENTITY, prev.title(), List.of(), "concept", List.of("e1"), List.of(),
+            "S1", Kind.ENTITY, prev.title(), prev.title(), List.of(), "concept", List.of("e1"), List.of(),
             List.of(), prev.memoryIds(), prev.support(), 0, 1, 0.0, State.PAGE, null, "x");
     List<Subject> out =
         SubjectResolver.resolve(
@@ -189,7 +189,7 @@ class SubjectResolverTests {
 
   private static Subject previousSubject(String id, List<String> entityIds, Set<String> mems) {
     return new Subject(
-        id, Kind.ENTITY, "Old", List.of(), "concept", entityIds, List.of(), List.of(), mems,
+        id, Kind.ENTITY, "Old", "Old", List.of(), "concept", entityIds, List.of(), List.of(), mems,
         mems.size(), 0, 1, 0.0, State.PAGE, null, "x");
   }
 

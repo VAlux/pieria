@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 class WikiPromptsTests {
   private static Subject page(String id, String title) {
-    return new Subject(id, Kind.ENTITY, title, List.of(), "tool", List.of(), List.of(), List.of(), Set.of(), 3, 1.0, 1, 0.0,
+    return new Subject(id, Kind.ENTITY, title, title, List.of(), "tool", List.of(), List.of(), List.of(), Set.of(), 3, 1.0, 1, 0.0,
       State.PAGE, null, "sig-" + id);
   }
 
@@ -78,7 +78,7 @@ class WikiPromptsTests {
   }
 
   @Test void curationPromptNeverSendsEntityTypeAndFencesSamples() {
-    Subject candidate = new Subject("c1", Kind.ENTITY, "Daemon", List.of("pieriad"), "project", List.of(), List.of(),
+    Subject candidate = new Subject("c1", Kind.ENTITY, "Daemon", "Daemon", List.of("pieriad"), "project", List.of(), List.of(),
       List.of(), Set.of(), 12, 1.0, 4, 3.5, State.PAGE, null, "sig");
     Subject kept = page("k1", "Console");
     Map<String, WikiData.Hint> hints = Map.of("c1", new WikiData.Hint("c1",

@@ -126,6 +126,22 @@ class WikiControllerTests {
       .andExpect(jsonPath("$.entries[?(@.action == 'drop')].reason").value(org.hamcrest.Matchers.contains("too thin")));
   }
 
+  @Test void aRenamedTopicShowsItsDecidedTitleAndItsRawName() throws Exception {
+    start(true);
+    fx.seedThreeTools();
+    String kafka = fx.id("kafka");
+    model.curationReply = "{\"decisions\":[{\"id\":\"" + kafka + "\",\"action\":\"topic\",\"title\":\"Event log\"},"
+      + decision(fx.id("postgres"), "topic", null, "central") + "," + decision(fx.id("redis"), "topic", null, "central") + "]}";
+    model.outlineReply = fx.outlineReply();
+    fx.runStage(0);
+
+    mvc.perform(get(BASE + "/curation"))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.entries[?(@.id == '" + kafka + "')].title").value(org.hamcrest.Matchers.contains("Event log")))
+      .andExpect(jsonPath("$.entries[?(@.id == '" + kafka + "')].name").value(org.hamcrest.Matchers.contains("Kafka")))
+      .andExpect(jsonPath("$.entries[?(@.title == 'Redis')].name").value(org.hamcrest.Matchers.contains("Redis")));
+  }
+
   @Test void anUndecidedCandidateIsWaiting() throws Exception {
     start(true);
     fx.seedThreeTools();

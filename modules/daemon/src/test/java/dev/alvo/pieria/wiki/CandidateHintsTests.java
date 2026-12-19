@@ -38,7 +38,7 @@ class CandidateHintsTests {
   }
 
   private static Subject subject(String id, Set<String> ids) {
-    return new Subject(id, Kind.ENTITY, "Title " + id, List.of(), null, List.of(), List.of(), List.of(),
+    return new Subject(id, Kind.ENTITY, "Title " + id, "Title " + id, List.of(), null, List.of(), List.of(), List.of(),
         ids, ids.size(), 0, 1, 0, State.PAGE, null, "sig");
   }
 

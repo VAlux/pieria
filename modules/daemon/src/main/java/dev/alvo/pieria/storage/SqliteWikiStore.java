@@ -105,7 +105,7 @@ final class SqliteWikiStore implements WikiRepository {
 
   private Subject subject(ResultSet r, Map<String,Set<String>> members) throws SQLException {
     String id=r.getString("id");
-    return new Subject(id,Kind.valueOf(r.getString("kind").toUpperCase(Locale.ROOT)),r.getString("title"),
+    return new Subject(id,Kind.valueOf(r.getString("kind").toUpperCase(Locale.ROOT)),r.getString("title"),r.getString("name"),
       JSON.readValue(r.getString("aliases"),STRINGS),r.getString("entity_type"),JSON.readValue(r.getString("entity_ids"),STRINGS),
       JSON.readValue(r.getString("cluster_ids"),STRINGS),JSON.readValue(r.getString("synthesis_ids"),STRINGS),
       members.getOrDefault(id,new LinkedHashSet<>()),r.getInt("support"),r.getDouble("prior"),r.getInt("places"),r.getDouble("share"),
@@ -148,7 +148,7 @@ final class SqliteWikiStore implements WikiRepository {
     return select("s.profile_id=? AND s.state=? AND s.parent_id=?",p,State.GLOSSARY.wire(),parentId);
   }
 
-  /** Rows per multi-row INSERT; 15 columns a row stays far below SQLite's 32766 bound parameters. */
+  /** Rows per multi-row INSERT; 18 columns a row stays far below SQLite's 32766 bound parameters. */
   private static final int CHUNK=500;
   private void insert(String table, String columns, List<Object[]> rows) {
     for (int from=0; from<rows.size(); from+=CHUNK) {
@@ -172,13 +172,13 @@ final class SqliteWikiStore implements WikiRepository {
         db.sql("DELETE FROM "+table+" WHERE profile_id=?").param(p).update();
       List<Object[]> rows=new ArrayList<>(), memberships=new ArrayList<>(), fts=new ArrayList<>();
       for (Subject s : subjects) {
-        rows.add(new Object[]{p,s.id(),s.kind().wire(),s.title(),json(s.aliases()),s.entityType(),json(s.entityIds()),
+        rows.add(new Object[]{p,s.id(),s.kind().wire(),s.title(),s.name(),json(s.aliases()),s.entityType(),json(s.entityIds()),
           json(s.clusterIds()),json(s.synthesisIds()),s.support(),s.prior(),s.places(),s.share(),s.state().wire(),s.parentId(),s.signature(),
           time(resolvedAt)});
         for (String memory : s.memoryIds()) memberships.add(new Object[]{p,s.id(),memory});
         fts.add(new Object[]{s.title(),String.join("\n",s.aliases()),p,s.id()});
       }
-      insert("wiki_subjects","profile_id,id,kind,title,aliases,entity_type,entity_ids,cluster_ids,synthesis_ids,"
+      insert("wiki_subjects","profile_id,id,kind,title,name,aliases,entity_type,entity_ids,cluster_ids,synthesis_ids,"
         +"support,prior,places,share,state,parent_id,signature,resolved_at",rows);
       insert("wiki_subject_memories","profile_id,subject_id,memory_id",memberships);
       insert("wiki_fts","title,aliases,profile_id,subject_id",fts);

@@ -99,7 +99,7 @@ class ArticleEvidenceTests {
   }
 
   private static Subject subject(String title, Set<String> members, List<String> clusterIds) {
-    return new Subject("s-subject", Kind.ENTITY, title, List.of(), "concept", List.of("e-1"), clusterIds, List.of(),
+    return new Subject("s-subject", Kind.ENTITY, title, title, List.of(), "concept", List.of("e-1"), clusterIds, List.of(),
       members, members.size(), 1.0, 1, 0.0, State.PAGE, null, "sig");
   }
 

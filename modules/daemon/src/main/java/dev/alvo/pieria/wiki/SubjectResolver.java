@@ -65,7 +65,7 @@ public final class SubjectResolver {
     for (Draft d : drafts) {
       out.add(
           new Subject(
-              d.id, d.kind, d.title, d.aliases, d.entityType, d.entityIds,
+              d.id, d.kind, d.title, d.title, d.aliases, d.entityType, d.entityIds,
               sorted(d.clusterIds), sorted(d.synthesisIds), d.memoryIds, d.memoryIds.size(),
               d.prior, d.places, d.share, State.HIDDEN, null, signature(d)));
     }

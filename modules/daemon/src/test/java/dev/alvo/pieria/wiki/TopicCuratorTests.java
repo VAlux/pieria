@@ -69,7 +69,7 @@ class TopicCuratorTests {
 
   private static Subject subject(int i, String title, int support) {
     String id = "s%02d".formatted(i);
-    return new Subject(id, Kind.ENTITY, title, List.of(), null, List.of(), List.of(), List.of(), Set.of(id),
+    return new Subject(id, Kind.ENTITY, title, title, List.of(), null, List.of(), List.of(), List.of(), Set.of(id),
       support, 1000 - i, 1, 0, State.PAGE, null, "sig");
   }
 
@@ -79,7 +79,7 @@ class TopicCuratorTests {
     for (int i = 0; i < n; i++) {
       Subject base = subject(i, "Title " + i, 10);
       List<String> aliases = List.of("a".repeat(repeat), "b".repeat(repeat), "c".repeat(repeat));
-      out.add(new Subject(base.id(), base.kind(), base.title(), aliases, null, List.of(), List.of(), List.of(),
+      out.add(new Subject(base.id(), base.kind(), base.title(), base.title(), aliases, null, List.of(), List.of(), List.of(),
         base.memoryIds(), base.support(), base.prior(), 1, 0, State.PAGE, null, "sig"));
     }
     return out;
@@ -312,9 +312,9 @@ class TopicCuratorTests {
 
   @Test
   void namesThatConcatenateAlikeHashApart() {
-    Subject a = new Subject("a", Kind.ENTITY, "foo", List.of("bar"), null, List.of(), List.of(), List.of(),
+    Subject a = new Subject("a", Kind.ENTITY, "foo", "foo", List.of("bar"), null, List.of(), List.of(), List.of(),
       Set.of("a"), 1, 0, 1, 0, State.PAGE, null, "sig");
-    Subject b = new Subject("a", Kind.ENTITY, "barfoo", List.of(), null, List.of(), List.of(), List.of(),
+    Subject b = new Subject("a", Kind.ENTITY, "barfoo", "barfoo", List.of(), null, List.of(), List.of(), List.of(),
       Set.of("a"), 1, 0, 1, 0, State.PAGE, null, "sig");
 
     assertThat(TopicCurator.namesHash(a)).isNotEqualTo(TopicCurator.namesHash(b));

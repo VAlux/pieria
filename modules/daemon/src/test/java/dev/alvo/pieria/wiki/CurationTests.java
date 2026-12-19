@@ -26,7 +26,7 @@ class CurationTests {
   private static Subject subject(
       String id, double prior, List<String> memories, List<String> aliases, State state, String parent) {
     Set<String> ids = new TreeSet<>(memories);
-    return new Subject(id, Kind.ENTITY, "Title " + id, aliases, "tool", List.of("e-" + id),
+    return new Subject(id, Kind.ENTITY, "Title " + id, "Title " + id, aliases, "tool", List.of("e-" + id),
         List.of("c-" + id), List.of("s-" + id), ids, ids.size(), prior, 2, 1.5, state, parent,
         SubjectResolver.signature(ids, List.of("s-" + id)));
   }
@@ -54,6 +54,44 @@ class CurationTests {
     assertEquals(State.PAGE, find(out, "a").state());
     assertEquals("Nice name", find(out, "a").title());
     assertEquals(2, find(out, "a").support());
+  }
+
+  @Test
+  void aRenamedTopicKeepsItsRawNameAsAnAlias() {
+    List<Subject> out = Curation.apply(List.of(subject("a", 3, List.of("m1"), List.of("aa"), State.PAGE, null)),
+        Set.of("a"), decisions(decision("a", "topic", "Nice name", null)));
+    Subject page = find(out, "a");
+    assertEquals("Nice name", page.title());
+    assertEquals("Title a", page.name());
+    assertEquals(List.of("aa", "Title a"), page.aliases());
+  }
+
+  @Test
+  void aTopicWhoseDecidedTitleOnlyChangesCaseGainsNoAlias() {
+    List<Subject> out = Curation.apply(List.of(subject("a", 3, List.of("m1"))), Set.of("a"),
+        decisions(decision("a", "topic", "TITLE A", null)));
+    assertEquals(List.of(), find(out, "a").aliases());
+  }
+
+  @Test
+  void aRenamedChildKeepsItsRawNameAsAGlossaryAlias() {
+    Subject parent = subject("p", 5, List.of("m1"));
+    Subject child = subject("c", 1, List.of("m2"), List.of("cc"), State.PAGE, null);
+    List<Subject> out = Curation.apply(List.of(parent, child), Set.of("p", "c"),
+        decisions(decision("p", "topic", null, null), decision("c", "child", "Kid", "p")));
+    Subject c = find(out, "c");
+    assertEquals("Kid", c.title());
+    assertEquals("Title c", c.name());
+    assertEquals(List.of("cc", "Title c"), c.aliases());
+  }
+
+  @Test
+  void aChildKeepingItsOwnTitleGainsNoAlias() {
+    Subject parent = subject("p", 5, List.of("m1"));
+    Subject child = subject("c", 1, List.of("m2"), List.of("cc"), State.PAGE, null);
+    List<Subject> out = Curation.apply(List.of(parent, child), Set.of("p", "c"),
+        decisions(decision("p", "topic", null, null), decision("c", "child", null, "p")));
+    assertEquals(List.of("cc"), find(out, "c").aliases());
   }
 
   @Test

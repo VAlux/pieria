@@ -1,10 +1,11 @@
 -- Candidates are ranked by a prior (support times log of the places a subject occurs in) instead of the
--- old centrality, and the model's curation decisions are kept per subject. No rows are carried over: the
+-- old centrality, and the model's curation decisions are kept per subject. A subject keeps its raw resolved
+-- name beside the title the wiki shows, which curation may have changed. No rows are carried over: the
 -- subjects are resolved again on the next wiki build.
 DROP TABLE IF EXISTS wiki_subjects;
 CREATE TABLE wiki_subjects (
  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, id TEXT NOT NULL,
- kind TEXT NOT NULL, title TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]', entity_type TEXT,
+ kind TEXT NOT NULL, title TEXT NOT NULL, name TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]', entity_type TEXT,
  entity_ids TEXT NOT NULL DEFAULT '[]', cluster_ids TEXT NOT NULL DEFAULT '[]', synthesis_ids TEXT NOT NULL DEFAULT '[]',
  support INTEGER NOT NULL, prior REAL NOT NULL, places INTEGER NOT NULL, share REAL NOT NULL,
  state TEXT NOT NULL, parent_id TEXT,
