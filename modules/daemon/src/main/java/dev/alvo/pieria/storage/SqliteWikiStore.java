@@ -340,4 +340,24 @@ final class SqliteWikiStore implements WikiRepository {
     SqliteTemporalStore temporal=new SqliteTemporalStore(db);
     return found.stream().map(m->new VisibleMemory(m,temporal.selected(m.id(),s))).toList();
   }
+
+  @Override public Map<String, Decision> decisions(String p) {
+    Map<String, Decision> out=new LinkedHashMap<>();
+    db.sql("SELECT * FROM wiki_curation WHERE profile_id=? ORDER BY subject_id").param(p).query((r,n)->new Decision(
+        r.getString("subject_id"),r.getString("action"),r.getString("title"),r.getString("into_id"),r.getString("reason"),
+        r.getInt("support"),r.getString("names_hash"),instant(r.getString("decided_at")),generatedBy(r)))
+      .list().forEach(d->out.put(d.subjectId(),d));
+    return out;
+  }
+  @Override public void saveDecisions(String p, List<Decision> decisions) {
+    for (Decision d : decisions)
+      db.sql("INSERT OR REPLACE INTO wiki_curation(profile_id,subject_id,action,title,into_id,reason,support,names_hash,decided_at,"
+          +"generated_role,generated_provider,generated_model) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+        .params(p,d.subjectId(),d.action(),d.title(),d.intoId(),d.reason(),d.support(),d.namesHash(),time(d.decidedAt()))
+        .params(provenance(d.generatedBy())).update();
+  }
+  @Override public void keepDecisions(String p, Set<String> subjectIds) {
+    db.sql("DELETE FROM wiki_curation WHERE profile_id=? AND subject_id NOT IN (SELECT value FROM json_each(?))")
+      .params(p,json(new TreeSet<>(subjectIds))).update();
+  }
 }

@@ -8,9 +8,7 @@ import dev.alvo.pieria.model.ModelUnavailableException;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.Slot;
 import dev.alvo.pieria.model.usage.InferenceUsageAccumulator;
-import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.storage.MemoryStore;
-import dev.alvo.pieria.task.TaskCancelledException;
 import dev.alvo.pieria.tools.Tokens;
 import dev.alvo.pieria.wiki.WikiData.Outline;
 import dev.alvo.pieria.wiki.WikiData.OutlineEntry;
@@ -23,12 +21,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -42,7 +34,6 @@ public class OutlineService {
   private static final int MAX_RELATED = 5;
   private static final int SAMPLE_CHARS = 200;
   private static final int SAMPLE_CANDIDATES = 30;
-  private static final ExecutorService CALLS = Executors.newVirtualThreadPerTaskExecutor();
 
   private final MemoryStore store;
   private final ModelGateway model;
@@ -81,7 +72,8 @@ public class OutlineService {
       List<OutlineEntry> entries = budgeted(profileName, entries(pages, related), cfg.inputTokens());
       Set<String> prompted = new LinkedHashSet<>();
       entries.forEach(e -> prompted.add(e.id()));
-      String raw = call(WikiPrompts.outline(profileName, entries), usage, cfg.timeoutSeconds());
+      String raw = WikiModelCall.run(() -> model.writeWikiOutline(WikiPrompts.outline(profileName, entries)), usage,
+        cfg.timeoutSeconds());
       List<Section> sections = Outlines.reconcile(OutlineValidator.parse(raw, prompted), pages, related);
       ServedBy served = usage.servedBy(Slot.BIG).stream().reduce((first, second) -> second).orElse(null);
       return save(profileId, new Outline(sections, pageIds, "model", served, Instant.now()), "model");
@@ -105,33 +97,6 @@ public class OutlineService {
       n--;
     }
     return List.copyOf(entries.subList(0, n));
-  }
-
-  /**
-   * One outline call bounded by {@code timeoutSeconds}; a timeout fails like the model did. The usage binding
-   * is thread-local, so it is made on the thread that calls the model.
-   *
-   * @throws TaskCancelledException when this thread is interrupted while it waits
-   */
-  private String call(String prompt, InferenceUsageAccumulator usage, int timeoutSeconds) {
-    Future<String> call = CALLS.submit(() -> {
-      try (var ignored = InferenceUsageSink.bind(usage)) {
-        return model.writeWikiOutline(prompt);
-      }
-    });
-    try {
-      return call.get(timeoutSeconds, TimeUnit.SECONDS);
-    } catch (TimeoutException e) {
-      call.cancel(true);
-      throw new WikiException(504, "model_timeout");
-    } catch (InterruptedException e) {
-      call.cancel(true);
-      Thread.currentThread().interrupt();
-      throw new TaskCancelledException();
-    } catch (ExecutionException e) {
-      if (e.getCause() instanceof RuntimeException runtime) throw runtime;
-      throw new IllegalStateException(e.getCause());
-    }
   }
 
   /** The previous outline made current; its page ids stay those it was generated for, the drift baseline. */

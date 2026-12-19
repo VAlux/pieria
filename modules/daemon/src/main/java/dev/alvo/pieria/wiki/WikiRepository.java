@@ -4,6 +4,7 @@ import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.wiki.WikiData.Article;
 import dev.alvo.pieria.wiki.WikiData.ArticleHead;
 import dev.alvo.pieria.wiki.WikiData.ClusterStat;
+import dev.alvo.pieria.wiki.WikiData.Decision;
 import dev.alvo.pieria.wiki.WikiData.EntityStat;
 import dev.alvo.pieria.wiki.WikiData.Outline;
 import dev.alvo.pieria.wiki.WikiData.PastValue;
@@ -109,4 +110,13 @@ public interface WikiRepository {
    * its selected validity, by id. Forgotten, ended, harvested, child-profile and excluded memories are absent.
    */
   List<VisibleMemory> visible(String profileId, Collection<String> memoryIds, TemporalSnapshot s);
+
+  /** The stored curation decisions of the profile, by subject id. */
+  Map<String, Decision> decisions(String profileId);
+
+  /** Inserts or replaces the decisions, one per subject. */
+  void saveDecisions(String profileId, List<Decision> decisions);
+
+  /** Deletes every decision of the profile whose subject is not in {@code subjectIds}. */
+  void keepDecisions(String profileId, Set<String> subjectIds);
 }
