@@ -17,7 +17,7 @@
 
 **Tech Stack:** Java 25, `java.net.http`, Jackson 3 (`tools.jackson`), jsoup 1.16.1 (its HTML and XML parsers), JUnit 5, AssertJ. No Spring in `:harvesters`.
 
-**Spec:** `docs/phases/phase-16-knowledge-harvesters.md`. The relevant sections are:
+**Spec:** `docs/roadmap/shipped/harvesters.md`. The relevant sections are:
 - "First-batch harvesters", the Jira and Confluence rows;
 - "Delivery phases", item 6;
 - "Verification";

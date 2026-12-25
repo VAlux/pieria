@@ -649,7 +649,7 @@ The reader safety limits are constants in `ReadLimits`, not configuration.
 
 ### 5.14 Documentation
 
-- A phase record `docs/phases/phase-20-drop-in-documents.md` when it lands.
+- A phase record `docs/roadmap/shipped/drop-in-documents.md` when it lands.
 - A design-constraint bullet in `AGENTS.md`: documents and citations, citations stamped by Java,
   readers as one class per format, and the `doc-` source-id prefix reserved.
 - `AGENTS.md`'s module list gains `document-readers`; the REST table in `AGENTS.md` and `README.md`

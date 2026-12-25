@@ -1,6 +1,7 @@
 # M1 — Now: importance and urgency
 
-- **Status:** implemented on branch `m1-now`; awaiting the owner's deploy and manual quality check (spec §6). What shipped is in [phase 19](../phases/phase-19-now.md).
+- **Status:** implemented; awaiting the owner's manual quality check (design §6). What shipped is in
+  [Now](shipped/now.md).
 - **Depends on:** nothing
 - **Unblocks:**
   - [M3 Space overview](m3-space-overview.md), which shows a Now summary;
@@ -84,9 +85,9 @@ These are listed in the design's §8:
   the line-oriented coarse-label prompt style.
 - [`EffectiveConfigResolver`](../../modules/daemon/src/main/java/dev/alvo/pieria/config/EffectiveConfigResolver.java):
   per-space settings.
-- [Phase 10](../phases/phase-10-bi-temporal-fact-validity.md): bi-temporal visibility.
-- [Phase 16](../phases/phase-16-knowledge-harvesters.md): "data, not direction".
-- [Phase 17](../phases/phase-17-hierarchical-profiles.md): reading across the space tree.
+- [Bi-temporal truth](shipped/bi-temporal-truth.md): what is visible at a given time.
+- [Harvesters](shipped/harvesters.md): "data, not direction".
+- [Space tree](shipped/space-tree.md): reading across child spaces.
 
 ## Sub-plans
 
@@ -95,6 +96,24 @@ These are listed in the design's §8:
 | Importance, urgency and the Now screen (design) | approved | [2026-12-03-importance-urgency-now-design.md](../superpowers/specs/2026-12-03-importance-urgency-now-design.md) |
 | Implementation plan | implemented | [2026-12-03-importance-urgency-now.md](../superpowers/plans/2026-12-03-importance-urgency-now.md) |
 | Jev classifier (follow-up) | not started | design §5.12 |
+
+## Carried over from shipped work
+
+Found in the final review and left for later on purpose. Each is small or rare today.
+
+- **No back-off while the model is unusable.** With work waiting, the worker checks the provider's
+  model list every five seconds. That's free on local Ollama, but about 17,000 calls a day on a hosted
+  provider. Fix it together with the Jev classifier.
+- **A priorities edit during a batch.** Up to one batch of memories keeps the old judgement until the
+  next Re-assess. The note each one saw is recorded, so a fix can queue them again.
+- **A retried re-assess isn't tracked as running,** so it can overlap a new one. The worst case is
+  pressing Re-assess again.
+- **Relative dates use the UTC day.** "Tomorrow" said in the evening west of UTC lands a day late.
+- **Code and trace memories fill "Neither"** on a coding space. Leave them out of Now if that gets
+  noisy.
+- **Corrections in two rare cases:** one made at the instant a memory is revised stays on the old
+  record, and one on a memory whose assessment failed is kept but not shown.
+- **Rule-only memories can wait for the model** when they sit behind model work in the backfill.
 
 ## Open questions
 

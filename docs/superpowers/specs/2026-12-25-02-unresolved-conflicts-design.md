@@ -2,7 +2,7 @@
 
 Design proposal 02 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap/context-and-knowledge-quality.md)
 
-Extends [bi-temporal validity](../../phases/phase-10-bi-temporal-fact-validity.md) and [01](2026-12-25-01-context-budget-design.md).
+Extends [bi-temporal validity](../../roadmap/shipped/bi-temporal-truth.md) and [01](2026-12-25-01-context-budget-design.md).
 
 ## User outcome
 

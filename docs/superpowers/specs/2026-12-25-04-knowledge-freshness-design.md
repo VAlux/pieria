@@ -2,7 +2,7 @@
 
 Design proposal 04 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap/context-and-knowledge-quality.md)
 
-Builds on [code indexing](../../phases/phase-13-source-code-ingestion.md), [documents](../../phases/phase-20-drop-in-documents.md) and [wiki signatures](../../phases/phase-22-wiki-v2.md).
+Builds on [code indexing](../../roadmap/shipped/developer-features.md), [documents](../../roadmap/shipped/drop-in-documents.md) and [wiki signatures](../../roadmap/shipped/wiki.md).
 
 ## User outcome
 
@@ -56,7 +56,7 @@ Copies, reused names and uncertain matches need explicit confirmation.
   index, source or document update. Use stable target and version for idempotence. A bounded daemon
   worker recomputes affected edges in batches, with compare-and-set against observed versions.
   While work is pending, reads compare versions and report `unknown` instead of a stale green badge.
-  Retry independently of [Sleep](../../phases/phase-18-sleep.md). Never reset `slept_at`.
+  Retry independently of [Sleep](../../roadmap/shipped/sleep.md). Never reset `slept_at`.
 - `GET /freshness?state=needs_review` lists affected revisions with reason and observation time.
   `GET /memories/{id}/dependencies` lists authorized edges. `POST /memories/{id}/dependencies`
   attaches a verified target to an expected revision. `POST /dependencies/{id}/review` accepts

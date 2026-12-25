@@ -16,7 +16,7 @@
 
 **Tech Stack:** Java 25, `java.net.http`, Jackson 3 (`tools.jackson`), jsoup 1.16.1, JUnit 5, AssertJ, picocli (CLI), Spring Boot 4 (daemon only).
 
-**Spec:** `docs/phases/phase-16-knowledge-harvesters.md`. The relevant sections are:
+**Spec:** `docs/roadmap/shipped/harvesters.md`. The relevant sections are:
 - "First-batch harvesters", the MS Teams row and the Teams risk note;
 - "Protocol v1";
 - "Delivery phases", item 7;

@@ -1,7 +1,7 @@
 # Context and knowledge quality
 
-The priority order was agreed on 2026-12-25. [Phase 23](../phases/phase-23-budgeted-context.md)
-implements design 01. Designs 02–09 remain proposals for review.
+The priority order was agreed on 2026-12-25. Design 01 has
+[shipped](shipped/recall-quality.md). Designs 02–09 remain proposals for review.
 
 The first three designs address a single question. When an agent has little space left, can it
 get the evidence it needs, see the qualifications that matter and avoid reading the same text twice?
@@ -26,15 +26,15 @@ The [developer pack](m0-direction-and-groundwork.md) owns the trace and file int
 Priority is the review order. It does not require enabling every integration. For example, a
 document-only installation can use change review with traces and hooks disabled. Each design
 defines its first release. The next step after design approval is a plan in
-[`docs/superpowers/plans`](../superpowers/plans/) and a phase record when the work ships.
+[`docs/superpowers/plans`](../superpowers/plans/) and a page in [`shipped/`](shipped/) when the work lands.
 
 ## Rules shared by all nine designs
 
 - New routes in these designs are relative to `/v1/profiles/{name}` unless specified otherwise. Use shared DTOs,
   the daemon HTTP boundary and the existing error envelope. SQLite writes and migrations belong to
   the daemon. Allocate migration numbers when implementing. CLI, gateway and hooks never open its DB.
-- Use one [temporal snapshot](../phases/phase-10-bi-temporal-fact-validity.md) per read. Context
-  follows recall's [profile scope](../phases/phase-17-hierarchical-profiles.md). Resolve the subtree
+- Use one [temporal snapshot](shipped/bi-temporal-truth.md) per read. Context
+  follows recall's [profile scope](shipped/space-tree.md). Resolve the subtree
   once, label owners and use the requesting profile's settings. Every write and management list is
   local to its named profile. An aggregate view links to the owning profile for actions.
 - Apply visibility before selection, counts, notices, expansion and diagnostics. Respect source

@@ -2,7 +2,7 @@
 
 Design proposal 06 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap/context-and-knowledge-quality.md)
 
-Extends [execution traces](../../phases/phase-12-execution-trace-memory.md), [01](2026-12-25-01-context-budget-design.md) and [04](2026-12-25-04-knowledge-freshness-design.md). Evaluated by [05](2026-12-25-05-context-evaluation-design.md).
+Extends [execution traces](../../roadmap/shipped/developer-features.md), [01](2026-12-25-01-context-budget-design.md) and [04](2026-12-25-04-knowledge-freshness-design.md). Evaluated by [05](2026-12-25-05-context-evaluation-design.md).
 
 ## User outcome
 

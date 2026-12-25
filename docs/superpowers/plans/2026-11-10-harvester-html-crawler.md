@@ -8,7 +8,7 @@
 
 **Tech Stack:** Java 25, jsoup 1.16.1, `java.net.http`, Jackson 3, GraalVM native image, JUnit 5, AssertJ. No Spring in `:harvesters`.
 
-**Spec:** `docs/phases/phase-16-knowledge-harvesters.md`, sections "First-batch harvesters", "Developer experience", "Design calls to revisit", "Delivery phases" item 5 and "Amendments since approval". Protocol rules in the amendments are binding: `sweep` semantics, limits, exit codes.
+**Spec:** `docs/roadmap/shipped/harvesters.md`, sections "First-batch harvesters", "Developer experience", "Design calls to revisit", "Delivery phases" item 5 and "Amendments since approval". Protocol rules in the amendments are binding: `sweep` semantics, limits, exit codes.
 
 ## Global Constraints
 

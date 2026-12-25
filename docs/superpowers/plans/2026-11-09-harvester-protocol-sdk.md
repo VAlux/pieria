@@ -8,7 +8,7 @@
 
 **Tech Stack:** Java 25, Jackson 3 (`tools.jackson` databind tree model and `jackson-dataformat-toml`), JUnit 5, AssertJ.
 
-**Spec:** `docs/phases/phase-16-knowledge-harvesters.md`, sections "Protocol v1" and "Developer experience".
+**Spec:** `docs/roadmap/shipped/harvesters.md`, sections "Protocol v1" and "Developer experience".
 
 ## Global Constraints
 

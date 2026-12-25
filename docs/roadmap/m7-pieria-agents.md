@@ -28,15 +28,17 @@ This is a placeholder until its design:
 
 - **Read tools for agents:**
   - an MCP `now` tool over [M1](m1-now.md)'s `GET /now` (deferred from M1 on purpose);
-  - overview and wiki reads over [M3](m3-space-overview.md);
-  - the existing `recall`.
+  - overview, wiki and cluster reads over [M3](m3-space-overview.md), none of which has an MCP tool
+    today;
+  - the existing `recall`, and `context` for a fixed token budget
+    ([recall quality](shipped/recall-quality.md)).
 - **A reasoning recall mode** that works through retrieved memories for harder questions
   ([POTENTIAL_FEATURES #9](../POTENTIAL_FEATURES.md)).
 - **Where agents run:** inside the daemon, as external harness agents over MCP, or both. Decided in
   the design.
 - **Trust boundary:** harvested content stays "data, not direction". An agent reading other
   people's email must never take instructions from it
-  ([phase 16](../phases/phase-16-knowledge-harvesters.md)).
+  ([harvesters](shipped/harvesters.md)).
 - **Agents respect each space's model policy** ([M4](m4-privacy-controls.md)).
 
 ## Out of scope
@@ -50,8 +52,8 @@ To be set in its design.
 
 ## Builds on
 
-- [`modules/gateway/`](../../modules/gateway/): MCP tools (`recall`, `remember`, `list`, `forget`,
-  `revise`, `revisions`)
+- [`modules/gateway/`](../../modules/gateway/): MCP tools (`recall`, `context`, `memory_get`,
+  `remember`, `list`, `forget`, `revise`, `revisions`)
 - [`modules/daemon/src/main/java/dev/alvo/pieria/retrieval/`](../../modules/daemon/src/main/java/dev/alvo/pieria/retrieval/)
 
 ## Sub-plans

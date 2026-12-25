@@ -26,12 +26,12 @@ What's missing is the sources a person's life runs on.
 
 ## What exists today
 
-- **Platform:** [phase 16](../phases/phase-16-knowledge-harvesters.md) and the
+- **Platform:** [harvesters](shipped/harvesters.md) and the
   [harvester author guide](../HARVESTERS.md).
 - **Bundled harvesters:** HTML crawler, Jira, Confluence and MS Teams
   ([`modules/harvesters/manifests/`](../../modules/harvesters/manifests/),
   [`BundledHarvesters`](../../modules/daemon/src/main/java/dev/alvo/pieria/harvest/BundledHarvesters.java)).
-- **Earlier plan:** the post-first-batch list in phase 16 was ordered for coding agents (GitHub and
+- **Earlier plan:** the first list of further sources was ordered for coding agents (GitHub and
   GitLab first, email last). This milestone reorders it for a person.
 
 ## Scope
@@ -46,6 +46,10 @@ Proposed order. Each connector is its own sub-plan and ships on its own.
    are items; newsletters and automated mail are filtered or marked low importance.
 4. **Messengers**: Slack (same model as Teams), Telegram, and WhatsApp chat exports.
 5. **Notes apps and documents**: Notion, Google Docs and Drive, Apple Notes export.
+
+6. **Work systems**, after the personal ones: GitHub and GitLab, SharePoint and OneDrive (sharing
+   Teams' sign-in), Linear and Azure DevOps, meeting transcripts, incident and support tools, and RSS or
+   changelog feeds.
 
 Across all of them:
 
@@ -87,6 +91,20 @@ For each connector:
 | Email | not started | — |
 | Messengers | not started | — |
 | Notes apps and documents | not started | — |
+
+## Carried over from shipped work
+
+Gaps in the harvesters that already ship:
+
+- **An end-to-end run on real data.** The manual check against a real Jira project and Teams tenant
+  isn't recorded as done. It should also settle `retrieval.harvested-weight`, which is still 1.0
+  because nobody has tuned it against a profile with harvested memories.
+- **Pages that need JavaScript** aren't readable by the crawler.
+- **Confluence comments, and attachments in Jira and Confluence,** aren't read.
+- **Late edits in Teams.** Chat days older than `sinceDays` are never updated, and an edit in a chat
+  silent for over a week is missed until someone writes there again.
+- **Dropped links are read once.** Refresh a changed page, and watch folders and sites, building on
+  [drop-in documents](shipped/drop-in-documents.md).
 
 ## Open questions
 

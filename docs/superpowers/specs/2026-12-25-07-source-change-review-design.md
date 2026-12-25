@@ -59,7 +59,7 @@ Apply `gone` only after a confirmed tombstone, a permitted clean sweep or a full
 document reconciliation. Partial listings and guarded sweeps never count. A delete requiring
 forgetting purges old source text, provenance that would identify it and pending comparisons.
 Only aggregate deletion counts may survive. A person's independently retained correction can
-show “source removed” under the existing [document rules](../../phases/phase-20-drop-in-documents.md).
+show “source removed” under the existing [document rules](../../roadmap/shipped/drop-in-documents.md).
 No review action restores forgotten evidence.
 
 ## UI and API

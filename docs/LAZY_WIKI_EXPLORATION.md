@@ -2,7 +2,8 @@
 
 Date: 2026-09-14
 
-Status: exploration and recommended direction; not an approved implementation plan.
+Status: background for the first wiki, since replaced. The wiki that shipped is described in
+[Wiki](roadmap/shipped/wiki.md). The phase documents this report discusses are in git history.
 
 ## 1. Assessment
 
@@ -22,7 +23,7 @@ Recommended foundations:
 - Treat ordinary stale prose as readable with a warning and an explicit refresh action. Forgotten evidence needs stronger handling: derived content must stop being served.
 - Start with deterministic grouping, a directory, page search, and page-level synthesis. Full memory consolidation and a perfect global hierarchy are not prerequisites.
 
-This would revise the pending [Phase 15 proposal](phases/phase-15-knowledge-graph-wiki-synthesis.md), which currently describes synthesis after ingestion. This report proposes that change; it does not silently replace the existing phase plan.
+This would revise the pending Phase 15 proposal, which currently describes synthesis after ingestion. This report proposes that change; it does not silently replace the existing phase plan.
 
 ## 2. Fit with the current repository
 
@@ -35,11 +36,11 @@ The following reflects the source inspected for this report, rather than assumin
 | [MemoryStore](../modules/daemon/src/main/java/dev/alvo/pieria/storage/MemoryStore.java) | Profile-scoped persistence seam, graph reads, memory lookup, temporal snapshot binding | Wiki persistence, incremental projection, dependency lookup |
 | [TemporalSnapshot](../modules/daemon/src/main/java/dev/alvo/pieria/domain/temporal/TemporalSnapshot.java) and [retrieval](../modules/daemon/src/main/java/dev/alvo/pieria/retrieval/RetrievalService.java) | One world time, knowledge cutoff, and committed transaction watermark | Apply the same consistency discipline to wiki evidence and page freshness |
 | [CodeSummarizationService](../modules/daemon/src/main/java/dev/alvo/pieria/code/CodeSummarizationService.java) | Existing code narrative enrichment | Optional inputs, with source provenance and their own freshness tracked |
-| [Phase 11 consolidation proposal](phases/phase-11-memory-consolidation-and-reflection.md) | Proposed combination of topic keys, vector similarity, and shared entities | Conversational consolidation is still pending; no reusable cluster registry should be assumed |
+| Phase 11 consolidation proposal | Proposed combination of topic keys, vector similarity, and shared entities | Conversational consolidation is still pending; no reusable cluster registry should be assumed |
 
 Two older assumptions need particular care. Phase 15 references `graphSnapshot`, but the current graph surface deliberately exposes bounded slices through [GraphController](../modules/daemon/src/main/java/dev/alvo/pieria/api/controller/GraphController.java); `MemoryStore` no longer exposes that snapshot method. A wiki builder needs paginated internal enumeration and incremental reads, not a full graph response through the console API.
 
-Also, older Phase 11/15 language about filtering `superseded` records and deleting historical vectors conflicts with the current [bi-temporal design](phases/phase-10-bi-temporal-fact-validity.md). Wiki visibility must follow selected validity segments and forgetting markers. The lineage flags cannot decide what is currently true.
+Also, older Phase 11/15 language about filtering `superseded` records and deleting historical vectors conflicts with the current [bi-temporal design](roadmap/shipped/bi-temporal-truth.md). Wiki visibility must follow selected validity segments and forgetting markers. The lineage flags cannot decide what is currently true.
 
 `docs/PLAN.md` and `docs/SPEC.md`, referenced by `AGENTS.md`, are absent in this checkout. The current source, phase documents, and [feature inventory](POTENTIAL_FEATURES.md) are the basis for this exploration.
 

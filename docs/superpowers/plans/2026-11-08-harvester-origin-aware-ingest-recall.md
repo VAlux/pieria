@@ -8,7 +8,7 @@
 
 **Tech Stack:** Java 25, Spring Boot 4.0.6, SQLite + Flyway, JUnit 5, AssertJ, Mockito.
 
-**Spec:** `/Users/Oleksandr_Voievodin1/.claude/plans/currently-the-main-point-dynamic-biscuit.md` (approved plan). Task 1 records it in the repo as `docs/phases/phase-16-knowledge-harvesters.md`.
+**Spec:** `/Users/Oleksandr_Voievodin1/.claude/plans/currently-the-main-point-dynamic-biscuit.md` (approved plan). Task 1 records it in the repo as `docs/roadmap/shipped/harvesters.md`.
 
 ## Global Constraints
 

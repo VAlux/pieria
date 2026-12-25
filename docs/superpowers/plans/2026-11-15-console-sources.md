@@ -15,7 +15,7 @@
 
 **Tech Stack:** React 19, react-router 8, TanStack Query 5, TypeScript 5.9, Vite 8, Vitest 5 with happy-dom and Testing Library, CSS modules.
 
-**Spec:** `docs/phases/phase-16-knowledge-harvesters.md`. The relevant parts are:
+**Spec:** `docs/roadmap/shipped/harvesters.md`. The relevant parts are:
 - "CLI and console": a console `features/sources` page with schema-driven forms, run history and `needs_auth` state;
 - "Delivery phases", item 8;
 - "Amendments since approval", including phase 7's `authorize` flow.

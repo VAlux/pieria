@@ -18,7 +18,7 @@
 
 **Tech Stack:** Python 3.9+ (standard library only), Java 25 and JUnit 5 for the wrapper test, Markdown.
 
-**Spec:** `docs/phases/phase-16-knowledge-harvesters.md`. The relevant parts are:
+**Spec:** `docs/roadmap/shipped/harvesters.md`. The relevant parts are:
 - "Developer experience";
 - "Protocol v1";
 - "Security";

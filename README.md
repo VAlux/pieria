@@ -535,7 +535,7 @@ The plain output includes the evidence, owner and source labels where applicable
 of omitted pieces. Use `--json` for exact counts, structured citations and up to 50 omitted
 handles. Pass a handle to MCP `memory_get` or CLI `--expand` using the same profile. Handles
 expire after 15 minutes and can disappear earlier on eviction or daemon restart. Request
-context again if a handle is unavailable. [Phase 23](docs/phases/phase-23-budgeted-context.md)
+context again if a handle is unavailable. [Recall quality](docs/roadmap/shipped/recall-quality.md)
 describes the API, selection rules and errors.
 
 ### Command line
@@ -711,7 +711,7 @@ pieria profile revisions my-project MEMORY_ID
 pieria profile revise my-project MEMORY_ID --assertion ASSERTION_ID --expected-revision REVISION_ID --content "Carol owns the service"
 ```
 
-See the [Phase 10 design](docs/phases/phase-10-bi-temporal-fact-validity.md) for resolution and migration semantics.
+See [Bi-temporal truth](docs/roadmap/shipped/bi-temporal-truth.md) for how competing facts are resolved.
 
 Onboarding request body:
 

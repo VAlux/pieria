@@ -41,9 +41,8 @@ A non-developer would leave before reaching the parts that would help them.
   - **Advanced**: Memories, Activity, Tasks, Graph, Config.
 - **A developer pack switch.** One setting turns developer surfaces on or off:
   - **What it covers:**
-    - code intelligence ([phase 13](../phases/phase-13-source-code-ingestion.md),
-      [phase 14](../phases/phase-14-code-narrative-summaries.md));
-    - execution traces ([phase 12](../phases/phase-12-execution-trace-memory.md));
+    - code intelligence and execution traces
+      ([developer features](shipped/developer-features.md));
     - `pieria harness install`;
     - code evidence in recall.
   - **When it's off:** the console hides them, and onboarding no longer offers `--source-code`. The
@@ -84,6 +83,22 @@ A non-developer would leave before reaching the parts that would help them.
 |---|---|---|
 | Positioning and console navigation | not started | — |
 | Developer pack switch | not started | — |
+
+## Carried over from shipped work
+
+Not needed for this milestone's exit. The developer pack is where this work belongs:
+
+- **Code index freshness:** a `pieria code status` command, a stale-index warning based on the
+  repository's tree hash (the daemon receives it today but doesn't compare it), and an optional file
+  watcher.
+- **Precise code edges.** Calls between files are matched by name and marked `heuristic`. A
+  resolution pass could promote them to `resolved`.
+- **Faster file summaries.** Per-file summaries call the model one at a time.
+- **Traces from OpenCode,** once its per-tool event is verified. Codex shell commands stay `unknown`
+  until it reports exit codes.
+- **Profile name checks in the daemon.** Only the clients check names today.
+- **Trace recipes and file context:** designs 06 and 09 of the
+  [context series](context-and-knowledge-quality.md).
 
 ## Open questions
 

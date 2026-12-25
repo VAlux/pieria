@@ -8,7 +8,7 @@
 
 **Tech Stack:** Java 25, Spring Boot 4, SQLite + Flyway, `:harvester-sdk`, JUnit 5, AssertJ, Mockito.
 
-**Spec:** `docs/phases/phase-16-knowledge-harvesters.md`, sections "Daemon runtime", "Item ingestion", "Cost and volume", "Security", and "Amendments since approval".
+**Spec:** `docs/roadmap/shipped/harvesters.md`, sections "Daemon runtime", "Item ingestion", "Cost and volume", "Security", and "Amendments since approval".
 
 ## Global Constraints
 

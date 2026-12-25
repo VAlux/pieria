@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this project is
 
-**Pieria** is a local-first persistent memory layer for AI agents. It runs as a background daemon, exposes a REST API through a loopback console proxy, and lets AI coding tools (Claude Code, OpenCode, Codex, etc.) share a single memory store via MCP. See `docs/phases/` for implementation phases and `docs/roadmap/README.md` for the project roadmap.
+**Pieria** is a local-first persistent memory layer for AI agents. It runs as a background daemon, exposes a REST API through a loopback console proxy, and lets AI coding tools (Claude Code, OpenCode, Codex, etc.) share a single memory store via MCP. See `docs/roadmap/README.md` for the project roadmap: milestones for what comes next, and `docs/roadmap/shipped/` for how each finished area works.
 
-The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio gateway, evaluation harness, and shared DTOs split across Gradle modules under `modules/`. Check the relevant phase and roadmap before adding code.
+The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio gateway, evaluation harness, and shared DTOs split across Gradle modules under `modules/`. Check the relevant milestone and shipped page before adding code. When work lands, update its `shipped/` page and put anything left over on its milestone.
 
 ## Build and test commands
 
@@ -26,7 +26,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 - **Java 25**, Spring Boot 4.0.6, Gradle Kotlin DSL
 - **Spring AI 2.0.0-M6** for model orchestration (Ollama default; Anthropic/OpenAI opt-in)
 - **SQLite + sqlite-vec + FTS5** for the embedded backend (default)
-- **PostgreSQL + pgvector** for server/multi-user mode (Phase 6, opt-in)
+- **PostgreSQL + pgvector** for server/multi-user mode (parked, not built; see `docs/roadmap/server-mode.md`)
 - **Flyway** for migrations; **Testcontainers** for Postgres integration tests
 - **JUnit 5** via `useJUnitPlatform()`
 
@@ -44,7 +44,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 
 - **Single daemon, single writer**: the daemon is the only writer to the embedded SQLite store. Harnesses connect through thin MCP stdio gateways. Never open the embedded DB directly from a harness.
 - **Content-addressed IDs**: message and memory IDs include `profileId` in the SHA-256 input and are truncated to 128 bits, making ingest idempotent within a profile while identical content can coexist across profiles.
-- **Bi-temporal visibility, not superseded flags**: content-addressed memory records have separate source assertions, immutable assertion revisions, and resolved validity segments. Both world-time and recorded-time intervals are half-open. Keyed facts/instructions and trace outcomes resolve by effective start, speaking time and stable source order (transaction order when source timing is missing). Bounded overrides restore the underlying assertion after expiry. `superseded`/`supersedes` remain lineage fields only; every retrieval channel and graph hop uses the shared temporal predicate. Historical and scheduled embeddings are retained. Forgetting has its own marker, excludes evidence at every cutoff, and must never restore competing facts. Every recall captures one transaction watermark before channel fan-out. See `docs/phases/phase-10-bi-temporal-fact-validity.md` for revision, migration and provenance details.
+- **Bi-temporal visibility, not superseded flags**: content-addressed memory records have separate source assertions, immutable assertion revisions, and resolved validity segments. Both world-time and recorded-time intervals are half-open. Keyed facts/instructions and trace outcomes resolve by effective start, speaking time and stable source order (transaction order when source timing is missing). Bounded overrides restore the underlying assertion after expiry. `superseded`/`supersedes` remain lineage fields only; every retrieval channel and graph hop uses the shared temporal predicate. Historical and scheduled embeddings are retained. Forgetting has its own marker, excludes evidence at every cutoff, and must never restore competing facts. Every recall captures one transaction watermark before channel fan-out. See `docs/roadmap/shipped/bi-temporal-truth.md` for revision, migration and provenance details.
 - **Tasks excluded from vector index**: `task` memories are discoverable via FTS/listing but not embedded, to keep the index lean.
 - **Temporal arithmetic in Java, not the model**: date math and duration calculations are handled deterministically in code and injected into synthesis prompts as pre-computed facts. This applies at both ends — `TranscriptNormalizer` resolves relative dates out of a transcript at ingest, and `TemporalExtractor` resolves whatever survived into the stored memories at recall. Both share `RelativeDates` so a memory and an answer quoting it cannot disagree. Ingestion stamps `stated_at` (when the source turn was spoken) into every memory's payload, and that is the anchor retrieval resolves against — never `Memory.createdAt`, which is *store* time and would resolve a back-filled transcript to the ingest date. `occurred_at` wins over `stated_at` when present, because when a thing happened beats when it was mentioned; the speaking time is never written to `occurred_at`, which would corrupt the event-date arithmetic that already reads it. A residual reference with no trustworthy anchor is *reported as unresolvable* rather than guessed at, because the alternative — synthesis combining a stray "next month" with a date from a neighbouring memory — was observed producing confident, wrong dates.
 - **Ingest time is not conversation time**: `TranscriptNormalizer` resolves relative dates against *when the turn was spoken* — `Message.createdAt` when set, else the request's `occurredAt`, else the daemon clock. Every resolved reference is **replaced at the granularity the speaker used** — "yesterday" → an ISO date, `"next month"` → `"June 2023"`, `"last week"` → `"the week of 2023-05-15"` — so nothing is invented. Never *annotate* a date alongside the original phrase: a parenthetical is detachable, and extraction was observed re-attaching `"(June 2023)"` to a neighbouring clause, stranding "next month" with no anchor and leading synthesis to do its own arithmetic on the stray date. Genuinely fuzzy references (seasons, "a while back") are left for the model. A replayed or back-filled transcript must send those timestamps (`IngestRequest.occurredAt`, or per-turn `MessageDto.timestamp` for multi-session transcripts), or its relative dates silently resolve to the ingest wall clock. Message timestamps are excluded from the content-addressed id, so supplying them keeps ingest idempotent.
@@ -72,7 +72,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   `payload.origin` is the single source of truth for where a memory came from: `memories.origin_source_id` is a generated column over it, and recall labels
   and filters read from it. Every path with no origin must keep byte-identical prompts, so harvesting
   cannot regress conversation extraction or synthesis. See
-  `docs/phases/phase-16-knowledge-harvesters.md`.
+  `docs/roadmap/shipped/harvesters.md`.
 - **Profiles form a tree; only recall and Now read across it**: `profiles.parent_id` links a profile to its
   parent, and names stay flat. Writes always land in one profile, and supersession, conflict
   detection, clusters and the wiki stay per profile. A recall resolves the requested profile's
@@ -84,7 +84,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   Competing keyed facts from different children are both returned, each labelled with its owner.
   A child's cluster is judged in the child. The parent's config and usage counters apply. `/now` reads
   the subtree the same way, through the same `ProfileScope`. Deleting a
-  profile moves its children up to its parent. See `docs/phases/phase-17-hierarchical-profiles.md`.
+  profile moves its children up to its parent. See `docs/roadmap/shipped/space-tree.md`.
 - **Sleep stamps what it looked at, and only once**: a `sleep` run covers memories that have never
   slept, through graph, then contradictions, then clusters, then the wiki when it is enabled. Each memory gets `slept_at` = the run's
   start instant (one run is one "night") and `sleep_run_id`, written per chunk after that chunk's
@@ -99,7 +99,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   daemon is idle, take the newest never-slept memories first, and yield to activity at a chunk
   boundary; on-demand runs never yield. `graph_adopted_at` stays the graph stage's own idempotence
   mark, which onboarding and harvest still set through `GraphAdoptionService`. See
-  `docs/phases/phase-18-sleep.md`.
+  `docs/roadmap/shipped/sleep.md`.
 - **Wiki is a sleep stage**: it runs after clusters, once every chunk is stamped, and stamps nothing;
   `POST /wiki/build` runs the same stage on demand, and no worker or change log watches the store.
   A lost model ends the writing as `model-unavailable` and never fails the sleep. Pages are
@@ -122,7 +122,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   sources are evidence and carry `source` (see the outside-sources bullet below), the wiki stays per
   profile, and every article records `generated_by`. Wiki prompts carry the outside-evidence rule and
   `source` labels only when outside evidence is present, so own-only prompts stay byte-identical.
-  See `docs/phases/phase-22-wiki-v2.md` and
+  See `docs/roadmap/shipped/wiki.md` and
   `docs/superpowers/specs/2026-12-18-wiki-topic-curation-design.md`.
 - **Urgency is computed at read time, never stored**: the assessment worker stores only an importance
   label and a time anchor per memory. The model quotes a date phrase, and Java resolves it with
@@ -133,8 +133,8 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   "now" and "as of 1 October". `memory_attention` holds the person's corrections (importance, date,
   pin, dismissal); the model never writes it and it always wins, and a re-assess replaces only the
   model's columns. `/now` reads memories that are current or not yet started, and already stated by
-  then, at one watermark. See `docs/phases/phase-19-now.md`.
-- **Documents are cited by Java**: a dropped link, file or pasted text is kept as an original, read into parts by one reader class per format in `document-readers` (listed explicitly in `DocumentReaders.standard()`, no `AutoDetectParser`, no `ServiceLoader`; `PdfReader` names its own embedded-document extractor and `EmptyParser`, or Tika builds an `AutoDetectParser` for PDF attachments), and ingested one document at a time in session `doc:<id>`. The citation is stamped into the memory payload from `source_message_index` at store time and never written by the model; any model-supplied `citation` key is removed. An outside document is its own source (`doc-<16 hex>`), so its keys and conflicts stay inside it, and a retry reconciles rather than forgetting first. See `docs/phases/phase-20-drop-in-documents.md`.
+  then, at one watermark. See `docs/roadmap/shipped/now.md`.
+- **Documents are cited by Java**: a dropped link, file or pasted text is kept as an original, read into parts by one reader class per format in `document-readers` (listed explicitly in `DocumentReaders.standard()`, no `AutoDetectParser`, no `ServiceLoader`; `PdfReader` names its own embedded-document extractor and `EmptyParser`, or Tika builds an `AutoDetectParser` for PDF attachments), and ingested one document at a time in session `doc:<id>`. The citation is stamped into the memory payload from `source_message_index` at store time and never written by the model; any model-supplied `citation` key is removed. An outside document is its own source (`doc-<16 hex>`), so its keys and conflicts stay inside it, and a retry reconciles rather than forgetting first. See `docs/roadmap/shipped/drop-in-documents.md`.
 - **Models are slots with a fallback, and every stored result names its model**: providers and slot
   assignments are rows in SQLite (V17), edited at runtime through `/v1/models/*`; the first start
   seeds a local Ollama provider. There are exactly three slots (`small`, `big`, `embedding`), each
@@ -145,7 +145,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   primary's model and width; changing either needs `acknowledgeReembed` and is promoted at the next
   start, which re-embeds everything. Generated results carry `generated_by` (V18). API keys are
   write-only and sent only to their own provider's base URL. There is no backward compatibility with
-  the old file settings. See `docs/phases/phase-21-model-slots.md`.
+  the old file settings. See `docs/roadmap/shipped/models.md`.
 - **The CLI owns the Docker stack it starts, never its data**: each CLI build embeds the root
   `compose.yaml` with the image tag pinned at build time (`-PpieriaVersion`, else `dev`), so the CLI
   and its containers are always one release; `pieria update` moves both. `pieria setup` writes it to
@@ -190,7 +190,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | GET | `/now` | What matters now in four groups, as of an instant, over the profile and its children |
 | PUT | `/memories/{id}/attention` | Correct importance, date, pin or dismissal; the person's value always wins |
 | GET / POST | `/assessment/status`, `/assessment/reassess` | Assessment queue progress; re-queue the space as a task |
-| POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/phases/phase-20-drop-in-documents.md` |
+| POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/roadmap/shipped/drop-in-documents.md` |
 | PATCH | `/documents/{id}` | Change a document's settings: `synthesis` switches an outside document's memories into clusters and the wiki |
 | GET | `/wiki` | The wiki outline: the Home card and nested sections of page cards with their article state (`current`, `stale`, `absent`, `writing`) |
 | GET | `/wiki/status` | Subject, page and glossary counts, article states, last resolution, outline source and the pages being written |
@@ -205,7 +205,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | GET | `/v1/models/providers/{id}/models` | Model names a provider lists |
 | GET / PUT | `/v1/models/slots`, `/v1/models/slots/{slot}` | `GET /v1/models/slots` reads the slots and what serves them; `PUT /v1/models/slots/{slot}` sets a primary and/or fallback (`clearFallback` removes the fallback) |
 | POST | `/v1/models/test` | One test call to a model on a saved, draft or edited provider |
-| various | `/sources`, `/v1/harvesters` | Harvest sources and installed harvesters (`PATCH /sources/{id}` takes `synthesis`, the clusters-and-wiki switch); see `docs/phases/phase-16-knowledge-harvesters.md` |
+| various | `/sources`, `/v1/harvesters` | Harvest sources and installed harvesters (`PATCH /sources/{id}` takes `synthesis`, the clusters-and-wiki switch); see `docs/roadmap/shipped/harvesters.md` |
 
 The web console uses further read/control endpoints (memory search and paging, sessions, topic keys,
 daemon-wide audit and facets, task retry, provider test, restart, cluster links);
@@ -240,7 +240,7 @@ file I/O, retry/backoff, time formatting) belongs in `shared`, not reimplemented
 - Use `@SpringBootTest` only when a full context is needed; prefer narrower slice or unit tests.
 - Model gateway dependencies must use fakes/stubs in tests — CI does not require Ollama or network access.
 - Don't add test seams to production code (e.g. public/injectable fields or `null`-fallback overrides that exist only so a test can swap an implementation). Test through the real public surface instead — for CLI commands, point `--daemon-url` (or similar) at a throwaway localhost HTTP stub rather than injecting a fake client.
-- Postgres integration tests use Testcontainers and belong in Phase 6 only.
+- Postgres integration tests use Testcontainers and belong to server mode only (`docs/roadmap/server-mode.md`).
 - `./gradlew test` must pass before every commit.
 
 ## Configuration

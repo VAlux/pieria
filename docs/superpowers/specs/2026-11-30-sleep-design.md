@@ -375,7 +375,7 @@ come from the sleeping profile only, never its subtree.
 - `cli` — `SleepCommand`; `ReminisceCommand` and the `cluster schedule` actions removed.
 - `console` — memory row icon and tooltip, detail line, header count and button, Tasks
   description, Graph page text, API types.
-- Docs — README (operations table, REST table, config), a new `docs/phases/phase-18-sleep.md`
+- Docs — README (operations table, REST table, config), a new `docs/roadmap/shipped/sleep.md`
   charter, and an AGENTS.md "Key design constraints" bullet for the stamp and fail-closed rules.
 
 ## 6. Testing

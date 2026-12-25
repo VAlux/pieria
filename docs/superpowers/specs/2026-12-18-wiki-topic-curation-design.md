@@ -6,7 +6,7 @@
   [outside content in clusters and the wiki](2026-12-18-outside-content-in-clusters-and-wiki-design.md),
   and is implemented after it: candidate samples carry project 1's source labels, and eligibility is
   project 1's predicate.
-- **Changes:** subject states and the page budget of [phase 22](../../phases/phase-22-wiki-v2.md)
+- **Changes:** subject states and the page budget of [the wiki](../../roadmap/shipped/wiki.md)
   ("Subject resolution", steps 6–7, and the outline's input).
 
 ---

@@ -1,6 +1,7 @@
 # M2 — Drop-in ingestion and original documents
 
-- **Status:** implemented on `feature/m2-drop-in-documents`; awaiting the owner's native build and manual check
+- **Status:** implemented; awaiting the owner's native build and manual check. What shipped is in
+  [Drop-in documents](shipped/drop-in-documents.md).
 - **Depends on:** nothing
 - **Unblocks:** [M5 Personal connectors](m5-personal-connectors.md), which reuses the document
   store and citations
@@ -25,7 +26,7 @@ The owner's typical workflow includes "just throw in a link and get the page ing
 Word, PDF or Excel document and have it ingested". People think in documents, not in single facts.
 A fact they can't trace back to its source is a fact they won't trust.
 
-## What exists today
+## What existed before
 
 - **The building blocks are in onboarding, but only from the command line.**
   - Single web pages: [`WebOnboardingSource`](../../modules/daemon/src/main/java/dev/alvo/pieria/onboarding/WebOnboardingSource.java)
@@ -85,7 +86,7 @@ A fact they can't trace back to its source is a fact they won't trust.
 ## Builds on
 
 - [`modules/daemon/src/main/java/dev/alvo/pieria/onboarding/`](../../modules/daemon/src/main/java/dev/alvo/pieria/onboarding/)
-- [Phase 16](../phases/phase-16-knowledge-harvesters.md): origins and "data, not direction"
+- [Harvesters](shipped/harvesters.md): origins and "data, not direction"
 - [`console/src/features/add-memory/`](../../console/src/features/add-memory/)
 - [POTENTIAL_FEATURES #11 (citations)](../POTENTIAL_FEATURES.md)
 
@@ -93,7 +94,22 @@ A fact they can't trace back to its source is a fact they won't trust.
 
 | Sub-plan | Status | Link |
 |---|---|---|
-| Drop-in ingestion, document store and citations | implemented | [spec](../superpowers/specs/2026-12-04-drop-in-documents-design.md), [plan](../superpowers/plans/2026-12-04-drop-in-documents.md), [phase 20](../phases/phase-20-drop-in-documents.md) |
+| Drop-in ingestion, document store and citations | implemented | [spec](../superpowers/specs/2026-12-04-drop-in-documents-design.md), [plan](../superpowers/plans/2026-12-04-drop-in-documents.md), [what shipped](shipped/drop-in-documents.md) |
+
+## Carried over from shipped work
+
+- **The manual check:** drop one file of each format, open a citation from each, then drop each again
+  and see "already added".
+- **Two gaps in the PDF safety checks.** Today only the out-of-memory backstop covers them:
+  - an encrypted file's object streams, which PDFBox decodes while it loads the file;
+  - a Type 3 font's glyph procedures marked as images. The fix is to measure `/CharProcs` in the check
+    that runs after loading.
+- **Legacy `.doc`, `.xls` and `.ppt`.** They need Apache POI, which broke the native build before.
+- **OCR** for scanned PDFs and images.
+- **Adding documents from the CLI or MCP.**
+- **Originals in exports.** `GET /export` has the memories, not the files.
+
+Refreshing a changed page and watching folders belong to [M5](m5-personal-connectors.md).
 
 ## Open questions
 

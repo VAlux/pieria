@@ -3,8 +3,8 @@
 - **Date:** 2026-08-26
 - **Feature:** POTENTIAL_FEATURES #6, Phase 12
 - **Status:** design approved, implementation plan pending
-- **Relationship to `docs/phases/phase-12-execution-trace-memory.md`:** that document remains the
-  phase's charter. This design supersedes its Implementation Sequence where the two disagree, because
+- **Relationship to the phase 12 charter** (now part of `docs/roadmap/shipped/developer-features.md`):
+  this design supersedes its Implementation Sequence where the two disagree, because
   it was written on 2026-06-02 against a codebase that did not yet have the graph layer, the code
   index, or the CLI hook subsystem.
 

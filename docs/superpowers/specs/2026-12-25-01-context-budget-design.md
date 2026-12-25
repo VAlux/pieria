@@ -2,10 +2,10 @@
 
 Design 01 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap/context-and-knowledge-quality.md)
 
-**Implemented** on 2026-12-25 in [Phase 23](../../phases/phase-23-budgeted-context.md).
+**Implemented** on 2026-12-25 in [Recall quality](../../roadmap/shipped/recall-quality.md).
 References to later designs describe extension points for those phases.
 
-Builds on [retrieval](../../phases/phase-3-full-retrieval-pipeline.md) and [reranking](../../phases/phase-9-retrieval-reranking-stage.md).
+Builds on [retrieval](../../roadmap/shipped/foundation.md) and [reranking](../../roadmap/shipped/recall-quality.md).
 
 ## User outcome
 

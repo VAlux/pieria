@@ -5,7 +5,7 @@ a folder of notes. This guide is the reference for building one. It covers the p
 manifest and protocol v1, how the daemon treats what a harvester reports, and how to test one with
 the conformance kit. It ends with a walk through a complete sample written in Python.
 
-The design behind all of this is in [phase-16-knowledge-harvesters.md](phases/phase-16-knowledge-harvesters.md).
+The design behind all of this is in [Harvesters](roadmap/shipped/harvesters.md).
 Where the two differ, the code wins; this guide follows the code.
 
 ## What a harvester is

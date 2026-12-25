@@ -8,8 +8,8 @@
   resolution, homonym detection, relevance score, hierarchy, editorial outline pass, page budget) is
   designed separately and builds on this one.
 - **Supersedes:** the rule "harvested memories are excluded from cluster and wiki inputs" in
-  [phase 16](../../phases/phase-16-knowledge-harvesters.md) ("Clusters and wikis") and the matching
-  invariant in [phase 22](../../phases/phase-22-wiki-v2.md) and `AGENTS.md`. That rule said harvested
+  [harvesters](../../roadmap/shipped/harvesters.md) and the matching
+  invariant in [the wiki](../../roadmap/shipped/wiki.md) and `AGENTS.md`. That rule said harvested
   content could join "once they can carry the label"; this design is how they carry it.
 
 ---

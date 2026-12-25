@@ -31,10 +31,10 @@ Phase: 10 | Status: implemented (SQLite; PostgreSQL deferred)
 What: Independent world-time and knowledge-time recall, versioned assertions and validity segments,
 bounded overrides that restore predecessors, optimistic corrections, conservative semantic conflicts,
 and retained historical embeddings.
-Design and validation: [Phase 10](phases/phase-10-bi-temporal-fact-validity.md).
+Design and validation: [Bi-temporal truth](roadmap/shipped/bi-temporal-truth.md).
 
 5. Memory consolidation / reflection (background replay)
-Phase: 11 | Status: pending
+Phase: 11 | Status: done as [nested clusters](roadmap/shipped/graph-and-clusters.md), which keep original memories instead of merging them; the recall benchmark is open in [M3](roadmap/m3-space-overview.md)
 Who has it: Hindsight (observations from raw facts), Letta, Generative Agents research. Already in your SPEC §17 as "future."
 What: A background worker merges/strengthens related memories and derives higher-level observations from clusters of raw facts.
 Fit: The transactional-outbox + virtual-thread worker pattern (VectorizationWorker/VectorizationScheduler) is exactly the host for a ConsolidationWorker. Architecturally pre-paved. Once source-code indexing exists, consolidation should also derive/update high-level project observations from code facts (module responsibilities, entry points, service boundaries, test strategy) rather than relying only on docs and conversations. The code-facing half landed as Phase 14 (code narrative summaries: per-file/module/architecture memories, hash-keyed); conversational consolidation remains.
@@ -92,9 +92,9 @@ What: Your instruction type is declarative text; competitors store reusable proc
 Fit: Larger conceptual addition; could layer on the existing version-chain (supersedes) idea. For code-specific procedures, store both a human instruction and an executable artifact reference (script path, OpenRewrite recipe, Gradle task, command template) with provenance and versioning.
 
 20. Lazy profile wiki (searchable topics with on-demand articles)
-Phase: 15 | Status: implemented (opt-in); release quality evaluation pending
+Phase: 15, replaced by 22 | Status: done (opt-in) as the [wiki](roadmap/shipped/wiki.md), which differs from the text below; the release evaluation is open in [M3](roadmap/m3-space-overview.md)
 What: Maintain a searchable directory of stable topic/entity pages over canonical memories, with semantic membership and automatic splits/merges. Generate a bounded, cited article only when the reader deliberately opens an unevaluated page; relevant source changes mark existing prose stale for explicit refresh. The first release includes an Obsidian-style Markdown reader in the web console. Export and live Obsidian integration are deferred.
-Fit: Reuse memory/graph evidence, retained embeddings, and bi-temporal visibility behind `MemoryStore`; add paginated projection reads, durable change/job queues, dedicated wiki tables, descriptor/evidence search, and page-specific dependency tracking. No whole-graph API, global snapshot cache key, generated-memory feedback, or synthesis during ingest. Forgetting immediately suppresses derived bodies and metadata, including during worker lag. See the [Phase 15 implementation specification](phases/phase-15-knowledge-graph-wiki-synthesis.md) and [exploration rationale](LAZY_WIKI_EXPLORATION.md).
+Fit: Reuse memory/graph evidence, retained embeddings, and bi-temporal visibility behind `MemoryStore`; add paginated projection reads, durable change/job queues, dedicated wiki tables, descriptor/evidence search, and page-specific dependency tracking. No whole-graph API, global snapshot cache key, generated-memory feedback, or synthesis during ingest. Forgetting immediately suppresses derived bodies and metadata, including during worker lag. See the [exploration rationale](LAZY_WIKI_EXPLORATION.md).
 
 ---
 # Tier 3 — Quality-of-life & ops

@@ -131,7 +131,7 @@ Endpoints added for the console (all under `/v1`):
   change that re-embeds every memory. Wiki pages, cluster summaries and memories show the model
   that wrote them; the cluster list filters by it (`generatedModel`); wiki page writes,
   cluster regenerate and reassess take `use` (`primary` or `fallback`). API keys are write-only
-  and never in a response. See `docs/phases/phase-21-model-slots.md`
+  and never in a response. See `docs/roadmap/shipped/models.md`
 - Now (importance and urgency): `profiles/{name}/now` (four groups at one instant, paged by
   group), `PUT profiles/{name}/memories/{id}/attention`, `assessment/status` and
   `POST assessment/reassess` (an `assessment` task). The Now screen is the space's landing page

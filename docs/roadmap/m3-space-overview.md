@@ -24,24 +24,23 @@ me". The overview answers "what do I know, and how is it organized". Together th
 ## What exists today
 
 - **Clusters:** nested, overlapping memory clusters with syntheses
-  ([phase 11](../phases/phase-11-memory-consolidation-and-reflection.md)), refreshed by sleep
-  ([phase 18](../phases/phase-18-sleep.md)).
-- **The lazy wiki:** stable topic pages built on those clusters, with articles generated when
-  opened ([phase 15](../phases/phase-15-knowledge-graph-wiki-synthesis.md),
-  [exploration](../LAZY_WIKI_EXPLORATION.md)). It's still opt-in (`pieria.wiki.enabled=false`), and
-  its release-quality evaluation is pending.
+  ([graph and clusters](shipped/graph-and-clusters.md)), refreshed by
+  [sleep](shipped/sleep.md).
+- **The wiki:** a home page, an outline of topics the big model chose, and cited articles, written
+  during sleep or when opened ([wiki](shipped/wiki.md)). It's still opt-in
+  (`pieria.wiki.enabled=false`), and its release-quality evaluation is pending.
 - **The knowledge graph:** entities and relations
-  ([phase 8](../phases/phase-8-graph-relationship-memory-layer.md)), with a console graph view.
+  ([graph and clusters](shipped/graph-and-clusters.md)), with a console graph view.
 - **Sources:** status and run history per source in the console.
 - **Space tree:** recall already reads across a space's children
-  ([phase 17](../phases/phase-17-hierarchical-profiles.md)).
+  ([space tree](shipped/space-tree.md)).
 - **Overview page:** today's [Overview](../../console/src/features/overview/OverviewPage.tsx) is
   an operator summary: memory mix, recently learned, recent activity, failures.
 
 ## Scope
 
-- **Library:** the cluster hierarchy as the space's topic tree, with wiki pages. The wiki turns on
-  by default after its evaluation passes.
+- **Library:** the wiki's outline as the space's topic tree, with the cluster hierarchy behind it.
+  The wiki turns on by default after its evaluation passes.
 - **Entity pages:** people, organizations, projects and places from the graph, each showing what
   is known about them and where it came from.
 - **Source coverage:** which sources feed the space, how fresh each is, and how much each
@@ -85,7 +84,23 @@ me". The overview answers "what do I know, and how is it organized". Together th
 | Sub-plan | Status | Link |
 |---|---|---|
 | Space overview (design, with a visual mockup) | not started | — |
-| Wiki release evaluation and default-on | not started | [phase 15](../phases/phase-15-knowledge-graph-wiki-synthesis.md) |
+| Wiki release evaluation and default-on | not started | [scope below](#carried-over-from-shipped-work) |
+| Cluster recall benchmark | not started | [scope below](#carried-over-from-shipped-work) |
+
+## Carried over from shipped work
+
+- **Wiki release evaluation.** On a sparse, a code-heavy and a conversation-heavy space, review
+  whether topics are easy to find, how often pages come and go, unsupported claims, missed updates and
+  total model cost. A person reviews grounding and navigation.
+- **Cluster recall benchmark.** Compare recall over the cluster hierarchy with flat clusters and with
+  original memories only: answer coverage, unsupported claims, repetition, latency and cost. The
+  hierarchy already runs in recall, but nothing yet shows that it helps.
+- **Cluster editing in the console.** Changing members, dissolving, restoring and revision history work
+  only through the API and `pieria cluster`. "Split / merge" in the console is a disabled button.
+- **Child spaces in the wiki, clusters and graph view.** Each reads one space today. This milestone's
+  overview is the first to need more.
+- **Better name merging.** Subjects merge on their words and shared memories. Compare names by
+  embedding only if the evaluation shows too many duplicates.
 
 ## Open questions
 

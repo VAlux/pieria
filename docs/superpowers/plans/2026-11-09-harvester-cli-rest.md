@@ -8,7 +8,7 @@
 
 **Tech Stack:** Java 25, Spring Boot 4, picocli, Jackson 3, JUnit 5, AssertJ, Mockito.
 
-**Spec:** `docs/phases/phase-16-knowledge-harvesters.md`, sections "Security", "CLI and console", "Cost and volume" and "Amendments since approval".
+**Spec:** `docs/roadmap/shipped/harvesters.md`, sections "Security", "CLI and console", "Cost and volume" and "Amendments since approval".
 
 ## Global Constraints
 

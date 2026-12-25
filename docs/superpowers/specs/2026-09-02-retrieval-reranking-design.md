@@ -3,8 +3,8 @@
 - **Date:** 2026-09-02
 - **Feature:** POTENTIAL_FEATURES #3, Phase 9
 - **Status:** design approved, implementation plan pending
-- **Relationship to `docs/phases/phase-9-retrieval-reranking-stage.md`:** that document remains the
-  phase's charter — objective, scope boundary, and acceptance criteria still hold. This design
+- **Relationship to the phase 9 charter** (now part of `docs/roadmap/shipped/recall-quality.md`):
+  its objective, scope boundary and acceptance criteria still held. This design
   supersedes its Implementation Sequence steps 3, 4, and 8 where the two disagree, because it was
   written on 2026-06-02 against a codebase that had no recall tiers, no near-duplicate collapse, no
   code-derived memories, and no console configuration UI.
