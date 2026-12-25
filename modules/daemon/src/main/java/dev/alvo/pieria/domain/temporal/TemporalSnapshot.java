@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
+import java.util.List;
 
 /** One immutable request clock and committed transaction watermark shared by every channel. */
 public record TemporalSnapshot(Instant asOf, Instant knownAsOf, long sequence, boolean explicit) {
@@ -22,6 +23,10 @@ public record TemporalSnapshot(Instant asOf, Instant knownAsOf, long sequence, b
     } catch (RuntimeException e) {
       throw new IllegalArgumentException("Expected an ISO timestamp with an offset: " + value, e);
     }
+  }
+
+  public List<String> limitations() {
+    return explicit ? List.of("Unversioned symbol and code-graph channels are omitted.") : List.of();
   }
 
   public static String timestamp(Instant value) {

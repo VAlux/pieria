@@ -63,6 +63,24 @@ class MemoryToolsTests {
   }
 
   @Test
+  void contextCallbacksReturnTheCountedTextWithoutJsonEscapes() {
+    String text = "[own · 123456789012345678901234567890] Пам’ять 👋";
+    responseBody = json.writeValueAsString(java.util.Map.of("text", text, "tokens", 21));
+    var callbacks = org.springframework.ai.tool.method.MethodToolCallbackProvider.builder()
+      .toolObjects(tools).build().getToolCallbacks();
+    var context = java.util.Arrays.stream(callbacks)
+      .filter(t -> t.getToolDefinition().name().equals("context")).findFirst().orElseThrow();
+    assertThat(context.call("{\"query\":\"memory\",\"tokenBudget\":21}")).isEqualTo(text);
+    assertThat(lastPath.get()).isEqualTo("/v1/profiles/myproj/context");
+    assertThat(lastBody.get()).contains("\"tokenBudget\":21");
+    var expand = java.util.Arrays.stream(callbacks)
+      .filter(t -> t.getToolDefinition().name().equals("memory_get")).findFirst().orElseThrow();
+    assertThat(expand.call("{\"handle\":\"h\",\"profile\":\"other\"}")).isEqualTo(text);
+    assertThat(lastPath.get()).isEqualTo("/v1/profiles/other/context/expand");
+    assertThat(lastBody.get()).contains("\"handle\":\"h\"");
+  }
+
+  @Test
   void recallForwardsPostWithQueryAndLimit() {
     responseBody = "{\"answer\":\"hi\",\"memories\":[]}";
 

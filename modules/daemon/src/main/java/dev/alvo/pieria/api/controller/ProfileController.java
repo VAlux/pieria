@@ -436,7 +436,7 @@ public class ProfileController {
 
     return new RecallResponse(result.answer(), memories, codeEvidence(result), debug ? debugBlock(result) : null,
       result.snapshot() == null ? null : new RecallResponse.TemporalContext(result.snapshot().asOf(), result.snapshot().knownAsOf(),
-        result.snapshot().sequence(), profileService.temporalLimitations(result.snapshot().explicit())),
+        result.snapshot().sequence(), result.snapshot().limitations()),
       timings(result.timings()), sources(result), channelSummaries(result), answeredBy(result));
 
   }

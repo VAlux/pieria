@@ -10,6 +10,8 @@ class ProfileAuditFilterTests {
   @ParameterizedTest
   @CsvSource({
     "GET, memories, memory.list",
+    "POST, context, context",
+    "POST, context/expand, context.expand",
     "GET, memories/search, memory.search",
     "GET, memories/abc, memory.get",
     "DELETE, memories/abc, memory.forget",

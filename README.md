@@ -502,6 +502,8 @@ Harnesses use these MCP tools:
 
 | MCP tool   | Purpose                                                              |
 |------------|----------------------------------------------------------------------|
+| `context` | Retrieve evidence within a token budget, with citations and handles for omitted details. |
+| `memory_get` | Expand one context handle at the original snapshot. |
 | `recall`   | Run retrieval with optional `asOf` and `knownAsOf`; returns a synthesized answer, or raw evidence in the cheaper `mode` tiers. |
 | `remember` | Store a single memory explicitly (bypasses the model pipeline).      |
 | `list`     | List memories (filter by type/session).                              |
@@ -512,6 +514,25 @@ Harnesses use these MCP tools:
 `ingest` is deliberately **not** a tool. Bulk ingestion is driven by harness lifecycle hooks
 (at compaction, on stop, at session end), so the primary agent never burns context designing
 storage queries.
+
+### Bounded context
+
+Use `context` when you know how much text will fit in the agent's context window. The default
+budget is 1,500 tokens. The allowed range is 1 to 16,384. The daemon measures the entire rendered
+text with the bundled `o200k_base` encoding. Other model tokenizers may count it differently.
+
+```bash
+pieria context "Why did we choose SQLite?" --budget 800
+pieria context "Why did we choose SQLite?" --profile work --json
+pieria context --profile work --expand '<handle>' --budget 3000
+```
+
+The plain output includes the evidence, owner and source labels where applicable, and a count
+of omitted pieces. Use `--json` for exact counts, structured citations and up to 50 omitted
+handles. Pass a handle to MCP `memory_get` or CLI `--expand` using the same profile. Handles
+expire after 15 minutes and can disappear earlier on eviction or daemon restart. Request
+context again if a handle is unavailable. [Phase 23](docs/phases/phase-23-budgeted-context.md)
+describes the API, selection rules and errors.
 
 ### Command line
 
@@ -569,6 +590,8 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | POST   | `/v1/profiles/{name}/ingest/async`    | Same, submitted as a background task.       |
 | POST   | `/v1/profiles/{name}/memories`        | Store a single memory explicitly.           |
 | POST   | `/v1/profiles/{name}/recall`          | Run retrieval (JSON, or `text/plain`).      |
+| POST   | `/v1/profiles/{name}/context`         | Retrieve evidence within a token budget. |
+| POST   | `/v1/profiles/{name}/context/expand`  | Open a piece using its original snapshot. |
 | GET    | `/v1/profiles/{name}/memories/{id}/revisions` | Read assertion revision history. |
 | GET    | `/v1/profiles/{name}/memories/{id}/history` | Read the complete fact-group timeline at optional `asOf`/`knownAsOf`. |
 | POST   | `/v1/profiles/{name}/memories/{id}/revisions` | Correct or invalidate an assertion. |

@@ -16,6 +16,8 @@ dependencies {
 	implementation(project(":shared"))
 	implementation(project(":harvester-sdk"))
 	implementation(project(":document-readers"))
+	// Bundled o200k_base vocabulary for offline context budgets.
+	implementation("com.knuddels:jtokkit:1.1.0")
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
 	implementation("org.springframework.boot:spring-boot-starter-jdbc")
 	implementation("org.springframework.boot:spring-boot-starter-flyway")

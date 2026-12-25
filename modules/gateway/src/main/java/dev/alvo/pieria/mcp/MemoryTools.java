@@ -1,6 +1,7 @@
 package dev.alvo.pieria.mcp;
 
 import dev.alvo.pieria.api.request.RecallMode;
+import dev.alvo.pieria.api.request.ContextRequest;
 import dev.alvo.pieria.api.request.RecallRequest;
 import dev.alvo.pieria.api.request.RememberRequest;
 import dev.alvo.pieria.api.request.RevisionRequest;
@@ -10,6 +11,7 @@ import dev.alvo.pieria.client.exception.DaemonTimeoutException;
 import dev.alvo.pieria.client.exception.DaemonUnavailableException;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.ai.tool.execution.ToolCallResultConverter;
 
 import java.util.function.Supplier;
 import java.util.List;
@@ -45,6 +47,37 @@ public class MemoryTools {
   public MemoryTools(ProfileClient client, String defaultProfile) {
     this.client = client;
     this.defaultProfile = defaultProfile;
+  }
+
+  /** Avoid an extra layer of quoting and escaping outside the measured text. */
+  public static final class PlainText implements ToolCallResultConverter {
+    @Override
+    public String convert(Object result, java.lang.reflect.Type returnType) {
+      return (String) result;
+    }
+  }
+
+  @Tool(name = "context", resultConverter = PlainText.class,
+    description = "Get ranked evidence within a token budget. Use memory_get to expand a handle.")
+  public String context(
+    @ToolParam(description = "What evidence to retrieve") String query,
+    @ToolParam(required = false, description = "o200k_base tokens, 1 to 16384, default 1500") Integer tokenBudget,
+    @ToolParam(required = false, description = "Profile override") String profile,
+    @ToolParam(required = false, description = "World time, ISO timestamp with offset") String asOf,
+    @ToolParam(required = false, description = "Knowledge cutoff, ISO timestamp with offset") String knownAsOf,
+    @ToolParam(required = false, description = "Only these source IDs") List<String> includeSources,
+    @ToolParam(required = false, description = "Exclude these source IDs") List<String> excludeSources) {
+    return guarded(() -> client.context(profile(profile),
+      new ContextRequest(query, tokenBudget, asOf, knownAsOf, includeSources, excludeSources)).text());
+  }
+
+  @Tool(name = "memory_get", resultConverter = PlainText.class,
+    description = "Open a context handle in its original profile and snapshot within 15 minutes.")
+  public String memoryGet(
+    @ToolParam(description = "Opaque handle from context") String handle,
+    @ToolParam(required = false, description = "o200k_base tokens, 1 to 16384, default 1500") Integer tokenBudget,
+    @ToolParam(required = false, description = "Same profile override as context") String profile) {
+    return guarded(() -> client.expandContext(profile(profile), new ContextRequest.Expand(handle, tokenBudget)).text());
   }
 
   @Tool(name = "recall", description = """

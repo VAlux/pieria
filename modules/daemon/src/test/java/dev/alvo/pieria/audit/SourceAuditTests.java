@@ -38,13 +38,15 @@ class SourceAuditTests {
 
   @ParameterizedTest
   @ValueSource(strings = {
+    "/v1/profiles/p/context",
+    "/v1/profiles/p/context/expand",
     "/v1/profiles/p/sources/s/secrets",
     "/v1/profiles/p/sources;x=1/s/secrets",
     "/v1/profiles/p/%73ources/s/secrets",
     "/v1/profiles/p/%73ources;x=1/s/secrets",
     "/v1/profiles/p/sourc%zz/s/secrets"
   })
-  void sourceBodiesAreNeverCaptured(String uri) throws Exception {
+  void sensitiveBodiesAreNeverCaptured(String uri) throws Exception {
     AuditRecorder recorder = mock(AuditRecorder.class);
     StaticListableBeanFactory beans = new StaticListableBeanFactory();
     beans.addBean("recorder", recorder);
@@ -54,11 +56,14 @@ class SourceAuditTests {
     request.setContentType("application/json");
     request.setContent("{\"secrets\":{\"token\":\"hunter2\"}}".getBytes(StandardCharsets.UTF_8));
 
-    filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> req.getInputStream().readAllBytes());
+    filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> {
+      req.getInputStream().readAllBytes();
+      res.getOutputStream().write("private evidence".getBytes(StandardCharsets.UTF_8));
+    });
 
     ArgumentCaptor<CapturedPayload> payload = ArgumentCaptor.forClass(CapturedPayload.class);
     verify(recorder).recordHttp(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
-      org.mockito.ArgumentMatchers.anyInt(), payload.capture(), any(), any(), any());
-    assertThat(payload.getValue().body()).doesNotContain("hunter2");
+      org.mockito.ArgumentMatchers.anyInt(), payload.capture(), payload.capture(), any(), any());
+    assertThat(payload.getAllValues()).extracting(CapturedPayload::body).containsExactly("", "");
   }
 }

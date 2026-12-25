@@ -1,6 +1,7 @@
 package dev.alvo.pieria.client;
 
 import dev.alvo.pieria.api.request.AuditListRequest;
+import dev.alvo.pieria.api.request.ContextRequest;
 import dev.alvo.pieria.api.request.IngestRequest;
 import dev.alvo.pieria.api.request.ProfileCreateRequest;
 import dev.alvo.pieria.api.request.ProfileUpdateRequest;
@@ -9,6 +10,7 @@ import dev.alvo.pieria.api.request.RememberRequest;
 import dev.alvo.pieria.api.request.RevisionRequest;
 import dev.alvo.pieria.api.response.AuditEventDetail;
 import dev.alvo.pieria.api.response.AuditListResponse;
+import dev.alvo.pieria.api.response.ContextResponse;
 import dev.alvo.pieria.api.response.IngestResponse;
 import dev.alvo.pieria.api.response.MemoryListResponse;
 import dev.alvo.pieria.api.response.MemoryResponse;
@@ -85,6 +87,16 @@ public final class ProfileClient {
   public MemoryListResponse memories(String name, String type, String session) {
     String path = DaemonTransport.withQuery(profile(name) + "/memories", "type", type, "session", session);
     return transport.parse(transport.get(path, Duration.ofSeconds(15)), MemoryListResponse.class);
+  }
+
+  public ContextResponse context(String name, ContextRequest request) {
+    return transport.parse(transport.post(profile(name) + "/context", request, Duration.ofSeconds(60)),
+      ContextResponse.class);
+  }
+
+  public ContextResponse expandContext(String name, ContextRequest.Expand request) {
+    return transport.parse(transport.post(profile(name) + "/context/expand", request, Duration.ofSeconds(15)),
+      ContextResponse.class);
   }
 
   public RecallResponse recall(String name, RecallRequest request) {

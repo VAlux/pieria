@@ -175,10 +175,6 @@ public class ProfileService {
     return store.validityHistory(findOrThrow(name).id(), memoryId);
   }
 
-  public List<String> temporalLimitations(boolean explicit) {
-    return explicit ? List.of("Unversioned symbol and code-graph channels are omitted.") : List.of();
-  }
-
   public List<TemporalValidity> validity(String memoryId, TemporalSnapshot snapshot) {
     return store.selectedValidity(memoryId, snapshot == null ? store.temporalSnapshot(null, null) : snapshot);
   }

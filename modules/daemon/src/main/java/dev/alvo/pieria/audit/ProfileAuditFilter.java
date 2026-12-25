@@ -114,6 +114,8 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
       case "sessions" -> "session.list";
       case "topic-keys" -> "topic-key.search";
       case "recall" -> "recall";
+      case "context" -> "context";
+      case "context/expand" -> "context.expand";
       case "stats" -> "stats";
       case "graph" -> "graph.read";
       case "graph/view" -> "graph.view";
@@ -172,7 +174,9 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
     } catch (IllegalArgumentException e) {
       return true;
     }
-    return segments.equals(List.of("ingest")) || segments.equals(List.of("ingest", "async"));
+    // A context response can contain another profile's evidence and short-lived handles.
+    return segments.equals(List.of("context")) || segments.equals(List.of("context", "expand"))
+      || segments.equals(List.of("ingest")) || segments.equals(List.of("ingest", "async"));
   }
 
   private static String memoryOperation(String method, String rest) {

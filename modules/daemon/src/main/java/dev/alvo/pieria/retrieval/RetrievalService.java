@@ -253,6 +253,19 @@ public class RetrievalService {
    */
   public RecallResult recall(String profileName, String query, int limit, boolean debug, RecallMode requestMode,
                              boolean excludeCodeDerived, String asOf, String knownAsOf, SourceFilter sourceFilter) {
+    return retrieve(profileName, query, limit, debug, requestMode, excludeCodeDerived, asOf, knownAsOf,
+      sourceFilter, false).result();
+  }
+
+  record ScopedResult(RecallResult result, ProfileScope scope) {}
+
+  ScopedResult contextEvidence(String profileName, String query, String asOf, String knownAsOf, SourceFilter filter) {
+    return retrieve(profileName, query, 100, false, RecallMode.EVIDENCE, false, asOf, knownAsOf, filter, true);
+  }
+
+  private ScopedResult retrieve(String profileName, String query, int limit, boolean debug, RecallMode requestMode,
+                                boolean excludeCodeDerived, String asOf, String knownAsOf, SourceFilter sourceFilter,
+                                boolean forContext) {
     var snapshot = store.temporalSnapshot(asOf, knownAsOf);
     long totalStart = System.nanoTime();
 
@@ -262,7 +275,7 @@ public class RetrievalService {
       // harness auto-recall before anything has been stored) is not an error — there is simply
       // nothing to recall. Warn and return an empty result rather than throwing.
       LOGGER.warn("recall on unknown profile name={} — no memories to recall, returning empty result", profileName);
-      return new RecallResult(null, List.of(), List.of(), List.of(), null, snapshot);
+      return new ScopedResult(new RecallResult(null, List.of(), List.of(), List.of(), null, snapshot), null);
     }
     LOGGER.debug("recall resolved profile name={} id={}", profileName, profile.id());
     // The profiles below this one are read too. Resolved once, next to the watermark, so every
@@ -318,6 +331,9 @@ public class RetrievalService {
         List<RetrievalCandidate> forFusion = excludeCodeDerived
           ? hits.value().stream().filter(h -> !isCodeDerived(h.memory())).toList()
           : hits.value();
+        if (forContext) {
+          forFusion = forFusion.stream().filter(hit -> !hit.memory().isRawHarvestEvidence()).toList();
+        }
         // The stores filter in SQL so limits aren't starved; this covers any channel that doesn't.
         // A derived memory (a cluster synthesis) has no origin of its own: it passes only when every
         // source it was built from would, and an own input keeps it out of an outside-only filter.
@@ -329,8 +345,13 @@ public class RetrievalService {
             .toList();
         }
         return labelOwners(scope, fuse(pipeline, forFusion, limit, profile.id(), context, mode, excludeCodeDerived,
-          inferenceUsage, rerankDiagnostics,selectionDiagnostics));
+          inferenceUsage, rerankDiagnostics, selectionDiagnostics, forContext));
       }));
+      if (forContext) {
+        // The renderer selects revisions and accounts for delivered text. Unpacked candidates
+        // must not inflate ordinary recall's estimated savings.
+        return new ScopedResult(new RecallResult(null, fused.value(), List.of(), List.of(), null, snapshot), scope);
+      }
       LOGGER.debug("recall fused profile={} rawHits={} evidence={} sources={} fusionMs={}",
         profileName, hits.value().size(), fused.value().size(), sourceCounts(fused.value()), fused.millis());
 
@@ -370,9 +391,9 @@ public class RetrievalService {
         profileName, hits.value().size(), fused.value().size(),
         timings.analysisMs(), timings.embeddingMs(), timings.channelsMs(), timings.fusionMs(), timings.rerankMs(),
         timings.temporalMs(), timings.synthesisMs(), timings.totalMs());
-      return new RecallResult(answer.value(), temporalCandidates(fused.value(), snapshot), temporal.value(), evidence,
+      return new ScopedResult(new RecallResult(answer.value(), temporalCandidates(fused.value(), snapshot), temporal.value(), evidence,
         diagnostics, snapshot, timings, channelDiagnostics,
-        answer.value() == null ? null : answeredBy(inferenceUsage));
+        answer.value() == null ? null : answeredBy(inferenceUsage)), scope);
 
     } finally {
       usageBinding.close();
@@ -503,7 +524,7 @@ public class RetrievalService {
                                      boolean excludeCodeDerived,
                                      InferenceUsageAccumulator usage,
                                      List<RerankDiagnostics> rerankDiagnostics,
-                                     List<SelectionDecision> selectionDiagnostics) {
+                                     List<SelectionDecision> selectionDiagnostics, boolean forContext) {
     List<RecallCandidate> fused = new ArrayList<>(pipeline.fusion().fuse(hits).stream()
       .filter(candidate -> candidate.memory().type()!=MemoryType.CLUSTER ||
         store.eligibleClusterMemory(profileId,candidate.memory().id(),context.temporal(),excludeCodeDerived))
@@ -532,7 +553,8 @@ public class RetrievalService {
       && context.queryEmbedding() != null);
     Map<String, float[]> vectors = wantVectors ? embeddingsForCandidates(profileId, fused) : Map.of();
 
-    List<RecallCandidate> distinct = collapseNearDuplicates(fused, pipeline.nearDuplicateThreshold(),
+    // Context deduplicates complete labelled units after resolving provenance and validity.
+    List<RecallCandidate> distinct = forContext ? fused : collapseNearDuplicates(fused, pipeline.nearDuplicateThreshold(),
       pipeline.semanticDuplicateThreshold(), vectors);
 
     List<RecallCandidate> reranked = rerank(pipeline, distinct, vectors, context, mode, usage,

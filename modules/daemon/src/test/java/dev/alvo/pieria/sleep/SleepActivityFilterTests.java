@@ -34,7 +34,8 @@ class SleepActivityFilterTests {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"ingest", "ingest/async", "ingest/transcript", "ingest/transcript/async", "recall", "memories"})
+  @ValueSource(strings = {"ingest", "ingest/async", "ingest/transcript", "ingest/transcript/async", "recall",
+    "context", "context/expand", "memories"})
   void postRecallAndIngestTouch(String rest) throws Exception {
     assertThat(touched("POST", "/v1/profiles/work/" + rest)).isTrue();
   }

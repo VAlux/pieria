@@ -145,6 +145,10 @@ Phase numbers continue from [phase 18](../phases/phase-18-sleep.md).
 
 ## Cross-cutting: quality and evaluation
 
+The [context and knowledge quality series](context-and-knowledge-quality.md) lists nine designs
+in agreed priority order. [Phase 23](../phases/phase-23-budgeted-context.md) implements design 01,
+token-budgeted context and progressive disclosure. Designs 02–09 remain proposals.
+
 - **LoCoMo stays as a regression guard.** The [LoCoMo harness](../../modules/eval/README.md) checks
   that conversational memory doesn't get worse.
 - **It doesn't measure the new purpose.** The new questions:

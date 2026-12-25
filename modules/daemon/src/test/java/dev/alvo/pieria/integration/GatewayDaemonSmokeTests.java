@@ -1,6 +1,7 @@
 package dev.alvo.pieria.integration;
 
 import dev.alvo.pieria.client.ProfileClient;
+import dev.alvo.pieria.api.request.ContextRequest;
 import dev.alvo.pieria.mcp.MemoryTools;
 import dev.alvo.pieria.model.FakeModelGateway;
 import dev.alvo.pieria.model.ModelGateway;
@@ -61,6 +62,21 @@ class GatewayDaemonSmokeTests {
 
     assertThat(resp.getStatusCode().value()).isEqualTo(200);
     assertThat(resp.getBody()).contains("\"status\":\"up\"").contains("\"db\":\"ok\"");
+  }
+
+  @Test
+  void opensEvidenceThroughTheLiveGatewayAndHonorsForgetting() {
+    String profile = "context-smoke";
+    String id = extractId(tools.remember("fact", "The zircon project uses Java.", "context-session",
+      "language", null, profile));
+    var response = new ProfileClient(baseUrl).context(profile,
+      new ContextRequest("zircon", 100, null, null, null, null));
+    assertThat(response.text()).contains("zircon");
+    String handle = response.pieces().getFirst().handle();
+    assertThat(tools.memoryGet(handle, 100, profile)).isEqualTo(response.text());
+    assertThat(tools.context("zircon", 100, profile, null, null, null, null)).contains("zircon");
+    tools.forget(id, profile);
+    assertThat(tools.memoryGet(handle, 100, profile)).contains("not_found").doesNotContain("zircon");
   }
 
   @Test

@@ -22,7 +22,7 @@ import java.util.Set;
 public class SleepActivityFilter extends OncePerRequestFilter {
   private static final String PREFIX = "/v1/profiles/";
   private static final Set<String> ACTIVE = Set.of("ingest", "ingest/async", "ingest/transcript",
-    "ingest/transcript/async", "recall", "memories");
+    "ingest/transcript/async", "recall", "context", "context/expand", "memories");
 
   private final SleepActivityTracker tracker;
 
