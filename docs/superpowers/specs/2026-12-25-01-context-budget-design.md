@@ -81,6 +81,13 @@ expired handles when known. Expansion bypasses [session suppression](2026-12-25-
 and returns the selected unit plus a continuation for adjacent units. An oversized indivisible
 unit returns its minimum budget. Above the public cap, point to the authorized original instead.
 
+## Web console follow-up · implemented
+
+Offer **Context** alongside the three Recall modes, reachable from the command palette. Keep the
+time controls and replace the top-memory limit with the token budget. Show the measured text,
+usage, tokenizer, selected evidence, owners, citations and omissions. Opening a piece or moving
+to an adjacent passage uses the original requesting profile and a separate preview.
+
 ## Acceptance
 
 - Recount CLI and MCP text independently for English, Ukrainian, emoji, long URLs and Markdown.
@@ -89,4 +96,6 @@ unit returns its minimum budget. Above the public cap, point to the authorized o
   shorter results. A required warning cannot be removed to fit its claim.
 - Expand during a concurrent revision, profile move, source exclusion and forget. Never substitute
   a newer revision or leak a hidden source. Losing the embedding provider still permits lexical hits.
+- **Copy context** copies the daemon's exact `text`. Expanding a piece or retrying at its minimum
+  budget leaves the original preview, count and clipboard action intact.
 - Compare against the same frozen ranking at 1,500 and 4,000 tokens in [05](2026-12-25-05-context-evaluation-design.md).

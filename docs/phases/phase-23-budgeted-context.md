@@ -3,6 +3,18 @@
 This implements [design 01](../superpowers/specs/2026-12-25-01-context-budget-design.md).
 The existing recall endpoint, MCP defaults and session pointer retain their behavior.
 
+## Web console
+
+Choose **Recall → Context** or **Build agent context** in the command palette. The token budget
+replaces the top-memory limit. The question, time controls and recent questions work as in Recall.
+The preview shows the daemon's token count and tokenizer. **Copy context** preserves the exact text,
+including warnings, source labels and handles.
+
+The evidence panel lists owners, retrieval reasons, citations, piece costs and omissions.
+**Open** shows a separate passage with its own count and copy action. **Previous** and **Next**
+follow source order. When a passage needs more tokens, the console offers the required budget for
+that expansion alone or links to the original memory above the cap. Ask again to refresh expired handles.
+
 ## Using the API
 
 Send a JSON request to `POST /v1/profiles/{name}/context`.
@@ -66,4 +78,5 @@ omission metadata. Expansion inherits the original filters and temporal snapshot
 `ContextRendererTests` covers fixed reference counts, packing and Markdown boundaries.
 `ContextApiTests` exercises SQLite, time, scope and source constraints with unavailable embeddings.
 `GatewayDaemonSmokeTests`, `MemoryToolsTests` and `ContextCommandTests` cover the transport surfaces.
+`ContextResult.test.tsx` covers the console controls, clipboard, evidence and expansion flow.
 The wider comparative benchmark belongs to design 05.

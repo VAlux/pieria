@@ -521,6 +521,10 @@ Use `context` when you know how much text will fit in the agent's context window
 budget is 1,500 tokens. The allowed range is 1 to 16,384. The daemon measures the entire rendered
 text with the bundled `o200k_base` encoding. Other model tokenizers may count it differently.
 
+In the web console, choose **Recall → Context** or search for **Build agent context** in the
+command palette. Set a token budget, ask your question and use **Copy context** to copy the
+measured text. Open any included or omitted piece to read nearby passages separately.
+
 ```bash
 pieria context "Why did we choose SQLite?" --budget 800
 pieria context "Why did we choose SQLite?" --profile work --json

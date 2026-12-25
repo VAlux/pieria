@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { isAbort } from '../../api/client';
+import { DEFAULT_CONTEXT_BUDGET, getContext, MAX_CONTEXT_BUDGET } from '../../api/context';
 import { useDocumentFormats } from '../../api/queries';
 import { generatedByLabel } from '../../api/models';
 import { recall, type RecallMode, type RecallResult } from '../../api/recall';
@@ -18,12 +19,15 @@ import { Markdown } from '../../ui/Markdown';
 import { MenuItem, Popover, usePopover, useToast } from '../../ui/overlay';
 import { CitationChip } from '../documents/CitationChip';
 import { useProfile } from '../shell/context';
+import { ContextEvidence, ContextPreview } from './ContextResult';
 import styles from './recall.module.css';
 
-const MODES: { value: RecallMode; label: string; hint: string }[] = [
+type Mode = RecallMode | 'context';
+const MODES: { value: Mode; label: string; hint: string }[] = [
   { value: 'synthesized', label: 'Synthesized', hint: 'Full retrieval + a written answer' },
   { value: 'analyzed', label: 'Analyzed', hint: 'Memories only, with model query analysis' },
-  { value: 'evidence', label: 'Evidence', hint: 'Fastest — memories only' }
+  { value: 'evidence', label: 'Evidence', hint: 'Fastest — memories only' },
+  { value: 'context', label: 'Context', hint: 'Evidence within a token budget' }
 ];
 
 /** Channels in the order the canvas lists them; any the daemon adds later are appended. */
@@ -33,40 +37,61 @@ const channelLabel = (c: string) => c.replace(/_/g, '-');
 
 export function RecallPage() {
   const profile = useProfile();
+  return <RecallForm key={profile} profile={profile} />;
+}
+
+function RecallForm({ profile }: { profile: string }) {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [question, setQuestion] = useState(params.get('q') ?? '');
-  const [mode, setMode] = useState<RecallMode>(() => MODES.find(m => m.value === params.get('mode'))?.value ?? MODES[0].value);
+  const { value: mode, hint } = MODES.find(m => m.value === params.get('mode')) ?? MODES[0];
+  const [budget, setBudget] = useState(String(DEFAULT_CONTEXT_BUDGET));
+  const tokenBudget = Number(budget);
+  const invalidBudget = mode === 'context' && (!Number.isInteger(tokenBudget) || tokenBudget < 1 || tokenBudget > MAX_CONTEXT_BUDGET);
   const [limit, setLimit] = useState(10);
   const [at, setAt] = useState<{ asOf: string | null; knownAsOf: string | null }>({ asOf: null, knownAsOf: null });
   const [recent, setRecent] = useState(() => recentQuestions(profile));
   const controller = useRef<AbortController | null>(null);
 
   const ask = useMutation({
-    mutationFn: (q: string) => {
-      controller.current?.abort();
-      controller.current = new AbortController();
-      return recall(profile, { query: q, mode, limit, asOf: at.asOf, knownAsOf: at.knownAsOf }, controller.current.signal);
-    },
-    onSuccess: (_result, q) => setRecent(rememberQuestion(profile, q))
+    mutationFn: async ({ query, signal }: { query: string; signal: AbortSignal }) => {
+      if (mode === 'context') return { context: await getContext(profile, { query, tokenBudget, ...at }, signal) };
+      return { recall: await recall(profile, { query, mode, limit, ...at }, signal) };
+    }
   });
 
-  useEffect(() => () => controller.current?.abort(), []);
-  useEffect(() => { setRecent(recentQuestions(profile)); ask.reset(); }, [profile]);
+  const reset = ask.reset;
+  useEffect(() => {
+    reset();
+    return () => controller.current?.abort();
+  }, [mode, reset]);
+
+  const changeMode = (next: Mode) => {
+    if (mode === next) return;
+    const updated = new URLSearchParams(params);
+    updated.set('mode', next);
+    setParams(updated, { replace: true });
+  };
 
   const submit = (event?: FormEvent, q = question) => {
     event?.preventDefault();
     const trimmed = q.trim();
-    if (!trimmed) return;
+    if (!trimmed || invalidBudget) return;
     setQuestion(trimmed);
-    setParams(p => { const next = new URLSearchParams(p); next.set('q', trimmed); return next; }, { replace: true });
-    ask.mutate(trimmed);
+    const updated = new URLSearchParams(params);
+    updated.set('q', trimmed);
+    setParams(updated, { replace: true });
+    controller.current?.abort();
+    controller.current = new AbortController();
+    ask.mutate({ query: trimmed, signal: controller.current.signal }, {
+      onSuccess: () => setRecent(rememberQuestion(profile, trimmed))
+    });
   };
 
-  useHotkey('mod+Enter', () => submit());
+  useHotkey('mod+Enter', () => { if (!document.querySelector('[aria-modal="true"]')) submit(); });
 
-  const result: RecallResult | undefined = ask.data;
-  const hint = (MODES.find(m => m.value === mode) ?? MODES[0]).hint;
+  const result = mode !== 'context' ? ask.data?.recall : undefined;
+  const context = mode === 'context' ? ask.data?.context : undefined;
 
   return (
     <Page>
@@ -78,12 +103,19 @@ export function RecallPage() {
           placeholder="e.g. How is the console served, and how do users update it?"
           onChange={e => setQuestion(e.target.value)} />
         <div className={styles.controls}>
-          <Segmented label="Recall mode" value={mode} onChange={setMode} options={MODES.map(m => ({ value: m.value, label: m.label }))} />
-          <LimitPicker limit={limit} onChange={setLimit} />
+          <Segmented label="Recall mode" value={mode} onChange={changeMode} options={MODES.map(m => ({ value: m.value, label: m.label }))} />
+          {mode === 'context'
+            ? <label className={styles.budget}>Token budget
+                <input type="number" required min={1} max={MAX_CONTEXT_BUDGET} step={1} value={budget}
+                  aria-invalid={invalidBudget} onChange={e => setBudget(e.target.value)} />
+              </label>
+            : <LimitPicker limit={limit} onChange={setLimit} />}
           <AsOfPicker at={at} onAt={setAt} />
           <span className={styles.grow} />
-          <span className={styles.hint}>{hint}</span>
-          <Button type="submit" variant="primary" size="lg" disabled={!question.trim() || ask.isPending}>
+          {invalidBudget
+            ? <span role="alert" className={styles.failed}>Enter a whole number from 1 to {integer(MAX_CONTEXT_BUDGET)}.</span>
+            : <span className={styles.hint}>{hint}</span>}
+          <Button type="submit" variant="primary" size="lg" disabled={!question.trim() || ask.isPending || invalidBudget}>
             {ask.isPending ? 'Asking…' : `Ask ${mod}↵`}
           </Button>
         </div>
@@ -100,7 +132,14 @@ export function RecallPage() {
               <Skeleton height={140} />
             </Card>
           )}
-          {!ask.isPending && !result && (
+          {mode === 'context' && ask.isIdle && (
+            <Card className={styles.empty}>
+              <h2>Build context for an agent</h2>
+              <p>Ask a question to preview the evidence that fits. Copy the exact text or open individual pieces to explore what was left out.</p>
+            </Card>
+          )}
+          {context && <ContextPreview result={context} />}
+          {mode !== 'context' && !ask.isPending && !result && (
             <Card className={styles.empty}>
               <h2>Ask anything this profile has learned</h2>
               <p>Synthesized answers are written from the memories listed under Evidence. Evidence and Analyzed return only the memories, which is faster and spends no synthesis tokens.</p>
@@ -123,7 +162,9 @@ export function RecallPage() {
         </div>
 
         <aside className={styles.side}>
-          <Trace result={ask.isPending ? undefined : result} profile={profile} limit={limit} />
+          {mode === 'context'
+            ? context && <ContextEvidence profile={profile} result={context} />
+            : <Trace result={ask.isPending ? undefined : result} profile={profile} limit={limit} />}
           <Card aria-label="Recent questions" className={styles.recent}>
             <CardHeader title="Recent questions" />
             {recent.length === 0 && <p className={styles.hint}>Questions you ask here are kept in this browser.</p>}

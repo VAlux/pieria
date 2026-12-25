@@ -43,6 +43,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       ...views.map(([label, sub, icon]) => ({ id: `go-${label}`, label, group: 'Go to' as const, icon, run: go(sub) })),
       { id: 'add', label: 'Add a memory', group: 'Actions', icon: 'plus', run: go('memories/new') },
       { id: 'ask', label: 'Ask this profile', group: 'Actions', icon: 'recall', run: go('recall') },
+      { id: 'context', label: 'Build agent context', group: 'Actions', icon: 'recall', run: go('recall?mode=context') },
       { id: 'new-profile', label: 'New profile…', group: 'Actions', icon: 'plus', run: go('profiles?new=1') },
       { id: 'switch', label: 'Switch profile…', group: 'Actions', icon: 'search', hint: `${mod}P`, run: () => { onClose(); openSwitcher(); } },
       {
