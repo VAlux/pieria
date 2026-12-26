@@ -241,10 +241,10 @@ public class WikiStage {
     return invalid.contains(new Failure(profileId, subjectId, signature));
   }
 
-  /** Missing, suppressed or written from another signature. */
+  /** Missing, suppressed, or written from another signature or other disputes. */
   private static boolean stale(Map<String, ArticleHead> heads, String subjectId, String signature) {
     ArticleHead head = heads.get(subjectId);
-    return head == null || head.suppressed() || !head.subjectSignature().equals(signature);
+    return head == null || !head.current(signature);
   }
 
   /**

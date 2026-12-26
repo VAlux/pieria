@@ -19,6 +19,7 @@ import { Markdown } from '../../ui/Markdown';
 import { useToast } from '../../ui/overlay';
 import { RegenerateWith } from '../models/provenance';
 import { useProfile } from '../shell/context';
+import { ConflictNoticeLine } from '../conflicts/ConflictDrawer';
 import styles from './wiki.module.css';
 
 const HOME = 'home';
@@ -283,6 +284,7 @@ function Article({ profile, pageId, writingTask, onWrite, onOpen }: {
             </p>
           )}
           {data.aliases.length > 0 && <p className={styles.writtenBy}>Also known as {data.aliases.join(', ')}</p>}
+          {hasArticle && <ConflictNoticeLine profile={profile} notices={data.conflicts} />}
           {writing && <p className={styles.writing} role="status">Writing…</p>}
           {data.body && <Markdown source={data.body} variant="article" citations={citations} onWikiLink={onOpen} />}
           {!hasArticle && !writing && data.state === 'hidden' && (

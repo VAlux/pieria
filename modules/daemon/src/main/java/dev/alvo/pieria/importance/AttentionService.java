@@ -68,7 +68,7 @@ public class AttentionService {
     }
 
     NowRow corrected = new NowRow(row.memory(), row.profileId(), row.profileName(), row.assessment(), updated);
-    return now.item(corrected, config.resolve(profile.id()).importance(), snapshot.asOf(), !scope.isSingle());
+    return now.item(corrected, config.resolve(profile.id()).importance(), snapshot, !scope.isSingle());
   }
 
   /**

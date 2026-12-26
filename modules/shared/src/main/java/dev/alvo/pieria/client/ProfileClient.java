@@ -94,6 +94,16 @@ public final class ProfileClient {
       ContextResponse.class);
   }
 
+  /**
+   * Settles an {@code unseen} context. Call it with {@code delivered} true only once the text is in the reader's hands,
+   * and false when it could not be handed over.
+   */
+  public void settleContext(String name, String deliveryId, boolean delivered) {
+    String path = profile(name) + "/context/deliveries/" + DaemonTransport.segment(deliveryId);
+    if (delivered) transport.postEmpty(path + "/ack", Duration.ofSeconds(5));
+    else transport.delete(path, Duration.ofSeconds(5));
+  }
+
   public ContextResponse expandContext(String name, ContextRequest.Expand request) {
     return transport.parse(transport.post(profile(name) + "/context/expand", request, Duration.ofSeconds(15)),
       ContextResponse.class);

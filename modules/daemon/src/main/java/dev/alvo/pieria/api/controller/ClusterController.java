@@ -1,5 +1,6 @@
 package dev.alvo.pieria.api.controller;
 
+import dev.alvo.pieria.api.conversion.ConflictResponseConverter;
 import dev.alvo.pieria.cluster.ClusterConflictException;
 import dev.alvo.pieria.cluster.ClusterRepository;
 import dev.alvo.pieria.domain.error.NoFallbackException;
@@ -98,7 +99,9 @@ public class ClusterController {
   @GetMapping("/{id}/synthesis") public ClusterRepository.Synthesis synthesis(@PathVariable String name,@PathVariable String id,
       @RequestParam(required=false) String asOf,@RequestParam(required=false) String knownAsOf) {
     String profileId=profile(name);var snapshot=store.temporalSnapshot(asOf,knownAsOf);
-    return store.readClusters(c->c.synthesis(profileId,id,snapshot).orElseThrow(() -> new IllegalArgumentException("eligible synthesis not found")));
+    return store.readClusters(c->c.synthesis(profileId,id,snapshot)
+      .map(synthesis->synthesis.withConflicts(ConflictResponseConverter.notices(c.disputes(profileId,id,snapshot),_->name)))
+      .orElseThrow(() -> new IllegalArgumentException("eligible synthesis not found")));
   }
   @PostMapping("/{id}/rename") public ClusterRepository.Cluster rename(@PathVariable String name,@PathVariable String id,@RequestBody Edit request) {
     String profileId=profile(name);

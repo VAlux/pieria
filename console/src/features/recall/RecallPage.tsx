@@ -17,6 +17,7 @@ import { Button, Segmented } from '../../ui/controls';
 import { Card, CardHeader, ErrorBanner, Page, PageHeader, Skeleton, TopicKey, TypeChip } from '../../ui/display';
 import { Markdown } from '../../ui/Markdown';
 import { MenuItem, Popover, usePopover, useToast } from '../../ui/overlay';
+import { ConflictNoticeLine, DisputedButton } from '../conflicts/ConflictDrawer';
 import { CitationChip } from '../documents/CitationChip';
 import { useProfile } from '../shell/context';
 import { ContextEvidence, ContextPreview } from './ContextResult';
@@ -153,6 +154,7 @@ function RecallForm({ profile }: { profile: string }) {
                     sub={`synthesized${result.response.answeredBy ? ` by ${generatedByLabel(result.response.answeredBy)}` : ''} from ${plural(result.response.memories.length, 'memory', 'memories')}`}
                     actions={<Button size="sm" icon="copy" onClick={() => navigator.clipboard?.writeText(result.response.answer ?? '').then(() => toast.show('Answer copied'))}>Copy</Button>} />
                   <Markdown source={result.response.answer} variant="answer" />
+                  <ConflictNoticeLine profile={profile} notices={result.response.conflicts} at={result.at} />
                   {result.response.temporal?.limitations?.map(l => <p key={l} className={styles.hint}>{l}</p>)}
                 </Card>
               )}
@@ -180,15 +182,18 @@ function RecallForm({ profile }: { profile: string }) {
 }
 
 function Evidence({ result, profile }: { result: RecallResult; profile: string }) {
+  const at = result.at;
   const { memories } = result.response;
   const sources = new Map((result.response.sources ?? []).map(s => [s.memoryId, s.channels]));
   const formats = useDocumentFormats(memories.some(m => m.citation));
+  const conflicts = result.response.conflicts ?? [];
   return (
     <Card flush aria-label="Evidence">
       <CardHeader title="Evidence" sub="ranked after fusion + rerank" />
       {memories.length === 0 && <p className={styles.noEvidence}>No memory matched this question.</p>}
       {memories.map((m, i) => {
         const raw = m.id.startsWith('raw-message:');
+        const disputes = conflicts.filter(n => n.memoryIds.includes(m.id));
         return (
           <div key={m.id} id={`evidence-${i + 1}`} className={styles.evidence}>
             <span className={styles.ref}>[{i + 1}]</span>
@@ -201,6 +206,7 @@ function Evidence({ result, profile }: { result: RecallResult; profile: string }
                   <span className={styles.owner} title={`From the sub-profile ${m.profile}`}>{m.profile}</span>
                 )}
                 {raw ? <span className={styles.channel}>Raw source text</span> : <TypeChip type={m.type} />}
+                {disputes.length > 0 && <DisputedButton profile={m.profile ?? profile} notices={disputes} at={at} />}
                 {m.topicKey && <TopicKey>{m.topicKey}</TopicKey>}
                 {m.origin && <OriginLabel origin={m.origin} />}
                 {m.derivedFrom && m.derivedFrom.length > 0 && (

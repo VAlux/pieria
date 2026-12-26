@@ -5,15 +5,20 @@ import dev.alvo.pieria.api.response.ContextResponse;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.RecallResponse.TemporalContext;
 import dev.alvo.pieria.api.response.TemporalValidity;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryCitations;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.SourceFilter;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.retrieval.ContextDeliveries.Window;
 import dev.alvo.pieria.retrieval.ContextHandles.Reference;
 import dev.alvo.pieria.retrieval.ContextHandles.Scope;
+import dev.alvo.pieria.retrieval.ContextRenderer.Counterpart;
+import dev.alvo.pieria.retrieval.ContextRenderer.Packed;
 import dev.alvo.pieria.retrieval.ContextRenderer.Unit;
+import dev.alvo.pieria.retrieval.ContextRenderer.Warning;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +27,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
 
 @Service
 public class ContextService {
@@ -29,21 +36,31 @@ public class ContextService {
   private final RetrievalService retrieval;
   private final ContextHandles handles;
   private final ContextRenderer renderer;
+  private final ContextDeliveries deliveries;
 
   public ContextService(MemoryStore store, RetrievalService retrieval, Clock clock) {
     this.store = store;
     this.retrieval = retrieval;
     this.handles = new ContextHandles(clock);
     this.renderer = new ContextRenderer(handles);
+    this.deliveries = new ContextDeliveries(clock);
+    store.onRemoval(deliveries);
   }
 
-  public ContextResponse context(String name, ContextRequest request) {
+  /** {@code client} is who is asking, as the transport declared it. It matters only to an {@code unseen} request. */
+  public ContextResponse context(String name, ContextRequest request, String client) {
+    boolean unseen = request.delivery() == ContextRequest.Delivery.UNSEEN;
+    if (unseen && (blank(request.sessionId()) || blank(request.generation()))) {
+      throw new IllegalArgumentException("unseen delivery requires a sessionId and a generation");
+    }
     var filter = SourceFilter.of(request.includeSources(), request.excludeSources());
     var evidence = retrieval.contextEvidence(name, request.query(), request.asOf(), request.knownAsOf(), filter);
     var snapshot = evidence.result().snapshot();
     var terms = ContextUnits.terms(request.query());
     var owners = new HashMap<String, Scope>();
     List<Unit> units = new ArrayList<>();
+    var disputes = store.atSourceFilter(filter, () -> store.openDisputes(
+      evidence.result().candidates().stream().map(c -> c.memory().id()).toList(), snapshot));
     for (var candidate : evidence.result().candidates()) {
       String owner = candidate.ownerProfile() == null ? name : candidate.ownerProfile();
       Scope scope = owners.computeIfAbsent(owner, key -> store.findProfile(key)
@@ -54,7 +71,7 @@ public class ContextService {
       var memory = candidate.memory();
       var validity = store.selectedValidity(memory.id(), snapshot);
       if (validity.isEmpty()) continue;
-      var parts = units(scope, memory, validity, candidate.source());
+      var parts = units(scope, memory, validity, candidate.source(), disputes);
       if (parts.size() > 1 && !terms.isEmpty()) {
         // Compute each overlap once. Stable sorting keeps ties in source order.
         var relevance = new HashMap<String, Integer>();
@@ -63,7 +80,26 @@ public class ContextService {
       }
       units.addAll(parts);
     }
-    return renderer.pack(units, temporal(snapshot), request.tokenBudget());
+    Function<List<Unit>, Packed> pack = chosen -> renderer.pack(chosen, temporal(snapshot), request.tokenBudget());
+    // An unknown profile has no scope and no units, and nothing to remember.
+    if (!unseen || evidence.scope() == null) {
+      var response = pack.apply(units).response();
+      return unseen ? response.withDelivery(null, "no_match", null) : response;
+    }
+    var window = new Window(evidence.scope().primaryId(), client, request.worktree(), request.sessionId(),
+      request.subagent(), request.generation(), filter, Set.copyOf(evidence.scope().ids()),
+      request.asOf() == null ? null : snapshot.asOf(), request.knownAsOf() == null ? null : snapshot.knownAsOf());
+    return deliveries.deliver(window, units, pack);
+  }
+
+  /** Records that a delivery reached its client, or that it did not. Anything that cannot be matched is ignored. */
+  public void settle(String name, String client, String deliveryId, boolean delivered) {
+    store.findProfile(name).ifPresent(profile -> deliveries.settle(deliveryId, profile.id(), client, delivered));
+  }
+
+  /** Forgets what {@code client}'s session received in this profile. */
+  public void resetSession(String name, String client, String sessionId) {
+    store.findProfile(name).ifPresent(profile -> deliveries.reset(profile.id(), client, sessionId));
   }
 
   public ContextResponse expand(String name, ContextRequest.Expand request) {
@@ -82,7 +118,8 @@ public class ContextService {
     var derivation = store.derivations(List.of(memory.id())).get(memory.id());
     if (!scope.filter().admits(origin, derivation)) throw ContextHandles.hidden();
 
-    var parts = units(scope, memory, validity, "expanded");
+    var disputes = store.atSourceFilter(scope.filter(), () -> store.openDisputes(List.of(memory.id()), scope.snapshot()));
+    var parts = units(scope, memory, validity, "expanded", disputes);
     int index = ref.index();
     if (index >= parts.size()) throw ContextHandles.hidden();
     List<Unit> adjacent = new ArrayList<>();
@@ -91,24 +128,43 @@ public class ContextService {
     return renderer.expand(request.handle(), parts.get(index), adjacent, temporal(scope.snapshot()), request.tokenBudget());
   }
 
+  private static boolean blank(String value) {
+    return value == null || value.isBlank();
+  }
+
   private static Unit neighbor(Unit unit, String reason) {
-    return new Unit(unit.ref(), unit.body(), unit.source(), unit.citation(), reason, unit.partial());
+    return new Unit(unit.ref(), unit.body(), unit.source(), unit.citation(), reason, unit.partial(), unit.warnings(),
+      unit.validity());
   }
 
   private static List<String> revisions(List<TemporalValidity> validity) {
     return validity.stream().map(TemporalValidity::revisionId).sorted().toList();
   }
 
-  private static List<Unit> units(Scope scope, Memory memory, List<TemporalValidity> validity, String reason) {
+  /** The memory's disputes as warnings. A dispute's sides share its memory's profile, so they share its scope. */
+  private List<Warning> warnings(Scope scope, Memory memory, List<Dispute.Notice> disputes) {
+    return disputes.stream().filter(notice -> notice.memoryIds().contains(memory.id())).map(notice -> {
+      var dispute = notice.dispute();
+      var sides = dispute.touches(memory.id()) ? List.of(dispute.counterpart(memory.id())) : dispute.sides();
+      return new Warning(dispute.id(), dispute.version().id(), dispute.version().reason(), sides.stream().map(side -> new Counterpart(
+        new Reference(scope, side.memoryId(), revisions(store.selectedValidity(side.memoryId(), scope.snapshot())), 0),
+        MemoryOrigin.oneLine(side.label()).replace('[', '(').replace(']', ')'))).toList());
+    }).toList();
+  }
+
+  private List<Unit> units(Scope scope, Memory memory, List<TemporalValidity> validity, String reason,
+                           List<Dispute.Notice> disputes) {
+    var warnings = warnings(scope, memory, disputes);
     String payload = memory.type() == MemoryType.CLUSTER ? memory.payload() : validity.getFirst().sourcePayload();
     String label = MemoryOrigins.label(payload).orElse("own");
     var citation = MemoryCitations.parse(payload).orElse(null);
     var revisions = revisions(validity);
+    var holds = validity.stream().map(v -> v.revisionId() + " " + v.validFrom() + "/" + v.validTo()).sorted().toList().toString();
     var parts = ContextUnits.split(memory.content());
     List<Unit> result = new ArrayList<>();
     for (int i = 0; i < parts.size(); i++) {
       var ref = new Reference(scope, memory.id(), revisions, i);
-      result.add(new Unit(ref, parts.get(i), label, citation, reason, parts.size() > 1));
+      result.add(new Unit(ref, parts.get(i), label, citation, reason, parts.size() > 1, warnings, holds));
     }
     return result;
   }

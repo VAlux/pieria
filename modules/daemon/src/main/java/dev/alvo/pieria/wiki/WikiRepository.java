@@ -1,5 +1,6 @@
 package dev.alvo.pieria.wiki;
 
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.wiki.WikiData.Article;
 import dev.alvo.pieria.wiki.WikiData.ArticleHead;
@@ -73,7 +74,18 @@ public interface WikiRepository {
    * memory in its evidence and in {@code consulted} (every memory the model was shown), so that forgetting
    * any of them suppresses it.
    */
-  void saveArticle(String profileId, Article article, Collection<String> consulted);
+  default void saveArticle(String profileId, Article article, Collection<String> consulted) {
+    saveArticle(profileId, article, consulted, List.of());
+  }
+
+  /** {@link #saveArticle(String, Article, Collection)} for an article that states disputes, by their version ids. */
+  void saveArticle(String profileId, Article article, Collection<String> consulted, Collection<String> disputeVersions);
+
+  /** The open disputes touching {@code memoryIds} at the snapshot, with both sides wiki inputs; null is now. */
+  List<Dispute> disputes(String profileId, Collection<String> memoryIds, TemporalSnapshot s);
+
+  /** The open disputes on the memories article {@code articleId} was written from, now. */
+  List<Dispute.Notice> articleDisputes(String profileId, String articleId);
 
   /** Subject ids matching an FTS5 MATCH expression over titles and aliases. */
   List<String> searchSubjects(String profileId, String ftsMatch, int limit);

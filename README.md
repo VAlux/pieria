@@ -538,6 +538,20 @@ expire after 15 minutes and can disappear earlier on eviction or daemon restart.
 context again if a handle is unavailable. [Recall quality](docs/roadmap/shipped/recall-quality.md)
 describes the API, selection rules and errors.
 
+#### Only what this session has not seen
+
+A script or agent wrapper that asks several times can skip evidence it already received:
+
+```bash
+pieria context "How does the outline change?" --delivery unseen --session "$SESSION" --generation window-2
+```
+
+`--generation` names the current context window. Change it whenever the window loses text, for example
+after compaction, and everything is offered again. A claim also returns when its citation, validity or
+conflict warning changes. The daemon keeps this history in memory only. The MCP tool always returns
+everything, because it cannot tell when a client's window was compacted.
+[Session delivery](docs/roadmap/shipped/session-delivery.md) describes the API.
+
 ### Command line
 
 ```bash
@@ -613,6 +627,9 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | GET    | `/v1/profiles/{name}/code/status`     | Code-index counts.                          |
 | POST   | `/v1/profiles/{name}/onboard/async`   | Onboard an ordered source plan; graph enrichment becomes a child task. |
 | GET    | `/v1/profiles/{name}/now`             | What matters now in four groups (`asOf`, `group`, `limit`, `cursor`, `includeDismissed`), over the profile and its sub-profiles. |
+| POST / GET | `/v1/profiles/{name}/conflicts` | Report two memories that disagree; list the open conflicts. |
+| GET    | `/v1/profiles/{name}/conflicts/{id}` | One conflict with its history. |
+| POST   | `/v1/profiles/{name}/conflicts/{id}/explain`, `/reopen` | Explain a conflict or open it again. |
 | PUT    | `/v1/profiles/{name}/memories/{id}/attention` | Correct importance, date, pin or dismissal. |
 | GET    | `/v1/profiles/{name}/assessment/status` | Assessment queue depth, failures and last assessment. |
 | POST   | `/v1/profiles/{name}/assessment/reassess` | Re-queue the profile and its sub-profiles for assessment, as a task. |

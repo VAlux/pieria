@@ -25,6 +25,10 @@ public class NotFoundException extends RuntimeException {
     return new NotFoundException("No document with id '" + id + "'");
   }
 
+  public static NotFoundException conflict(String id) {
+    return new NotFoundException("No conflict with id '" + id + "'");
+  }
+
   public static NotFoundException entity(String id) {
     return new NotFoundException("No graph entity with id '" + id + "'");
   }

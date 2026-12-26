@@ -8,6 +8,7 @@ import dev.alvo.pieria.config.DataSourceConfig.VecCapability;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.domain.ContentId;
 import dev.alvo.pieria.domain.ExportRow;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.graph.Edge;
@@ -84,6 +85,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -412,6 +414,7 @@ public class SqliteMemoryStore implements MemoryStore {
   private final VecCapability vecCapability;
   private final boolean vectorEnabled;
   private final double nearDuplicateThreshold;
+  private final List<RemovalListener> removalListeners = new CopyOnWriteArrayList<>();
 
   /**
    * Production constructor: wires the sqlite-vec capability flag and the retrieval feature switch.
@@ -443,7 +446,7 @@ public class SqliteMemoryStore implements MemoryStore {
   @Transactional
   public RevisionResponse revise(String profileId, String memoryId,
                                  RevisionRequest request) {
-    jdbc.sql("UPDATE temporal_transactions SET sequence = sequence WHERE sequence = (SELECT MAX(sequence) FROM temporal_transactions)").update();
+    lockWriter();
     var temporal = new SqliteTemporalStore(jdbc);
     var current = temporal.history(profileId, memoryId).stream()
       .filter(r -> r.assertionId().equals(request.assertionId()) && r.recordedTo() == null)
@@ -498,8 +501,77 @@ public class SqliteMemoryStore implements MemoryStore {
   @Transactional
   public boolean applyConflict(String profileId, String memoryId, ConflictDecision decision) {
     // Take the writer lock before revalidating the target, as revise does.
-    jdbc.sql("UPDATE temporal_transactions SET sequence = sequence WHERE sequence = (SELECT MAX(sequence) FROM temporal_transactions)").update();
+    lockWriter();
     return new SqliteTemporalStore(jdbc).relate(profileId, memoryId, decision);
+  }
+
+  /** Takes SQLite's single writer before the first read of a check-then-write. */
+  private void lockWriter() {
+    jdbc.sql("UPDATE temporal_transactions SET sequence = sequence WHERE sequence = (SELECT MAX(sequence) FROM temporal_transactions)").update();
+  }
+
+  @Override
+  @Transactional
+  public Dispute.Opened openDispute(String profileId, String leftRevisionId, String rightRevisionId, String reason) {
+    lockWriter();
+    return new SqliteDisputeStore(jdbc).open(profileId, leftRevisionId, rightRevisionId, reason);
+  }
+
+  @Override
+  @Transactional
+  public Dispute explainDispute(String profileId, String id, String expectedVersionId, String explanation) {
+    lockWriter();
+    return new SqliteDisputeStore(jdbc).explain(profileId, id, expectedVersionId, explanation);
+  }
+
+  @Override
+  @Transactional
+  public Dispute reopenDispute(String profileId, String id, String expectedVersionId, String reason) {
+    lockWriter();
+    return new SqliteDisputeStore(jdbc).reopen(profileId, id, expectedVersionId, reason);
+  }
+
+  /** A dispute side under the bound source filter; the dispute store adds the temporal rule itself. */
+  private static String disputeSide(String alias) {
+    return "1" + sourceClause(alias);
+  }
+
+  @Override
+  public Dispute.Page disputes(String profileId, Dispute.State state, String memoryId, Long before, int limit,
+                               TemporalSnapshot snapshot) {
+    return new SqliteDisputeStore(jdbc).list(profileId, state, memoryId, before, limit, snapshot, SqliteMemoryStore::disputeSide);
+  }
+
+  @Override
+  public Optional<Dispute.History> dispute(String profileId, String id, TemporalSnapshot snapshot) {
+    return new SqliteDisputeStore(jdbc).history(profileId, id, snapshot, SqliteMemoryStore::disputeSide);
+  }
+
+  @Override
+  public List<Dispute.Notice> openDisputes(Collection<String> memoryIds, TemporalSnapshot snapshot) {
+    var disputes = new SqliteDisputeStore(jdbc);
+    if (memoryIds.isEmpty() || disputes.none()) {
+      return List.of();
+    }
+    // Each asked memory stands for itself; a cluster also for its claims' originals and the disputes it was written from.
+    Map<String, Set<String>> standsFor = new LinkedHashMap<>();
+    memoryIds.forEach(id -> standsFor.put(id, new HashSet<>(Set.of(id))));
+    String ids = JSON.writeValueAsString(standsFor.keySet());
+    jdbc.sql("""
+      SELECT s.memory_id, e.memory_id FROM cluster_syntheses s JOIN cluster_claims c ON c.synthesis_id = s.id
+      JOIN cluster_claim_evidence e ON e.claim_id = c.id WHERE s.memory_id IN (SELECT value FROM json_each(?))
+      UNION
+      SELECT s.memory_id, r.memory_id FROM cluster_syntheses s JOIN cluster_synthesis_disputes x ON x.synthesis_id = s.id
+      JOIN dispute_versions v ON v.id = x.version_id JOIN disputes d ON d.id = v.dispute_id
+      JOIN assertion_revisions r ON r.id IN (d.left_revision_id, d.right_revision_id)
+      WHERE s.memory_id IN (SELECT value FROM json_each(?))
+      """).params(ids, ids).query((rs, _) -> Map.entry(rs.getString(1), rs.getString(2))).list()
+      .forEach(entry -> standsFor.get(entry.getKey()).add(entry.getValue()));
+    Set<String> touched = standsFor.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
+    return disputes.open(touched, snapshot, SqliteMemoryStore::disputeSide).stream()
+      .map(dispute -> new Dispute.Notice(dispute, standsFor.entrySet().stream()
+        .filter(entry -> entry.getValue().stream().anyMatch(dispute::touches)).map(Map.Entry::getKey).toList()))
+      .toList();
   }
 
   @Override
@@ -757,6 +829,7 @@ public class SqliteMemoryStore implements MemoryStore {
   @Override
   @Transactional
   public void deleteProfile(String profileId) {
+    new SqliteDisputeStore(jdbc).deleteProfile(profileId);
     new dev.alvo.pieria.cluster.SqliteClusterStore(jdbc,this).deleteProfile(profileId);
     new SqliteWikiStore(jdbc, this).deleteProfile(profileId);
     new SqliteSleepStore(jdbc).deleteProfile(profileId);
@@ -799,6 +872,7 @@ public class SqliteMemoryStore implements MemoryStore {
     jdbc.sql("UPDATE profiles SET parent_id = (SELECT parent_id FROM profiles WHERE id = ?) WHERE parent_id = ?")
       .params(profileId, profileId).update();
     jdbc.sql("DELETE FROM profiles WHERE id = ?").param(profileId).update();
+    removalListeners.forEach(listener -> listener.profileDeleted(profileId));
   }
 
   @Override
@@ -1264,7 +1338,7 @@ public class SqliteMemoryStore implements MemoryStore {
   @Override
   @Transactional
   public StoreOutcome store(String profileId, Memory memory, GraphFragment graph, long sourceTokens) {
-    jdbc.sql("UPDATE temporal_transactions SET sequence = sequence WHERE sequence = (SELECT MAX(sequence) FROM temporal_transactions)").update();
+    lockWriter();
     requireProfileForWrite(profileId);
     String id = resolveMemoryId(profileId, memory);
 
@@ -1495,7 +1569,7 @@ public class SqliteMemoryStore implements MemoryStore {
   @Override
   @Transactional
   public void completeVectorization(String memoryId, float[] embedding) {
-    jdbc.sql("UPDATE temporal_transactions SET sequence = sequence WHERE sequence = (SELECT MAX(sequence) FROM temporal_transactions)").update();
+    lockWriter();
     if (jdbc.sql("SELECT type FROM memories WHERE id = ?").param(memoryId).query(String.class).optional().orElse("task").equals("task")) {
       deleteOutboxRow(memoryId);
       return;
@@ -1745,6 +1819,11 @@ public class SqliteMemoryStore implements MemoryStore {
   }
 
   @Override
+  public void onRemoval(RemovalListener listener) {
+    removalListeners.add(listener);
+  }
+
+  @Override
   @Transactional
   public boolean forgetMemory(String profileId, String memoryId) {
     int affected = jdbc.sql("UPDATE memories SET forgotten = 1, superseded = 1, embedding = NULL WHERE id = ? AND profile_id = ? AND forgotten = 0")
@@ -1755,6 +1834,10 @@ public class SqliteMemoryStore implements MemoryStore {
       // A forgotten memory must drop out of vector results too.
       deleteEmbedding(memoryId);
       new SqliteImportanceStore(jdbc).deleteForMemory(memoryId);
+      for (String synthesis : new SqliteDisputeStore(jdbc).forget(memoryId)) {
+        forgetMemory(profileId, synthesis);
+      }
+      removalListeners.forEach(listener -> listener.memoryForgotten(memoryId));
     }
 
     return affected > 0;

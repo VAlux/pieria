@@ -2,6 +2,7 @@ package dev.alvo.pieria.storage;
 
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.cluster.ClusterRepository;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
@@ -30,7 +31,7 @@ final class SqliteWikiStore implements WikiRepository {
   SqliteWikiStore(JdbcClient db, MemoryStore memories) { this.db=db; this.memories=memories; }
 
   void deleteProfile(String profileId) {
-    for (String table : new String[]{"wiki_article_citations","wiki_articles","wiki_outline","wiki_subject_memories","wiki_subjects","wiki_curation"})
+    for (String table : new String[]{"wiki_article_citations","wiki_article_disputes","wiki_articles","wiki_outline","wiki_subject_memories","wiki_subjects","wiki_curation"})
       db.sql("DELETE FROM "+table+" WHERE profile_id=?").param(profileId).update();
     db.sql("DELETE FROM wiki_fts WHERE profile_id=?").param(profileId).update();
   }
@@ -186,8 +187,8 @@ final class SqliteWikiStore implements WikiRepository {
     // An article whose subject vanished can never be shown again; Home has no subject row.
     String orphans="SELECT a.id FROM wiki_articles a WHERE a.profile_id=? AND a.subject_id<>? AND NOT EXISTS"
       +" (SELECT 1 FROM wiki_subjects s WHERE s.profile_id=a.profile_id AND s.id=a.subject_id)";
-    db.sql("DELETE FROM wiki_article_citations WHERE profile_id=? AND article_id IN ("+orphans+")")
-      .params(p,p,WikiArticleWriter.HOME).update();
+    for (String table : new String[]{"wiki_article_citations","wiki_article_disputes"})
+      db.sql("DELETE FROM "+table+" WHERE profile_id=? AND article_id IN ("+orphans+")").params(p,p,WikiArticleWriter.HOME).update();
     db.sql("DELETE FROM wiki_articles WHERE profile_id=? AND id IN ("+orphans+")").params(p,p,WikiArticleWriter.HOME).update();
   }
   @Override public Instant resolvedAt(String p) {
@@ -222,21 +223,49 @@ final class SqliteWikiStore implements WikiRepository {
       .params(p,subjectId).query((r,n)->r.getBoolean("suppressed") ? Optional.<Article>empty() : Optional.of(new Article(r.getString("id"),
         r.getString("subject_id"),r.getString("body"),JSON.readValue(r.getString("evidence"),new TypeReference<List<EvidenceItem>>() {}),
         r.getString("subject_signature"),generatedBy(r),instant(r.getString("created_at")))))
-      .optional().flatMap(article->article);
+      .optional().flatMap(article->article)
+      .filter(a->new SqliteDisputeStore(db).allOpen(statedDisputes(p).getOrDefault(a.id(),Set.of()),null,SqliteWikiStore::inputs));
+  }
+  /** The dispute versions each of the profile's articles states, by article id; an article stating none is absent. */
+  private Map<String,Set<String>> statedDisputes(String p) {
+    Map<String,Set<String>> stated=new HashMap<>();
+    db.sql("SELECT article_id,version_id FROM wiki_article_disputes WHERE profile_id=?").param(p)
+      .query((r,n)->Map.entry(r.getString(1),r.getString(2))).list()
+      .forEach(e->stated.computeIfAbsent(e.getKey(),k->new HashSet<>()).add(e.getValue()));
+    return stated;
+  }
+  private List<String> consulted(String p, String articleId) {
+    return db.sql("SELECT memory_id FROM wiki_article_citations WHERE profile_id=? AND article_id=? ORDER BY memory_id")
+      .params(p,articleId).query(String.class).list();
+  }
+  @Override public List<Dispute> disputes(String p, Collection<String> memoryIds, TemporalSnapshot s) {
+    return new SqliteDisputeStore(db).open(memoryIds,s,SqliteWikiStore::inputs);
+  }
+  @Override public List<Dispute.Notice> articleDisputes(String p, String articleId) {
+    List<String> consulted=consulted(p,articleId);
+    return disputes(p,consulted,null).stream()
+      .map(d->new Dispute.Notice(d,consulted.stream().filter(d::touches).toList())).toList();
   }
   @Override public Map<String,ArticleHead> articleHeads(String p) {
     Map<String,ArticleHead> heads=new HashMap<>();
+    Map<String,Set<String>> stated=statedDisputes(p);
+    boolean compare=!stated.isEmpty() || db.sql("SELECT EXISTS(SELECT 1 FROM disputes WHERE profile_id=?)").param(p).query(Boolean.class).single();
     db.sql("""
-      SELECT subject_id,subject_signature,suppressed,generated_role,generated_provider,generated_model FROM (
+      SELECT id,subject_id,subject_signature,suppressed,generated_role,generated_provider,generated_model FROM (
         SELECT a.*,ROW_NUMBER() OVER (PARTITION BY a.subject_id ORDER BY a.created_at DESC,a.rowid DESC) AS n
         FROM wiki_articles a WHERE a.profile_id=?
       ) WHERE n=1
-      """).param(p).query((r,n)->Map.entry(r.getString("subject_id"),
-        new ArticleHead(r.getString("subject_signature"),r.getBoolean("suppressed"),generatedBy(r)))).list()
-      .forEach(e->heads.put(e.getKey(),e.getValue()));
+      """).param(p).query((r,n)->{
+        Set<String> written=stated.getOrDefault(r.getString("id"),Set.of());
+        Set<String> open=new HashSet<>();
+        if (compare) disputes(p,consulted(p,r.getString("id")),null).forEach(d->open.add(d.version().id()));
+        // Every stated dispute has both sides among the consulted memories, so an open one is always in this set.
+        return Map.entry(r.getString("subject_id"),new ArticleHead(r.getString("subject_signature"),
+          r.getBoolean("suppressed") || !open.containsAll(written),!open.equals(written),generatedBy(r)));
+      }).list().forEach(e->heads.put(e.getKey(),e.getValue()));
     return heads;
   }
-  @Override public void saveArticle(String p, Article a, Collection<String> consulted) {
+  @Override public void saveArticle(String p, Article a, Collection<String> consulted, Collection<String> disputeVersions) {
     db.sql("INSERT INTO wiki_articles(profile_id,id,subject_id,body,evidence,subject_signature,generated_role,generated_provider,"
         +"generated_model,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
       .params(p,a.id(),a.subjectId(),a.body(),json(a.evidence()),a.subjectSignature()).params(provenance(a.generatedBy()))
@@ -244,11 +273,14 @@ final class SqliteWikiStore implements WikiRepository {
     Set<String> memories=new TreeSet<>(consulted);
     a.evidence().stream().map(EvidenceItem::memoryId).filter(Objects::nonNull).forEach(memories::add);
     insert("wiki_article_citations","profile_id,article_id,memory_id",memories.stream().map(m->new Object[]{p,a.id(),m}).toList());
-    // A subject keeps only its newest article; the older ones and their citations go.
+    insert("wiki_article_disputes","profile_id,article_id,version_id",
+      new TreeSet<>(disputeVersions).stream().map(v->new Object[]{p,a.id(),v}).toList());
+    // A subject keeps only its newest article; the older ones, their citations and their disputes go.
     String older="SELECT id FROM wiki_articles WHERE profile_id=? AND subject_id=? AND id<>(SELECT id FROM wiki_articles"
       +" WHERE profile_id=? AND subject_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1)";
-    db.sql("DELETE FROM wiki_article_citations WHERE profile_id=? AND article_id IN ("+older+")")
-      .params(p,p,a.subjectId(),p,a.subjectId()).update();
+    for (String table : new String[]{"wiki_article_citations","wiki_article_disputes"})
+      db.sql("DELETE FROM "+table+" WHERE profile_id=? AND article_id IN ("+older+")")
+        .params(p,p,a.subjectId(),p,a.subjectId()).update();
     db.sql("DELETE FROM wiki_articles WHERE profile_id=? AND id IN ("+older+")").params(p,p,a.subjectId(),p,a.subjectId()).update();
     // Evidence gathered before a forget is written after it: the trigger has already fired, so suppress here.
     db.sql("UPDATE wiki_articles SET suppressed=1,body='',evidence='[]' WHERE profile_id=? AND id=? AND EXISTS (SELECT 1 FROM"

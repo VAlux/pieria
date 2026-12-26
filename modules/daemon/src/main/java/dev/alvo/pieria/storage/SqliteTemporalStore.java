@@ -240,16 +240,29 @@ final class SqliteTemporalStore {
   private static String visibility(String memoryAlias, TemporalSnapshot snapshot, boolean started) {
     String m = memoryAlias.isEmpty() ? "memories" : memoryAlias;
     String world = "'" + timestamp(snapshot.asOf()) + "'";
-    String known = "'" + timestamp(snapshot.knownAsOf()) + "'";
     String start = started
       ? " AND vs.valid_from <= " + world
       : " AND (vs.valid_from <= " + world + " OR COALESCE(ar.stated_at, vs.recorded_from) <= " + world + ")";
     return m + ".forgotten = 0 AND EXISTS (SELECT 1 FROM assertion_revisions ar INDEXED BY idx_revision_memory CROSS JOIN validity_segments vs INDEXED BY idx_segment_revision ON ar.id = vs.revision_id "
       + "WHERE ar.memory_id = " + m + ".id AND vs.profile_id = " + m + ".profile_id"
       + start
-      + " AND (vs.valid_to IS NULL OR " + world + " < vs.valid_to) AND vs.recorded_from <= " + known
-      + " AND vs.from_sequence <= " + snapshot.sequence()
-      + " AND (vs.recorded_to IS NULL OR " + known + " < vs.recorded_to OR vs.to_sequence > " + snapshot.sequence() + "))";
+      + " AND (vs.valid_to IS NULL OR " + world + " < vs.valid_to) AND " + known("vs", snapshot) + ")";
+  }
+
+  /** A row's recorded interval holds the snapshot's knowledge cutoff and transaction watermark. */
+  static String known(String row, TemporalSnapshot snapshot) {
+    String known = "'" + timestamp(snapshot.knownAsOf()) + "'";
+    return row + ".recorded_from <= " + known
+      + " AND " + row + ".from_sequence <= " + snapshot.sequence()
+      + " AND (" + row + ".recorded_to IS NULL OR " + known + " < " + row + ".recorded_to OR "
+      + row + ".to_sequence > " + snapshot.sequence() + ")";
+  }
+
+  /** A validity segment holds at the snapshot: {@link #visible} for one revision instead of a whole memory. */
+  static String segment(String row, TemporalSnapshot snapshot) {
+    String world = "'" + timestamp(snapshot.asOf()) + "'";
+    return row + ".valid_from <= " + world + " AND (" + row + ".valid_to IS NULL OR " + world + " < " + row + ".valid_to)"
+      + " AND " + known(row, snapshot);
   }
 
   List<TemporalValidity> selected(String memory, TemporalSnapshot snapshot) {

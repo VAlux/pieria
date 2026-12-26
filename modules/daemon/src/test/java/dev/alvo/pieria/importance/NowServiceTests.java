@@ -279,4 +279,24 @@ class NowServiceTests {
       .isInstanceOf(NotFoundException.class);
     assertThat(fx.now.now("now", AS_OF, null, 200, null, false).groups()).hasSize(4);
   }
+
+  @Test
+  void aDisputedMemoryIsMarkedWithoutMovingOrLosingItsCorrections() {
+    String tax = fx.fact(p, "tax is due on Monday"), other = fx.fact(p, "tax is due in July"), tea = fx.fact(p, "tea is nice");
+    for (String id : List.of(tax, other, tea)) {
+      fx.assess(p, id, Importance.HIGH, id.equals(tax) ? deadline("2030-06-16") : Anchor.NONE);
+    }
+    NowView before = read("now");
+    var snapshot = fx.store.temporalSnapshot(null, null);
+    fx.store.openDispute(p.id(), fx.store.selectedValidity(tax, snapshot).getFirst().revisionId(),
+      fx.store.selectedValidity(other, snapshot).getFirst().revisionId(), "Two dates");
+
+    NowView after = read("now");
+
+    for (int group = 0; group < 4; group++) {
+      assertThat(contents(after.groups().get(group))).isEqualTo(contents(before.groups().get(group)));
+    }
+    assertThat(after.groups().stream().flatMap(g -> g.items().stream()).filter(NowView.ItemView::disputed))
+      .extracting(NowView.ItemView::memoryId).containsExactlyInAnyOrder(tax, other);
+  }
 }

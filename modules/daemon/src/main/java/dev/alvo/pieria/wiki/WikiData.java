@@ -117,7 +117,8 @@ public final class WikiData {
 
   /**
    * An evidence item as the model sees it and as an article stores it: the memory id is kept for citations
-   * and forgetting, the validity only as dates. {@code origin} is {@code direct}, {@code recall} or {@code past}.
+   * and forgetting, the validity only as dates. {@code origin} is {@code direct}, {@code recall}, {@code past}
+   * or {@code conflict} (the other side of a dispute on another item).
    * {@code source} is the outside source the memory came from, past values included; null for the person's own.
    */
   public record EvidenceItem(
@@ -131,9 +132,17 @@ public final class WikiData {
 
   /**
    * The newest stored article of a subject, without its body or evidence: enough to tell whether it is
-   * current. {@code suppressed} when a memory it was written from has been forgotten.
+   * current. {@code suppressed} when a memory it was written from has been forgotten, or it states a dispute that is no
+   * longer open or has a side it may no longer show. {@code outdated} when the open disputes on the memories it was
+   * written from are not the ones it states.
    */
-  public record ArticleHead(String subjectSignature, boolean suppressed, ServedBy generatedBy) {}
+  public record ArticleHead(String subjectSignature, boolean suppressed, boolean outdated, ServedBy generatedBy) {
+
+    /** Written from {@code signature}, and still right about the disputes on its evidence. */
+    public boolean current(String signature) {
+      return !suppressed && !outdated && subjectSignature.equals(signature);
+    }
+  }
 
   /** A written article and the subject signature it was written from. */
   public record Article(
@@ -171,12 +180,19 @@ public final class WikiData {
   /** A cluster synthesis claim whose every supporting memory is in the evidence, cited by its refs. */
   public record ClusterClaim(String text, List<String> refs) {}
 
-  /** Everything one article prompt is rendered from; {@code evidence} refs run E1..En in order. */
+  /** An open dispute between two evidence items, by their refs. */
+  public record Conflict(String versionId, String reason, List<String> refs) {}
+
+  /**
+   * Everything one article prompt is rendered from; {@code evidence} refs run E1..En in order, and both sides of every
+   * open dispute on an item are among them.
+   */
   public record ArticleInput(
       Subject subject,
       List<EvidenceItem> evidence,
       List<String> temporalFacts,
       List<ClusterClaim> claims,
+      List<Conflict> conflicts,
       List<LinkTarget> links,
       List<LinkTarget> glossary,
       int outputTokens) {}

@@ -57,6 +57,10 @@ public class MemoryTools {
     }
   }
 
+  /**
+   * Always the complete answer, never {@code delivery: "unseen"}: this process is not told when the client's context
+   * window is compacted, and a tool result has no confirmation that it arrived.
+   */
   @Tool(name = "context", resultConverter = PlainText.class,
     description = "Get ranked evidence within a token budget. Use memory_get to expand a handle.")
   public String context(

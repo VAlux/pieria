@@ -28,7 +28,8 @@ owned a service until March, that Bob covered one month, or that Pieria only hea
   shared temporal predicate.
 - **Forgetting is separate.** It hides content at every cutoff and never brings a competing fact back.
 - **Uncertain conflicts keep both sides.** An automatic change needs one clear target, the same
-  subject and property, and grounded quotes from both.
+  subject and property, and grounded quotes from both. A person can report the rest as an
+  [unresolved conflict](unresolved-conflicts.md).
 - **Ordinary events and tasks only accumulate.** Facts, instructions and trace outcomes resolve in
   groups.
 
@@ -63,8 +64,7 @@ scales; it isn't an end-to-end benchmark.
 
 ## Open work
 
-- [Unresolved contradictions](../../superpowers/specs/2026-12-25-02-unresolved-conflicts-design.md) and
-  [freshness](../../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md), in the
+- [Freshness](../../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md), in the
   [context series](../context-and-knowledge-quality.md).
 
 ## Built in

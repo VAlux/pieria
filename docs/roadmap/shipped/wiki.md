@@ -30,7 +30,8 @@ The first wiki never produced an article on any profile. The live store held non
   from 8 to `max-pages` (80). The rest become glossary entries or stay hidden but searchable.
 - **The outline is written once,** and again only when the set of pages has drifted by more than 20%.
 - **An article is stale exactly when its evidence changed.** It stores a signature of what it was
-  written from, so nothing is recalled to decide.
+  written from, so nothing is recalled to decide. A new or changed
+  [conflict](unresolved-conflicts.md) on that evidence makes it stale too.
 - **Java repairs an article rather than rejecting it.** It refuses only an empty one, one with no valid
   citation, or one with more than 40% uncited prose.
 - **Forgetting reaches the wiki at once.** Every article that was shown the memory is suppressed, whether

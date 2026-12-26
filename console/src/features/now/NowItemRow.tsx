@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useDocumentFormats } from '../../api/queries';
+import { DisputedButton } from '../conflicts/ConflictDrawer';
 import { CitationChip } from '../documents/CitationChip';
 import type { AttentionPatch, Importance, NowItem } from '../../api/now';
 import { generatedByLabel } from '../../api/models';
@@ -17,11 +18,13 @@ interface RowProps {
   profile: string;
   multiSpace: boolean;
   busy: boolean;
+  /** The past or future moment the screen is read at; null for now. */
+  asOf?: string | null;
   onCorrect: (patch: AttentionPatch) => void;
 }
 
 /** One memory in a group: what it says, why it is here, and the inline corrections behind it. */
-export function NowItemRow({ item, profile, multiSpace, busy, onCorrect }: RowProps) {
+export function NowItemRow({ item, profile, multiSpace, busy, asOf, onCorrect }: RowProps) {
   const [open, setOpen] = useState(false);
   const formats = useDocumentFormats(Boolean(item.citation));
   return (
@@ -37,13 +40,14 @@ export function NowItemRow({ item, profile, multiSpace, busy, onCorrect }: RowPr
         {item.reason && <span className={styles.reason}>why: {item.reason}
           {item.generatedBy && <span> · judged by {generatedByLabel(item.generatedBy)}</span>}</span>}
       </button>
+      {item.disputed && <div className={styles.citation}><DisputedButton profile={item.profile || profile} memory={item.memoryId} at={{ asOf }} /></div>}
       {item.citation && <div className={styles.citation}><CitationChip citation={item.citation} profile={item.profile || profile} formats={formats.data} /></div>}
       {open && <Corrections item={item} profile={profile} busy={busy} onCorrect={onCorrect} />}
     </li>
   );
 }
 
-function Corrections({ item, profile, busy, onCorrect }: Omit<RowProps, 'multiSpace'>) {
+function Corrections({ item, profile, busy, onCorrect }: Omit<RowProps, 'multiSpace' | 'asOf'>) {
   const anchor = item.anchor;
   const [kind, setKind] = useState<DateKind>(anchor && anchor.kind !== 'none' ? anchor.kind : 'deadline');
   const [date, setDate] = useState(anchor?.status === 'resolved' && anchor.value ? anchor.value.slice(0, 10) : '');

@@ -2,7 +2,9 @@ package dev.alvo.pieria.cluster;
 
 import dev.alvo.pieria.api.response.DerivedSource;
 import dev.alvo.pieria.api.response.MemoryOrigin;
+import dev.alvo.pieria.storage.SqliteDisputeStore;
 import dev.alvo.pieria.storage.SynthesisEligibility;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.Slot;
@@ -383,6 +385,31 @@ public final class SqliteClusterStore implements ClusterRepository {
     return evidence;
   }
 
+  /** A dispute side a synthesis may state: any original the cluster itself could hold. */
+  private static String disputeSide(String alias) {
+    return alias+".type<>'cluster' AND "+SynthesisEligibility.origin(alias);
+  }
+
+  @Override public List<Dispute.Notice> disputes(String profileId,String clusterId,TemporalSnapshot snapshot) {
+    return disputes(evidence(profileId,clusterId,snapshot),snapshot);
+  }
+
+  private List<Dispute.Notice> disputes(List<Evidence> evidence,TemporalSnapshot snapshot) {
+    List<String> ids=evidence.stream().map(Evidence::memoryId).toList();
+    return new SqliteDisputeStore(jdbc).open(ids,snapshot,SqliteClusterStore::disputeSide).stream()
+      .map(dispute->new Dispute.Notice(dispute,ids.stream().filter(dispute::touches).toList())).toList();
+  }
+
+  private static List<String> versionIds(List<Dispute.Notice> disputes) {
+    return disputes.stream().map(notice->notice.dispute().version().id()).sorted().toList();
+  }
+
+  /** The dispute versions a stored synthesis was written from. */
+  private List<String> writtenFrom(String synthesisId) {
+    return jdbc.sql("SELECT version_id FROM cluster_synthesis_disputes WHERE synthesis_id=? ORDER BY version_id")
+      .param(synthesisId).query(String.class).list();
+  }
+
   @Override public String fingerprint(String profileId,String clusterId) {
     return fingerprint(profileId,clusterId,evidence(profileId,clusterId,null));
   }
@@ -398,6 +425,9 @@ public final class SqliteClusterStore implements ClusterRepository {
         .orElseThrow(() -> new ClusterConflictException("child synthesis unavailable"));
       parts.add(member.id());parts.add(child.id());
     }
+    // Nothing is added without a dispute, so every other cluster keeps the fingerprint it had.
+    List<String> versions=versionIds(disputes(evidence,null));
+    if(!versions.isEmpty()) {parts.add("disputes");parts.addAll(versions);}
     StringBuilder canonical=new StringBuilder();
     for(String part:parts) canonical.append(part.length()).append(':').append(part);
     return Hash.sha256Hex(canonical.toString().getBytes(StandardCharsets.UTF_8));
@@ -419,7 +449,7 @@ public final class SqliteClusterStore implements ClusterRepository {
     return spec.query((rs,_) -> new Synthesis(rs.getString(1),clusterId,rs.getInt(2),rs.getString(3),
       rs.getString(4),rs.getString(5),claims(rs.getString(1)),
       rs.getString(6)==null?null:new ServedBy(Slot.BIG,SlotRole.fromWire(rs.getString(6)),
-        rs.getString(7),rs.getString(8)).toGeneratedBy(),MemoryOrigins.derivedFrom(rs.getString(9)))).optional()
+        rs.getString(7),rs.getString(8)).toGeneratedBy(),MemoryOrigins.derivedFrom(rs.getString(9)),null)).optional()
       .filter(s -> eligible(profileId,s,snapshot,new HashSet<>()));
   }
 
@@ -545,6 +575,9 @@ public final class SqliteClusterStore implements ClusterRepository {
       WHERE s.id=? AND ms.source_id NOT IN (SELECT source_id FROM synthesis_sources WHERE profile_id=?)
       """).params(synthesis.id(),profileId).query(Integer.class).single();
     if(offSources>0) return false;
+    // It also states the disputes it was written from. Once one is explained, reworded or has a hidden side, the text
+    // is out of date about something a person settled, so it stays hidden until it is regenerated.
+    if(!new SqliteDisputeStore(jdbc).allOpen(writtenFrom(synthesis.id()),snapshot,SqliteClusterStore::disputeSide)) return false;
     for(Claim claim:synthesis.claims()) for(Source source:claim.supports())
       if(!sourceVisible(profileId,source,snapshot)) return false;
     List<String[]> pins=jdbc.sql("SELECT child_cluster_id,child_synthesis_id FROM cluster_synthesis_children WHERE synthesis_id=?")
@@ -637,6 +670,11 @@ public final class SqliteClusterStore implements ClusterRepository {
       }
       session="cluster:"+clusterId+":"+id;
     }
+    // The text states both sides of a dispute, so a counterpart from outside the cluster is an input like any other.
+    List<Dispute.Notice> disputes=disputes(inputs,null);
+    for(Dispute.Notice notice:disputes) for(Dispute.Side side:notice.dispute().sides())
+      inputs.add(new Evidence(side.memoryId(),side.revisionId(),side.content(),side.sessionId(),
+        MemoryOrigins.parse(side.payload()).orElse(null)));
     List<DerivedSource> derivedFrom=derivedFrom(inputs);
     Memory generated=memoryStore.store(profileId,Memory.of(MemoryType.CLUSTER,body,
       session,"cluster:"+clusterId+":"+id,MemoryOrigins.withDerivedFrom(payload,derivedFrom))).stored();
@@ -644,6 +682,8 @@ public final class SqliteClusterStore implements ClusterRepository {
     jdbc.sql("INSERT INTO cluster_syntheses(id,cluster_id,memory_id,structure_revision,body,fingerprint,status,recorded_at,recorded_sequence,model_version,prompt_version,validation,generated_role,generated_provider,generated_model) VALUES(?,?,?,?,?,?,'published',?,?,?,?,?,?,?,?)")
       .params(id,clusterId,generated.id(),expectedRevision,body,required(fingerprint,"fingerprint"),TemporalSnapshot.timestamp(Instant.now()),sequence(),modelVersion,promptVersion,validation==null?"{}":validation,
         servedBy.role().wire(),servedBy.providerName(),servedBy.model()).update();
+    for(String version:versionIds(disputes))
+      jdbc.sql("INSERT INTO cluster_synthesis_disputes(synthesis_id,version_id) VALUES(?,?)").params(id,version).update();
     int position=0;
     for(Claim claim:claims) {
       String claimId=UUID.randomUUID().toString();
@@ -1034,6 +1074,7 @@ public final class SqliteClusterStore implements ClusterRepository {
 
   @Override public void enqueueDirtyRegenerations(String runId,String profileId) {
     Map<String,List<Member>> graph=activeGraph(profileId);
+    dirtyWhereDisputesMoved(profileId,graph.keySet());
     List<String> dirty=jdbc.sql("SELECT cluster_id FROM cluster_dirty WHERE profile_id=?")
       .param(profileId).query(String.class).list().stream().filter(graph::containsKey).toList();
     List<String> ordered=new ArrayList<>(dirty);
@@ -1042,6 +1083,28 @@ public final class SqliteClusterStore implements ClusterRepository {
     for(String id:ordered) {
       int revision=head(profileId,id,null).orElseThrow().revision();
       enqueueRegeneration(runId,id,revision,null);
+    }
+  }
+
+  /**
+   * Dirties each cluster whose published text was written from other disputes than its originals have now. Opening,
+   * explaining and reopening dirty their clusters at once; this also catches a side that a correction, an override, its
+   * validity or a source switch hid or restored, which may be a memory the cluster does not hold.
+   */
+  private void dirtyWhereDisputesMoved(String profileId,Set<String> clusterIds) {
+    if(!jdbc.sql("""
+      SELECT EXISTS(SELECT 1 FROM disputes WHERE profile_id=?) OR EXISTS(SELECT 1 FROM cluster_synthesis_disputes x
+        JOIN cluster_syntheses s ON s.id=x.synthesis_id JOIN clusters c ON c.id=s.cluster_id WHERE c.profile_id=?)
+      """).params(profileId,profileId).query(Boolean.class).single()) return;
+    for(String id:clusterIds) {
+      String latest=jdbc.sql("""
+        SELECT s.id FROM cluster_syntheses s JOIN clusters c ON c.id=s.cluster_id AND c.current_revision=s.structure_revision
+        WHERE c.id=? AND s.status='published' ORDER BY s.recorded_sequence DESC LIMIT 1
+        """).param(id).query(String.class).optional().orElse(null);
+      if(latest==null || writtenFrom(latest).equals(versionIds(disputes(profileId,id,null)))) continue;
+      jdbc.sql("INSERT INTO cluster_dirty(profile_id,cluster_id,reason,recorded_at) VALUES(?,?,'dispute',?) "
+        +"ON CONFLICT(profile_id,cluster_id) DO UPDATE SET reason=excluded.reason,recorded_at=excluded.recorded_at")
+        .params(profileId,id,TemporalSnapshot.timestamp(Instant.now())).update();
     }
   }
 
@@ -1196,6 +1259,7 @@ public final class SqliteClusterStore implements ClusterRepository {
     jdbc.sql("DELETE FROM cluster_claim_evidence WHERE claim_id IN (SELECT cc.id FROM cluster_claims cc JOIN cluster_syntheses s ON s.id=cc.synthesis_id JOIN clusters c ON c.id=s.cluster_id WHERE c.profile_id=?)").param(profileId).update();
     jdbc.sql("DELETE FROM cluster_claims WHERE synthesis_id IN (SELECT s.id FROM cluster_syntheses s JOIN clusters c ON c.id=s.cluster_id WHERE c.profile_id=?)").param(profileId).update();
     jdbc.sql("DELETE FROM cluster_synthesis_children WHERE synthesis_id IN (SELECT s.id FROM cluster_syntheses s JOIN clusters c ON c.id=s.cluster_id WHERE c.profile_id=?)").param(profileId).update();
+    jdbc.sql("DELETE FROM cluster_synthesis_disputes WHERE synthesis_id IN (SELECT s.id FROM cluster_syntheses s JOIN clusters c ON c.id=s.cluster_id WHERE c.profile_id=?)").param(profileId).update();
     jdbc.sql("DELETE FROM cluster_syntheses WHERE cluster_id IN (SELECT id FROM clusters WHERE profile_id=?)").param(profileId).update();
     for(String table:List.of("cluster_audit_events","cluster_work_items","cluster_runs","cluster_dissolved_groups","cluster_overrides","cluster_dependencies","cluster_dirty","cluster_discovery_changes","cluster_discovery_state","cluster_temporal_boundaries"))
       jdbc.sql("DELETE FROM "+table+" WHERE "+(table.equals("cluster_work_items")?"run_id IN (SELECT id FROM cluster_runs WHERE profile_id=?)":"profile_id=?"))

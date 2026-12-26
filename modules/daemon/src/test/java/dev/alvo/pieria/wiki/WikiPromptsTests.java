@@ -40,7 +40,7 @@ class WikiPromptsTests {
   private static final String RULE = "never as the user's decision";
 
   private static WikiData.ArticleInput articleInput(EvidenceItem... items) {
-    return new WikiData.ArticleInput(page("p1", "Readers"), List.of(items), List.of(), List.of(), List.of(), List.of(), 500);
+    return new WikiData.ArticleInput(page("p1", "Readers"), List.of(items), List.of(), List.of(), List.of(), List.of(), List.of(), 500);
   }
 
   private static String home(EvidenceItem... items) {

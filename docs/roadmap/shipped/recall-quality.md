@@ -32,6 +32,8 @@ context window needs evidence measured in tokens, not in a number of memories.
 - **The budget covers the whole rendered text:** handles, citations, headings and notices. The JSON
   around it is extra, and piece costs may not add up to the total.
 - **An omission is stated, not hidden.** What didn't fit is counted and can be opened by handle.
+- **A disputed claim carries its [conflict notice](unresolved-conflicts.md),** or it is left out.
+- **Each call stands alone** unless the caller asks for [only unseen evidence](session-delivery.md).
 
 ## What shipped
 
@@ -64,7 +66,7 @@ Both calls count as activity, so [sleep](sleep.md) waits for them.
 
 ## Open work
 
-- Designs 02–09 of the [context series](../context-and-knowledge-quality.md).
+- Designs 04–09 of the [context series](../context-and-knowledge-quality.md).
 - Measuring the reranker, in the roadmap's
   [quality section](../README.md#cross-cutting-quality-and-evaluation).
 

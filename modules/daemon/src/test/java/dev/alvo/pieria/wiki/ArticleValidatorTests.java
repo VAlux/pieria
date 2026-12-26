@@ -20,7 +20,7 @@ class ArticleValidatorTests {
     new EvidenceItem("E1", "m1", "See https://example.com/docs for details", "fact", "direct", List.of(), null),
     new EvidenceItem("E2", "m2", "Second fact with https://other.org/x", "fact", "direct", List.of(), null),
     new EvidenceItem("E3", "m3", "Third", "fact", "direct", List.of(), null)),
-    List.of(), List.of(), List.of(new LinkTarget("s2", "Training")), List.of(), 3000);
+    List.of(), List.of(), List.of(), List.of(new LinkTarget("s2", "Training")), List.of(), 3000);
 
   private static String clean(String raw) { return ArticleValidator.clean(raw, INPUT); }
 

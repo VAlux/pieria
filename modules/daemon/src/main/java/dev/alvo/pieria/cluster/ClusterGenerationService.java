@@ -6,6 +6,8 @@ import dev.alvo.pieria.cluster.ClusterRepository.Claim;
 import dev.alvo.pieria.cluster.ClusterRepository.Evidence;
 import dev.alvo.pieria.cluster.ClusterRepository.Source;
 import dev.alvo.pieria.cluster.ClusterRepository.Topic;
+import dev.alvo.pieria.dispute.DisputeText;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.slots.ModelRoleOverride;
@@ -21,6 +23,7 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +61,16 @@ public class ClusterGenerationService {
     try(var ignored=InferenceUsageSink.bind(usage)) {
       return model.validateClusterGroup(topic.title(),topic.scope(),inputs);
     } finally {recordUsage(profileId,usage);}
+  }
+
+  /** The cited originals and the other side of each dispute on them, which a claim using one must also state. */
+  private static List<Evidence> withCounterparts(List<Evidence> cited,List<Dispute> disputes) {
+    Map<String,Evidence> all=new LinkedHashMap<>();
+    for(Evidence evidence:cited) all.put(evidence.memoryId(),evidence);
+    for(Dispute dispute:disputes) if(cited.stream().anyMatch(evidence->dispute.touches(evidence.memoryId())))
+      for(Dispute.Side side:dispute.sides()) all.putIfAbsent(side.memoryId(),new Evidence(side.memoryId(),side.revisionId(),
+        side.content(),side.sessionId(),MemoryOrigins.parse(side.payload()).orElse(null)));
+    return List.copyOf(all.values());
   }
 
   private void recordUsage(String profileId,InferenceUsageAccumulator usage) {
@@ -111,10 +124,12 @@ public class ClusterGenerationService {
               !branches.get(j).containsAll(branches.get(i))) distinct=true;
         if(!distinct) throw new IllegalArgumentException("higher cluster needs two distinct contributions");
       }
-      var input=new ClusterModelInput(detail.cluster().title(),detail.cluster().scope(),evidence,children,MAX_OUTPUT_TOKENS);
+      var input=new ClusterModelInput(detail.cluster().title(),detail.cluster().scope(),evidence,children,
+        repo.disputes(profileId,clusterId,null).stream().map(Dispute.Notice::dispute).toList(),MAX_OUTPUT_TOKENS);
       long tokens=Tokens.estimate(input.title()+input.scope());
       for(var source:evidence) tokens+=Tokens.estimate(source.content());
       for(var child:children) for(var claim:child.claims()) tokens+=Tokens.estimate(claim.text());
+      if(!input.disputes().isEmpty()) tokens+=Tokens.estimate(DisputeText.forModel(input.disputes()));
       if(tokens>MAX_INPUT_TOKENS) throw new IllegalArgumentException("synthesis input exceeds 8000 tokens");
       return new Prepared(profileId,clusterId,expectedRevision,repo.fingerprint(profileId,clusterId),input);
     });
@@ -146,7 +161,7 @@ public class ClusterGenerationService {
         cited.add(evidence);
         supportedOriginals.add(id);
       }
-      if(!model.validateClusterClaim(draftClaim.text(),cited))
+      if(!model.validateClusterClaim(draftClaim.text(),withCounterparts(cited,prepared.input.disputes())))
         throw new IllegalArgumentException("unsupported claim rejected");
       List<Source> covers=new ArrayList<>();
       if(draftClaim.covers()!=null) for(String id:new LinkedHashSet<>(draftClaim.covers())) {

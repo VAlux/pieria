@@ -3,6 +3,7 @@ package dev.alvo.pieria.wiki;
 import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.config.WikiProperties;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.model.slots.ModelRoleOverride;
@@ -16,6 +17,7 @@ import dev.alvo.pieria.tools.Hash;
 import dev.alvo.pieria.tools.Tokens;
 import dev.alvo.pieria.wiki.WikiData.Article;
 import dev.alvo.pieria.wiki.WikiData.ArticleInput;
+import dev.alvo.pieria.wiki.WikiData.Conflict;
 import dev.alvo.pieria.wiki.WikiData.EvidenceItem;
 import dev.alvo.pieria.wiki.WikiData.Kind;
 import dev.alvo.pieria.wiki.WikiData.LinkTarget;
@@ -32,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -93,8 +96,9 @@ public class WikiArticleWriter {
     acquire();
     try {
       if (!force) {
-        Article existing = store.readWiki(w -> w.currentArticle(profileId, subjectId)).orElse(null);
-        if (existing != null && existing.subjectSignature().equals(plan.signature())) return new Outcome(existing, false);
+        Article existing = store.readWiki(w -> Optional.ofNullable(w.articleHeads(profileId).get(subjectId))
+          .filter(head -> head.current(plan.signature())).flatMap(_ -> w.currentArticle(profileId, subjectId))).orElse(null);
+        if (existing != null) return new Outcome(existing, false);
       }
       var usage = new InferenceUsageAccumulator();
       String body = generate(plan, cfg, use, usage);
@@ -106,7 +110,7 @@ public class WikiArticleWriter {
       List<String> consulted = plan.input().evidence().stream().map(EvidenceItem::memoryId).filter(m -> m != null).toList();
       // Stored before the turn is released, so the next write in line sees it.
       store.writeWiki(w -> {
-        w.saveArticle(profileId, article, consulted);
+        w.saveArticle(profileId, article, consulted, plan.input().conflicts().stream().map(Conflict::versionId).toList());
         return null;
       });
       return new Outcome(article, true);
@@ -164,11 +168,15 @@ public class WikiArticleWriter {
       List<EvidenceItem> items = new ArrayList<>();
       Map<String, String> pageRefs = new LinkedHashMap<>();
       Set<String> used = new LinkedHashSet<>();
+      // Home says one sentence per page, which cannot state both sides of a dispute, so it draws on neither.
+      List<String> all = pages.values().stream().flatMap(page -> page.memoryIds().stream()).distinct().toList();
+      List<Dispute> disputes = w.disputes(profileId, all, snapshot);
       for (Subject page : pages.values()) {
         w.visible(profileId, page.memoryIds(), snapshot).stream()
           .sorted(Comparator.comparing(ArticleEvidence::statedTime, Comparator.nullsLast(Comparator.reverseOrder()))
             .thenComparing(v -> v.memory().id()))
-          .filter(v -> !used.contains(v.memory().id())).findFirst().ifPresent(v -> {
+          .filter(v -> !used.contains(v.memory().id()) && disputes.stream().noneMatch(d -> d.touches(v.memory().id())))
+          .findFirst().ifPresent(v -> {
             used.add(v.memory().id());
             items.add(item(items.size() + 1, v));
             pageRefs.put(page.id(), items.getLast().ref());
@@ -186,7 +194,7 @@ public class WikiArticleWriter {
     Subject home = new Subject(HOME, Kind.HOME, profileName, profileName, List.of(), null, List.of(), List.of(), List.of(), Set.of(),
       context.pages().size(), 0, 0, 0, State.PAGE, null, "");
     List<LinkTarget> links = context.pages().values().stream().map(p -> new LinkTarget(p.id(), p.title())).toList();
-    ArticleInput input = new ArticleInput(home, items, List.of(), List.of(), links, List.of(), cfg.outputTokens());
+    ArticleInput input = new ArticleInput(home, items, List.of(), List.of(), List.of(), links, List.of(), cfg.outputTokens());
     return new Plan(input, WikiPrompts.home(profileName, context.sections(), context.pages(), items, context.pageRefs()),
       homeSignature(context.pages().values()));
   }

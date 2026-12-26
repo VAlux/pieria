@@ -1,3 +1,4 @@
+import type { ConflictNotice } from './conflicts';
 import { profilePath, query, request } from './client';
 import type { GeneratedBy, SlotRole } from './models';
 import type { MemoryOrigin, TemporalValidity } from './types';
@@ -68,6 +69,8 @@ export interface WikiPage {
   related: WikiCard[];
   /** Outside sources the article draws on; empty when it uses none. */
   outsideSources: MemoryOrigin[];
+  /** Open conflicts now on the memories the article was written from; absent when there are none. */
+  conflicts?: ConflictNotice[];
 }
 
 export interface WikiTaskStarted {

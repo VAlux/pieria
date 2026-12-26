@@ -9,6 +9,7 @@ import { IconButton, LinkButton } from '../../ui/controls';
 import { Card, EmptyInline, ErrorBanner, SectionLabel, Skeleton, TopicKey, TypeChip } from '../../ui/display';
 import { Markdown } from '../../ui/Markdown';
 import { useToast } from '../../ui/overlay';
+import { MemoryConflicts } from '../conflicts/MemoryConflicts';
 import { CitationChip } from '../documents/CitationChip';
 import { MemoryActions } from './MemoryActions';
 import { ValiditySection } from './ValiditySection';
@@ -87,6 +88,9 @@ export function MemoryDetail({ profile, memoryId, preview }: DetailProps) {
       </div>
 
       <Markdown source={memory.content} className={styles.detailContent} />
+
+      <MemoryConflicts key={memory.id} profile={profile} memory={memory} at={at}
+        revisionId={at.asOf || at.knownAsOf ? null : detail.data?.validity?.[0]?.revisionId ?? null} />
 
       <dl className={styles.facts}>
         <dt>Session</dt>

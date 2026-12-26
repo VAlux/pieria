@@ -1,6 +1,8 @@
 # Unresolved contradictions
 
-Design proposal 02 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap/context-and-knowledge-quality.md)
+Design 02 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap/context-and-knowledge-quality.md)
+
+**Implemented** on 2026-12-26 in [Unresolved conflicts](../../roadmap/shipped/unresolved-conflicts.md).
 
 Extends [bi-temporal validity](../../roadmap/shipped/bi-temporal-truth.md) and [01](2026-12-25-01-context-budget-design.md).
 

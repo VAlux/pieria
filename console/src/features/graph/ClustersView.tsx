@@ -17,6 +17,7 @@ import { ErrorBanner, SectionLabel, Skeleton } from '../../ui/display';
 import { Dialog, DisabledHint, useToast } from '../../ui/overlay';
 import { Link } from 'react-router';
 import { RegenerateWith, useSettledFilter, WrittenByInput } from '../models/provenance';
+import { ConflictNoticeLine } from '../conflicts/ConflictDrawer';
 import styles from './graph.module.css';
 
 const HUES = ['#E8B062', '#7DB4E8', '#B9A0EE', '#7CCB9F', '#E89AAE', '#6CC8C8'];
@@ -164,6 +165,7 @@ function ClusterInspector({ profile, cluster, hue, onClose }: { profile: string;
         {(synthesis.data?.derivedFrom?.length ?? 0) > 0 && (
           <span className={styles.outsideLabel}>derived from: {synthesis.data!.derivedFrom!.map(derivedLabel).join(', ')}</span>
         )}
+        <ConflictNoticeLine profile={profile} notices={synthesis.data?.conflicts} />
         {claims.map((claim, i) => (
           <div key={i} className={styles.claim}>
             <span className={styles.claimBadge}>{claim.supports.length ? 'supported' : 'unsupported'}</span>

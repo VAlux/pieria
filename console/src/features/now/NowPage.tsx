@@ -88,7 +88,7 @@ export function NowPage() {
                 <>
                   <ul className={styles.list}>
                     {items.map(item => (
-                      <NowItemRow key={item.memoryId} item={corrected[item.memoryId] ?? item} profile={profile} multiSpace={data.multiSpace}
+                      <NowItemRow key={item.memoryId} asOf={asOf} item={corrected[item.memoryId] ?? item} profile={profile} multiSpace={data.multiSpace}
                         busy={correct.isPending} onCorrect={patch => correct.mutate({ id: item.memoryId, patch })} />
                     ))}
                   </ul>

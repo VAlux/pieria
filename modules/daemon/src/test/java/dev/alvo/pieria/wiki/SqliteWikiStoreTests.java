@@ -398,8 +398,8 @@ class SqliteWikiStoreTests {
 
     Map<String, ArticleHead> heads = store.readWiki(w -> w.articleHeads(profile));
 
-    assertThat(heads).isEqualTo(Map.of("s1", new ArticleHead("sig-s1", false, SERVED),
-      "s2", new ArticleHead("sig-s2", true, SERVED)));
+    assertThat(heads).isEqualTo(Map.of("s1", new ArticleHead("sig-s1", false, false, SERVED),
+      "s2", new ArticleHead("sig-s2", true, false, SERVED)));
   }
 
   @Test void outlineRoundTrips() {

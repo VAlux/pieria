@@ -1,6 +1,7 @@
 package dev.alvo.pieria.cli.command.profile;
 
 import dev.alvo.pieria.api.request.RecallRequest;
+import dev.alvo.pieria.api.response.ConflictResponse;
 import dev.alvo.pieria.api.response.MemoryResponse;
 import dev.alvo.pieria.api.response.RecallResponse;
 import dev.alvo.pieria.api.response.RecallResponse.CodeEvidence;
@@ -55,6 +56,16 @@ public final class ProfileRecallCommand extends AbstractProfileCommand {
       log.info("Evidence:");
       for (MemoryResponse memory : memories) {
         log.info("  - [{}] {}{}", memory.type(), memory.renderLabel() == null ? "" : "[" + memory.renderLabel() + "] ", memory.content());
+      }
+    }
+
+    List<ConflictResponse.Notice> conflicts = response.conflicts();
+    if (conflicts != null && !conflicts.isEmpty()) {
+      log.info("");
+      log.info("Open conflicts:");
+      for (ConflictResponse.Notice notice : conflicts) {
+        log.info("  - \"{}\" conflicts with \"{}\" (reason: \"{}\")", notice.conflict().left().excerpt(),
+          notice.conflict().right().excerpt(), notice.conflict().version().reason());
       }
     }
 

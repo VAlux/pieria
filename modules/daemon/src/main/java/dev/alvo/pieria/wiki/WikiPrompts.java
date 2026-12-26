@@ -77,13 +77,22 @@ public final class WikiPrompts {
     data.put("subject", Map.of("id", subject.id(), "title", subject.title(), "kind", subject.kind().wire(),
       "aliases", subject.aliases()));
     data.put("evidence", evidence(input.evidence()));
+    if (!input.conflicts().isEmpty()) {
+      data.put("conflicts", input.conflicts().stream().map(c -> {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("refs", c.refs());
+        out.put("reason", c.reason());
+        return out;
+      }).toList());
+    }
     data.put("temporalFacts", input.temporalFacts());
     data.put("claims", input.claims());
     data.put("links", input.links());
     data.put("glossary", input.glossary());
     return PromptTemplateLoader.render("wiki-article",
       Map.of("outputTokens", String.valueOf(input.outputTokens()), "data", JSON.writeValueAsString(data),
-        "outsideRules", outsideRules(input.evidence())));
+        "outsideRules", outsideRules(input.evidence())
+          + (input.conflicts().isEmpty() ? "" : PromptTemplateLoader.load("wiki-conflict-rules"))));
   }
 
   /**

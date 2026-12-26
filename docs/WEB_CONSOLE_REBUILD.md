@@ -133,8 +133,8 @@ Endpoints added for the console (all under `/v1`):
   cluster regenerate and reassess take `use` (`primary` or `fallback`). API keys are write-only
   and never in a response. See `docs/roadmap/shipped/models.md`
 - Now (importance and urgency): `profiles/{name}/now` (four groups at one instant, paged by
-  group), `PUT profiles/{name}/memories/{id}/attention`, `assessment/status` and
-  `POST assessment/reassess` (an `assessment` task). The Now screen is the space's landing page
+  group), `profiles/{name}/conflicts` (list, create, read, `explain`, `reopen`),
+  `PUT profiles/{name}/memories/{id}/attention`, `assessment/status` and `POST assessment/reassess` (an `assessment` task). The Now screen is the space's landing page
   (`/p/{profile}` and `/p/{profile}/now`); Overview moved to `/p/{profile}/overview`. The profile
   Config page gets the priorities note and the thresholds, and the global Config page a
   "Now & importance" group for `pieria.importance.*`

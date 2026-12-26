@@ -36,6 +36,8 @@ export interface NowItem {
   citation?: Citation | null;
   /** The model that assessed the memory; null when a rule did or none has yet. */
   generatedBy?: GeneratedBy | null;
+  /** Present, and true, when an open conflict touches the memory. */
+  disputed?: boolean;
 }
 
 export interface NowGroup {

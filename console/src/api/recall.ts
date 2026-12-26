@@ -1,3 +1,4 @@
+import type { ConflictNotice } from './conflicts';
 import { profilePath, request } from './client';
 import type { GeneratedBy } from './models';
 import type { Memory } from './types';
@@ -42,12 +43,16 @@ export interface RecallResponse {
   channels?: { channel: string; hits: number; latencyMs: number; failed: boolean }[];
   /** The model that wrote `answer`; absent when no synthesis ran. */
   answeredBy?: GeneratedBy | null;
+  /** Open conflicts touching the returned memories; absent when there are none. */
+  conflicts?: ConflictNotice[];
 }
 
 export interface RecallResult {
   response: RecallResponse;
   /** The audit request id the daemon recorded this call under. */
   requestId: string;
+  /** The times the call asked for; null means now. */
+  at: { asOf: string | null; knownAsOf: string | null };
 }
 
 function requestId(): string {
@@ -62,5 +67,5 @@ export async function recall(profile: string, body: RecallRequest, signal?: Abor
     signal,
     headers: { 'X-Pieria-Request-Id': id }
   });
-  return { response, requestId: id };
+  return { response, requestId: id, at: { asOf: body.asOf ?? null, knownAsOf: body.knownAsOf ?? null } };
 }

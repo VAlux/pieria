@@ -136,6 +136,8 @@ older plans use phase numbers; this table says where each one went.
 | [Graph and clusters](shipped/graph-and-clusters.md) | Entities, relations, and nested topics with summaries | 8, 11 |
 | [Recall quality](shipped/recall-quality.md) | Reranking, and context that fits a token budget | 9, 23 |
 | [Bi-temporal truth](shipped/bi-temporal-truth.md) | What was true, and what was believed, at any time | 10 |
+| [Unresolved conflicts](shipped/unresolved-conflicts.md) | Two memories that disagree, both kept and both shown | — |
+| [Session delivery](shipped/session-delivery.md) | Context that leaves out what the agent's window already has | — |
 | [Developer features](shipped/developer-features.md) | Code index, code summaries and execution traces | 12, 13, 14 |
 | [Wiki](shipped/wiki.md) | An outline of real topics with cited articles | 15, 22 |
 | [Harvesters](shipped/harvesters.md) | Plugins for outside sources, and four of them | 16 |
@@ -170,8 +172,9 @@ There are no new phase numbers.
 ## Cross-cutting: quality and evaluation
 
 The [context and knowledge quality series](context-and-knowledge-quality.md) lists nine designs
-in agreed priority order. Design 01, token-budgeted context and progressive disclosure, has
-[shipped](shipped/recall-quality.md). Designs 02–09 remain proposals.
+in agreed priority order. Design 01, [token-budgeted context](shipped/recall-quality.md), design 02,
+[unresolved conflicts](shipped/unresolved-conflicts.md), and design 03,
+[session delivery](shipped/session-delivery.md), have shipped. Designs 04–09 remain proposals.
 
 - **LoCoMo stays as a regression guard.** The [LoCoMo harness](../../modules/eval/README.md) checks
   that conversational memory doesn't get worse.
@@ -219,3 +222,4 @@ in agreed priority order. Design 01, token-budgeted context and progressive disc
 | 2026-12-19 | The big model chooses the wiki's topics, within a budget | [design](../superpowers/specs/2026-12-18-wiki-topic-curation-design.md) |
 | 2026-12-25 | Priority order of the context and knowledge quality designs | [series](context-and-knowledge-quality.md) |
 | 2026-12-25 | One set of planning docs: `docs/phases` is merged into this roadmap | this page |
+| 2026-12-26 | Conflicts a person reports are kept and shown, never resolved automatically | [Unresolved conflicts](shipped/unresolved-conflicts.md) |

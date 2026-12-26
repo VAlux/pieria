@@ -30,6 +30,8 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * The Now screen: the memories of a profile and its sub-profiles, judged and placed into the four
@@ -102,20 +104,21 @@ public class NowService {
     List<NowView.GroupView> groups = new ArrayList<>();
     for (int number = 1; number <= GROUP_COUNT; number++) {
       if (group == null || group == number) {
-        groups.add(page(number, byGroup.get(number - 1), group == null ? 0 : offset, limit, multiSpace));
+        groups.add(page(number, byGroup.get(number - 1), group == null ? 0 : offset, limit, multiSpace, snapshot));
       }
     }
     return new NowView(snapshot.asOf(), multiSpace, counts.queued(), counts.failed(), groups);
   }
 
   /**
-   * The memory as the screen shows it at {@code at}. A memory with no assessment is placed from a
+   * The memory as the screen shows it at {@code snapshot}. A memory with no assessment is placed from a
    * neutral placeholder (normal importance, no date) that is not stored, so the person's corrections
    * still show.
    */
-  NowView.ItemView item(NowRow row, ImportanceProperties settings, Instant at, boolean multiSpace) {
+  NowView.ItemView item(NowRow row, ImportanceProperties settings, TemporalSnapshot snapshot, boolean multiSpace) {
+    Instant at = snapshot.asOf();
     Assessment assessment = row.assessment() != null ? row.assessment() : placeholder(row, at);
-    return view(place(row, assessment, settings, at), multiSpace);
+    return view(place(row, assessment, settings, at), multiSpace, disputed(List.of(row.memory().id()), snapshot));
   }
 
   private static Assessment placeholder(NowRow row, Instant at) {
@@ -123,12 +126,21 @@ public class NowService {
       PLACEHOLDER_CLASSIFIER, null, null, null, null, at);
   }
 
-  private static NowView.GroupView page(int group, List<Placed> placed, int offset, int limit, boolean multiSpace) {
+  /** Those of {@code memoryIds} with an open dispute. It is shown beside the judgement and never changes it. */
+  private Set<String> disputed(List<String> memoryIds, TemporalSnapshot snapshot) {
+    return store.openDisputes(memoryIds, snapshot).stream().flatMap(notice -> notice.memoryIds().stream())
+      .collect(Collectors.toSet());
+  }
+
+  private NowView.GroupView page(int group, List<Placed> placed, int offset, int limit, boolean multiSpace,
+                                 TemporalSnapshot snapshot) {
     List<Placed> ordered = new ArrayList<>(placed);
     ordered.sort(Comparator.comparing(Placed::ranked, Urgency.order(group)));
     int from = Math.min(offset, ordered.size());
     int to = (int) Math.min((long) from + limit, ordered.size());
-    List<NowView.ItemView> items = ordered.subList(from, to).stream().map(p -> view(p, multiSpace)).toList();
+    List<Placed> shown = ordered.subList(from, to);
+    Set<String> disputed = disputed(shown.stream().map(p -> p.row().memory().id()).toList(), snapshot);
+    List<NowView.ItemView> items = shown.stream().map(p -> view(p, multiSpace, disputed)).toList();
     return new NowView.GroupView(group, TITLES.get(group - 1), ordered.size(), items,
       to < ordered.size() ? String.valueOf(to) : null);
   }
@@ -141,7 +153,7 @@ public class NowService {
     return new Placed(row, assessment, statedOn, new Ranked(row.memory().id(), effective, placement, statedAt));
   }
 
-  private static NowView.ItemView view(Placed placed, boolean multiSpace) {
+  private static NowView.ItemView view(Placed placed, boolean multiSpace, Set<String> disputed) {
     NowRow row = placed.row();
     Memory memory = row.memory();
     Effective effective = placed.ranked().effective();
@@ -151,7 +163,8 @@ public class NowService {
       multiSpace ? row.profileName() : null, sourceLabel, effective.importance(), effective.importanceSetBy(),
       effective.anchor(), effective.anchorSetBy(), placement.label(), placement.urgent(), placement.days(),
       placed.assessment().reason(), effective.pinned(), effective.dismissedAt() != null, placed.statedOn(),
-      MemoryCitations.parse(memory.payload()).orElse(null), generatedBy(placed.assessment()));
+      MemoryCitations.parse(memory.payload()).orElse(null), generatedBy(placed.assessment()),
+      disputed.contains(memory.id()));
   }
 
   /** The small slot's member that judged {@code assessment}; null for a rule or a placeholder. */

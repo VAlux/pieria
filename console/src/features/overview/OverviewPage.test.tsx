@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { OverviewPage } from './OverviewPage';
 import { mockApi, renderAt } from '../../test/render';
 
@@ -39,5 +40,19 @@ describe('OverviewPage', () => {
     expect(screen.getByRole('cell', { name: 'extraction' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'local-ollama · qwen3.5:9b-mlx (fallback)' })).toBeInTheDocument();
     expect(screen.getAllByRole('cell', { name: '$0.50' })).toHaveLength(2);
+  });
+
+  it('listsUnresolvedConflictsUnderNeedsAttention', async () => {
+    const side = (id: string, excerpt: string) => ({ memoryId: id, revisionId: id, type: 'fact', excerpt, origin: null, citation: null, validFrom: null, validTo: null });
+    const conflict = {
+      id: 'c1', profile: 'empty', state: 'open', left: side('m1', 'Ships in May'), right: side('m2', 'Ships in July'),
+      version: { id: 'v1', action: 'open', author: 'person', reason: 'Two dates', explanation: null, recordedFrom: '2026-02-01T00:00:00Z', recordedTo: null }
+    };
+    mockApi({ '/v1/profiles/empty/stats': stats(null), '/v1/profiles/empty/conflicts': { conflicts: [conflict], nextCursor: null }, '/v1/profiles/empty/conflicts/c1': conflict });
+    renderAt('/p/:profile', '/p/empty', <OverviewPage />);
+
+    expect(await screen.findByText('1 unresolved conflict')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Compare' }));
+    expect(await screen.findByText('Ships in July')).toBeInTheDocument();
   });
 });

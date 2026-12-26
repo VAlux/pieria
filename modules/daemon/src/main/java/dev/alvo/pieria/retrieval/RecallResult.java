@@ -1,6 +1,7 @@
 package dev.alvo.pieria.retrieval;
 
 import dev.alvo.pieria.model.slots.ServedBy;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.retrieval.model.GraphEvidence;
@@ -24,6 +25,7 @@ import java.util.List;
  * @param timings       how long each stage took; {@code null} when nothing ran (unknown profile)
  * @param channels      per-channel hits and latency, always collected (cheap), unlike {@code diagnostics}
  * @param answeredBy    the member of the big slot that wrote {@code answer}; {@code null} when no synthesis ran
+ * @param disputes      open disputes touching the candidates, with both sides readable by this recall
  */
 public record RecallResult(
   String answer,
@@ -34,7 +36,8 @@ public record RecallResult(
   TemporalSnapshot snapshot,
   RecallTimings timings,
   List<RetrievalDiagnostics.ChannelDiagnostics> channels,
-  ServedBy answeredBy) {
+  ServedBy answeredBy,
+  List<Dispute.Notice> disputes) {
 
   public RecallResult(String answer, List<RecallCandidate> candidates, List<TemporalFact> facts,
                       List<GraphEvidence> evidence, RetrievalDiagnostics diagnostics) {
@@ -43,7 +46,7 @@ public record RecallResult(
 
   public RecallResult(String answer, List<RecallCandidate> candidates, List<TemporalFact> facts,
                       List<GraphEvidence> evidence, RetrievalDiagnostics diagnostics, TemporalSnapshot snapshot) {
-    this(answer, candidates, facts, evidence, diagnostics, snapshot, null, List.of(), null);
+    this(answer, candidates, facts, evidence, diagnostics, snapshot, null, List.of(), null, List.of());
   }
 
   public RecallResult {
@@ -51,6 +54,7 @@ public record RecallResult(
     temporalFacts = temporalFacts == null ? List.of() : List.copyOf(temporalFacts);
     graphEvidence = graphEvidence == null ? List.of() : List.copyOf(graphEvidence);
     channels = channels == null ? List.of() : List.copyOf(channels);
+    disputes = disputes == null ? List.of() : List.copyOf(disputes);
   }
 
   /**

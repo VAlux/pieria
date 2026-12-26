@@ -1,7 +1,8 @@
 # Context and knowledge quality
 
-The priority order was agreed on 2026-12-25. Design 01 has
-[shipped](shipped/recall-quality.md). Designs 02–09 remain proposals for review.
+The priority order was agreed on 2026-12-25. Designs 01–03 have shipped, in
+[recall quality](shipped/recall-quality.md), [unresolved conflicts](shipped/unresolved-conflicts.md) and
+[session delivery](shipped/session-delivery.md). Designs 04–09 remain proposals for review.
 
 The first three designs address a single question. When an agent has little space left, can it
 get the evidence it needs, see the qualifications that matter and avoid reading the same text twice?
@@ -14,8 +15,8 @@ The [developer pack](m0-direction-and-groundwork.md) owns the trace and file int
 | Priority | Design | What changes for the user | Builds on in this series |
 |---|---|---|---|
 | 1 | [Token-budgeted context and progressive disclosure](../superpowers/specs/2026-12-25-01-context-budget-design.md) · **Implemented** | A caller can ask for the facts that fit and open the rest on demand. | Existing recall |
-| 2 | [Unresolved contradictions](../superpowers/specs/2026-12-25-02-unresolved-conflicts-design.md) | People can see and explain a disagreement without changing either claim. | 1 for rendering |
-| 3 | [Incremental context delivery](../superpowers/specs/2026-12-25-03-session-delivery-design.md) | A session receives changed evidence without paying for repeated text. | 1, 2 |
+| 2 | [Unresolved contradictions](../superpowers/specs/2026-12-25-02-unresolved-conflicts-design.md) · **Implemented** | People can see and explain a disagreement without changing either claim. | 1 for rendering |
+| 3 | [Incremental context delivery](../superpowers/specs/2026-12-25-03-session-delivery-design.md) · **Implemented** | A session receives changed evidence without paying for repeated text. | 1, 2 |
 | 4 | [Knowledge freshness and dependencies](../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md) | People can identify decisions whose supporting material changed. | 1, 2 for rendering |
 | 5 | [Context quality evaluation](../superpowers/specs/2026-12-25-05-context-evaluation-design.md) | We can compare what an agent actually received at equal cost. | 1–4 |
 | 6 | [Applicability of trace recipes](../superpowers/specs/2026-12-25-06-trace-applicability-design.md) | A known failure brings up the remedy that fits the current work. | 1, 4, 5 |

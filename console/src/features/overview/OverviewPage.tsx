@@ -1,10 +1,11 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { listAudit } from '../../api/audit';
 import type { ProfileStats } from '../../api/types';
 import { errorMessage } from '../../api/client';
 import { listClusters } from '../../api/clusters';
+import { listConflicts } from '../../api/conflicts';
 import { exportProfile } from '../../api/profiles';
 import { qk, useMemorySearch, useStats, useStatus } from '../../api/queries';
 import { listTasks, retryTask } from '../../api/tasks';
@@ -16,6 +17,7 @@ import { Badge, Card, CardHeader, Dot, ErrorBanner, Kpi, Page, PageHeader, Skele
 import { Icon } from '../../ui/icons';
 import { DisabledHint, useToast } from '../../ui/overlay';
 import { clientLabel, statusBadge } from '../activity/labels';
+import { ConflictDrawer } from '../conflicts/ConflictDrawer';
 import { useProfile } from '../shell/context';
 import styles from './overview.module.css';
 
@@ -193,6 +195,8 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
   });
   const tasks = useQuery({ queryKey: qk.tasks(profile), queryFn: ({ signal }) => listTasks(profile, signal), refetchInterval: 15_000 });
   const wiki = useQuery({ queryKey: qk.wikiStatus(profile), queryFn: ({ signal }) => wikiStatus(profile, signal), retry: false });
+  const [comparing, setComparing] = useState(false);
+  const conflicts = useQuery({ queryKey: qk.conflicts(profile, { state: 'open' }), queryFn: ({ signal }) => listConflicts(profile, { state: 'open' }, signal), retry: false });
   const clusters = useQuery({ queryKey: qk.clusters(profile, 'any'), queryFn: ({ signal }) => listClusters(profile, undefined, signal), retry: false });
 
   const retry = useMutation({
@@ -213,10 +217,11 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
   });
 
   const failed = failures.data?.events ?? [];
+  const disputed = conflicts.data?.conflicts.length ?? 0;
   const w = wiki.data;
   const wikiNeeds = w && w.enabled && (w.current + w.stale === 0 || w.stale > 0);
   const noClusters = clusters.isSuccess && clusters.data.length === 0 && memoryCount > 0;
-  const count = failed.length + (wikiNeeds ? 1 : 0) + (noClusters ? 1 : 0);
+  const count = failed.length + (wikiNeeds ? 1 : 0) + (noClusters ? 1 : 0) + (disputed > 0 ? 1 : 0);
 
   return (
     <Card>
@@ -244,6 +249,18 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
           </div>
         );
       })}
+
+      {disputed > 0 && (
+        <div className={`${styles.alert} ${styles.alertWarn}`}>
+          <Icon name="alert" size={18} strokeWidth={2} className={styles.alertIcon} />
+          <div className={styles.alertBody}>
+            <strong>{conflicts.data?.nextCursor ? `More than ${disputed} unresolved conflicts` : plural(disputed, 'unresolved conflict')}</strong>
+            <span>Memories you reported as disagreeing. Both sides stay in recall, marked as disputed.</span>
+          </div>
+          <Button size="sm" aria-haspopup="dialog" onClick={() => setComparing(true)}>Compare</Button>
+        </div>
+      )}
+      {comparing && <ConflictDrawer profile={profile} filter={{ state: 'open' }} onClose={() => setComparing(false)} />}
 
       {wikiNeeds && w && (
         <div className={`${styles.alert} ${styles.alertWarn}`}>

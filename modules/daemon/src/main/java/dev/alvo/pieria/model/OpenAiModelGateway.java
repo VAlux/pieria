@@ -3,6 +3,7 @@ package dev.alvo.pieria.model;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.config.PieriaProperties;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.graph.Entity;
 import dev.alvo.pieria.domain.graph.EntityNormalizer;
 import dev.alvo.pieria.domain.graph.GraphFragment;
@@ -27,6 +28,7 @@ import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.model.slots.SlotSnapshot;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
+import dev.alvo.pieria.dispute.DisputeText;
 import dev.alvo.pieria.retrieval.model.GraphEvidence;
 import dev.alvo.pieria.retrieval.model.QueryAnalysis;
 import dev.alvo.pieria.retrieval.model.RecallCandidate;
@@ -1252,6 +1254,12 @@ public class OpenAiModelGateway implements ModelGateway {
   @Override
   public String synthesizeRecall(String query, List<RecallCandidate> candidates,
                                  List<TemporalFact> temporalFacts, List<GraphEvidence> graphEvidence) {
+    return synthesizeRecall(query, candidates, temporalFacts, graphEvidence, List.of());
+  }
+
+  @Override
+  public String synthesizeRecall(String query, List<RecallCandidate> candidates, List<TemporalFact> temporalFacts,
+                                 List<GraphEvidence> graphEvidence, List<Dispute> disputes) {
     List<RecallCandidate> safeCandidates = candidates == null ? List.of() : candidates;
     String context = safeCandidates.stream()
       .map(c -> "- " + ownerLabel(c) + promptLine(c.memory()))
@@ -1282,8 +1290,10 @@ public class OpenAiModelGateway implements ModelGateway {
       "temporalFacts", temporalBlock,
       "graphEvidence", graphBlock,
       "sourceGuidance", (anyHarvested ? promptAddition("source-synthesis-guidance") : "")
-        + (anyOwned ? promptAddition("profile-synthesis-guidance") : ""),
-      "memories", context));
+        + (anyOwned ? promptAddition("profile-synthesis-guidance") : "")
+        + (disputes.isEmpty() ? "" : promptAddition("dispute-synthesis-guidance")),
+      "memories", disputes.isEmpty() ? context
+        : context + "\n\nReported conflicts between memories (JSON data):\n" + DisputeText.forModel(disputes)));
 
     try {
       ChatResponse chatResponse = bigChat("synthesizeRecall", prompt);

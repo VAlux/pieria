@@ -6,6 +6,7 @@ import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.domain.ExportRow;
 import dev.alvo.pieria.domain.error.ConflictException;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.graph.Edge;
 import dev.alvo.pieria.domain.graph.Entity;
 import dev.alvo.pieria.domain.graph.GraphCounts;
@@ -637,6 +638,17 @@ public interface MemoryStore {
    */
   boolean forgetMemory(String profileId, String memoryId);
 
+  /** Tells {@code listener} about every later forget and profile deletion, for state kept outside the store. */
+  default void onRemoval(RemovalListener listener) {
+  }
+
+  /** Called inside the removing transaction, so it must be quick, must not use the store and must tolerate a rollback. */
+  interface RemovalListener {
+    void memoryForgotten(String memoryId);
+
+    void profileDeleted(String profileId);
+  }
+
   /**
    * Export all memories for a profile as NDJSON-friendly rows.
    */
@@ -1016,6 +1028,54 @@ public interface MemoryStore {
    */
   default List<NowRow> nowRows(String profileId, TemporalSnapshot snapshot) {
     throw new UnsupportedOperationException("nowRows(...) not implemented");
+  }
+
+  /**
+   * Records that two current assertion revisions of {@code profileId} disagree. A pair already recorded, in either
+   * order, is returned as it is, with its original reason.
+   *
+   * @throws IllegalArgumentException when the pair is one revision, one memory, or includes a generated synthesis
+   * @throws dev.alvo.pieria.domain.error.NotFoundException when either revision is not currently visible
+   */
+  default Dispute.Opened openDispute(String profileId, String leftRevisionId, String rightRevisionId, String reason) {
+    throw new UnsupportedOperationException("openDispute(...) not implemented");
+  }
+
+  /**
+   * Closes an open dispute with {@code explanation}, keeping both assertions as they are.
+   *
+   * @throws dev.alvo.pieria.domain.error.ConflictException when {@code expectedVersionId} is not the current version, a
+   *     side is no longer current, or the dispute is already explained
+   */
+  default Dispute explainDispute(String profileId, String id, String expectedVersionId, String explanation) {
+    throw new UnsupportedOperationException("explainDispute(...) not implemented");
+  }
+
+  /** Opens an explained dispute again for a new {@code reason}; fails as {@link #explainDispute} does. */
+  default Dispute reopenDispute(String profileId, String id, String expectedVersionId, String reason) {
+    throw new UnsupportedOperationException("reopenDispute(...) not implemented");
+  }
+
+  /**
+   * The profile's own disputes whose two sides are visible at {@code snapshot} and pass the bound source filter, newest
+   * first. {@code memoryId} limits them to one memory, {@code before} continues a page.
+   */
+  default Dispute.Page disputes(String profileId, Dispute.State state, String memoryId, Long before, int limit,
+                                TemporalSnapshot snapshot) {
+    return new Dispute.Page(List.of(), null);
+  }
+
+  /** One dispute with its versions up to the snapshot, under the same rule as {@link #disputes}. */
+  default Optional<Dispute.History> dispute(String profileId, String id, TemporalSnapshot snapshot) {
+    return Optional.empty();
+  }
+
+  /**
+   * The open disputes touching {@code memoryIds} at {@code snapshot}, whatever profile each memory lives in, with both
+   * sides passing the bound source filter. A cluster memory is touched through the originals its claims rest on.
+   */
+  default List<Dispute.Notice> openDisputes(Collection<String> memoryIds, TemporalSnapshot snapshot) {
+    return List.of();
   }
 
   /**

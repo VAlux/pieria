@@ -1,5 +1,6 @@
 package dev.alvo.pieria.model;
 
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.domain.graph.GraphFragment;
@@ -261,6 +262,15 @@ public interface ModelGateway {
   default String synthesizeRecall(String query, List<RecallCandidate> candidates,
                                   List<TemporalFact> temporalFacts, List<GraphEvidence> graphEvidence) {
     return synthesizeRecall(query, candidates, temporalFacts);
+  }
+
+  /**
+   * Synthesis that also states the open {@code disputes} touching the candidates, both sides of each. With none, the
+   * prompt is exactly that of the four-argument form, to which the default delegates.
+   */
+  default String synthesizeRecall(String query, List<RecallCandidate> candidates, List<TemporalFact> temporalFacts,
+                                  List<GraphEvidence> graphEvidence, List<Dispute> disputes) {
+    return synthesizeRecall(query, candidates, temporalFacts, graphEvidence);
   }
 
   /**

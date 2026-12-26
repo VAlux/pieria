@@ -1,5 +1,6 @@
 package dev.alvo.pieria.retrieval;
 
+import dev.alvo.pieria.api.response.ContextResponse;
 import dev.alvo.pieria.api.response.RecallResponse.TemporalContext;
 import dev.alvo.pieria.domain.memory.SourceFilter;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
@@ -22,6 +23,10 @@ class ContextRendererTests {
   private final ContextHandles handles = new ContextHandles(Clock.systemUTC());
   private final ContextRenderer renderer = new ContextRenderer(handles);
 
+  private ContextResponse pack(List<Unit> units, TemporalContext temporal, int budget) {
+    return renderer.pack(units, temporal, budget).response();
+  }
+
   private Unit unit(String id, String text) {
     var scope = new Scope("root", "root", "work", false, snapshot, SourceFilter.NONE);
     return new Unit(new Reference(scope, id, List.of(id), 0), text, "own", null, "fts", false);
@@ -36,8 +41,8 @@ class ContextRendererTests {
     assertThat(ContextUnits.count("# Title\n\n| A | B |\n|---|---|\n| **x** | 2 |\n\n```java\nint n = 42;\n```")).isEqualTo(31);
     assertThat(ContextUnits.count("<|endoftext|>")).isEqualTo(7);
     var units = List.of(unit("a", "Пам’ять 👋"));
-    assertThat(renderer.pack(units, temporal, 21).tokens()).isEqualTo(21);
-    assertThat(renderer.pack(units, temporal, 20).pieces()).isEmpty();
+    assertThat(pack(units, temporal, 21).tokens()).isEqualTo(21);
+    assertThat(pack(units, temporal, 20).pieces()).isEmpty();
   }
 
   @Test
@@ -56,7 +61,7 @@ class ContextRendererTests {
     var units = List.of(unit("long", "large ".repeat(5000)), unit("b", "two words"),
       unit("b", "two  words"), unit("c", "two words"));
     for (int budget : List.of(1500, 4000)) {
-      var answer = renderer.pack(units, temporal, budget);
+      var answer = pack(units, temporal, budget);
       assertThat(answer.tokens()).isEqualTo(ContextUnits.count(answer.text())).isLessThanOrEqualTo(budget);
       assertThat(answer.pieces()).hasSize(2);
       assertThat(answer.omissions()).extracting("reason").containsExactly("budget", "duplicate");
@@ -77,13 +82,13 @@ class ContextRendererTests {
   @Test
   void capsOmissionsAndDoesNotDropRequiredNotices() {
     var units = IntStream.range(0, 60).mapToObj(i -> unit("m" + i, "long ".repeat(200))).toList();
-    var answer = renderer.pack(units, temporal, 100);
+    var answer = pack(units, temporal, 100);
     assertThat(answer.omissions()).hasSize(50);
     assertThat(answer.omissionsTruncated()).isTrue();
     assertThat(answer.text()).startsWith("60 more");
     var historical = new TemporalContext(Instant.EPOCH, Instant.EPOCH, 1, List.of("No code coverage."));
-    assertThatThrownBy(() -> renderer.pack(units, historical, 1)).isInstanceOfSatisfying(ContextException.class,
+    assertThatThrownBy(() -> pack(units, historical, 1)).isInstanceOfSatisfying(ContextException.class,
       ex -> assertThat(ex.minimumBudget()).isEqualTo(ContextUnits.count("No code coverage.\n60 more")));
-    assertThat(renderer.pack(List.of(), historical, 1).tokens()).isZero();
+    assertThat(pack(List.of(), historical, 1).tokens()).isZero();
   }
 }

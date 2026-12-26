@@ -93,6 +93,10 @@ final class DaemonTransport {
     return send(builder(path, timeout).PUT(HttpRequest.BodyPublishers.noBody()).build());
   }
 
+  String postEmpty(String path, Duration timeout) {
+    return send(builder(path, timeout).POST(HttpRequest.BodyPublishers.noBody()).build());
+  }
+
   String put(String path, Object body, Duration timeout, boolean kebab) {
     return sendJson(builder(path, timeout), "PUT", body, kebab);
   }

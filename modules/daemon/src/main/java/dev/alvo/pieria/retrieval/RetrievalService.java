@@ -5,6 +5,7 @@ import dev.alvo.pieria.code.CodeIndexingService;
 import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.config.PieriaProperties.Retrieval;
 import dev.alvo.pieria.config.TraceProperties;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.code.EdgeConfidence;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.TemporalValidity;
@@ -369,9 +370,10 @@ public class RetrievalService {
       LOGGER.debug("recall temporal profile={} facts={} temporalMs={}",
         profileName, temporal.value().size(), temporal.millis());
 
+      List<Dispute.Notice> disputes = disputes(fused.value(), snapshot, sourceFilter, excludeCodeDerived);
       List<GraphEvidence> evidence = graphEvidence.stream().distinct().toList();
       Timed<String> answer = Timed.measure(
-        () -> mode.synthesizes() ? synthesize(query, temporalCandidates(fused.value(), snapshot), temporal.value(), evidence) : null);
+        () -> mode.synthesizes() ? synthesize(query, temporalCandidates(fused.value(), snapshot), temporal.value(), evidence, disputes) : null);
       LOGGER.debug("recall synthesis profile={} answerChars={} synthesisMs={}",
         profileName, answer.value() == null ? 0 : answer.value().length(), answer.millis());
 
@@ -393,7 +395,7 @@ public class RetrievalService {
         timings.temporalMs(), timings.synthesisMs(), timings.totalMs());
       return new ScopedResult(new RecallResult(answer.value(), temporalCandidates(fused.value(), snapshot), temporal.value(), evidence,
         diagnostics, snapshot, timings, channelDiagnostics,
-        answer.value() == null ? null : answeredBy(inferenceUsage)), scope);
+        answer.value() == null ? null : answeredBy(inferenceUsage), disputes), scope);
 
     } finally {
       usageBinding.close();
@@ -820,8 +822,23 @@ public class RetrievalService {
   }
 
   private String synthesize(String query, List<RecallCandidate> fused, List<TemporalFact> temporalFacts,
-                            List<GraphEvidence> graphEvidence) {
-    return modelGateway.synthesizeRecall(query, fused, temporalFacts, graphEvidence);
+                            List<GraphEvidence> graphEvidence, List<Dispute.Notice> disputes) {
+    return modelGateway.synthesizeRecall(query, fused, temporalFacts, graphEvidence,
+      disputes.stream().map(Dispute.Notice::dispute).toList());
+  }
+
+  /**
+   * The open disputes this recall must warn about. Both sides pass the recall's own source filter, and a recall that
+   * leaves out code-derived memories does not quote one as a counterpart either.
+   */
+  private List<Dispute.Notice> disputes(List<RecallCandidate> recalled, TemporalSnapshot snapshot, SourceFilter filter,
+                                        boolean excludeCodeDerived) {
+    List<String> ids = recalled.stream().map(c -> c.memory().id()).filter(Objects::nonNull).toList();
+    List<Dispute.Notice> found = store.atSourceFilter(filter, () -> store.openDisputes(ids, snapshot));
+    return excludeCodeDerived
+      ? found.stream().filter(n -> n.dispute().sides().stream()
+          .noneMatch(side -> CodeIndexingService.CODE_SESSION.equals(side.sessionId()))).toList()
+      : found;
   }
 
   /**

@@ -97,6 +97,11 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
     if (rest.equals("clusters/links")) return "cluster.links";
     if (rest.startsWith("clusters/")) return method.equals("GET") ? "cluster.read" : "cluster.update";
     if (rest.startsWith("clustering/")) return method.equals("GET") ? "clustering.read" : "clustering.update";
+    if (rest.equals("conflicts")) return method.equals("POST") ? "conflict.create" : "conflict.list";
+    if (rest.startsWith("conflicts/")) return rest.endsWith("/explain") ? "conflict.explain"
+      : rest.endsWith("/reopen") ? "conflict.reopen" : "conflict.read";
+    if (rest.startsWith("context/deliveries/")) return rest.endsWith("/ack") ? "context.ack" : "context.release";
+    if (rest.startsWith("context/sessions/")) return "context.reset";
     if (rest.startsWith("wiki/pages/")) return rest.endsWith("/write") ? "wiki.write" : "wiki.read";
     return switch (rest) {
       case "" -> switch (method) {
@@ -164,7 +169,8 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
       for (String segment : rest.split("/")) {
         int params = segment.indexOf(';');
         String decoded = UriUtils.decode(params < 0 ? segment : segment.substring(0, params), StandardCharsets.UTF_8);
-        if (decoded.equals("sources")) {
+        // A conflict's reason and explanation are purged when either side is forgotten, so audit must not keep a copy.
+        if (decoded.equals("sources") || decoded.equals("conflicts")) {
           return true;
         }
         if (!decoded.isEmpty()) {
@@ -175,7 +181,7 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
       return true;
     }
     // A context response can contain another profile's evidence and short-lived handles.
-    return segments.equals(List.of("context")) || segments.equals(List.of("context", "expand"))
+    return !segments.isEmpty() && segments.getFirst().equals("context")
       || segments.equals(List.of("ingest")) || segments.equals(List.of("ingest", "async"));
   }
 
@@ -194,7 +200,7 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
       String id = rest.split("/", 4)[2];
       return id.isBlank() ? null : id;
     }
-    if (rest.startsWith("sources/")) {
+    if (rest.startsWith("sources/") || rest.startsWith("conflicts/")) {
       return URLDecoder.decode(rest.split("/", 3)[1], StandardCharsets.UTF_8);
     }
     if (rest.startsWith("memories/") && rest.length() > "memories/".length() && !rest.equals("memories/search")) {

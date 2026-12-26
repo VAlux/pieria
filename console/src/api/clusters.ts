@@ -1,3 +1,4 @@
+import type { ConflictNotice } from './conflicts';
 import { profilePath, query, request } from './client';
 import type { GeneratedBy, SlotRole } from './models';
 import type { DerivedSource, MemoryOrigin } from './types';
@@ -42,6 +43,8 @@ export interface ClusterSynthesis {
   generatedBy: GeneratedBy | null;
   /** The outside sources the synthesis rests on; empty when it is built only from the person's own memories. */
   derivedFrom?: DerivedSource[];
+  /** Open conflicts now on the cluster's memories; absent when there are none. */
+  conflicts?: ConflictNotice[];
 }
 
 export interface ClusterRun {

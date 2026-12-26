@@ -1,8 +1,11 @@
 package dev.alvo.pieria.cluster;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import dev.alvo.pieria.api.response.ConflictResponse;
 import dev.alvo.pieria.api.response.DerivedSource;
 import dev.alvo.pieria.api.response.GeneratedBy;
 import dev.alvo.pieria.api.response.MemoryOrigin;
+import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.SlotRole;
@@ -31,12 +34,18 @@ public interface ClusterRepository {
                   MemoryOrigin origin) {}
   record Claim(String text, List<Source> supports, List<Source> covers) {}
   /**
+   * {@code conflicts} are the open conflicts on the cluster's originals now; absent when there are none.
    * {@code generatedBy} is the model that wrote the synthesis; null for one stored without provenance.
    * {@code derivedFrom} is every outside source it rests on; empty when it was built from own memories only.
    */
   record Synthesis(String id, String clusterId, int structureRevision, String body,
                    String fingerprint, String status, List<Claim> claims, GeneratedBy generatedBy,
-                   List<DerivedSource> derivedFrom) {}
+                   List<DerivedSource> derivedFrom,
+                   @JsonInclude(JsonInclude.Include.NON_NULL) List<ConflictResponse.Notice> conflicts) {
+    public Synthesis withConflicts(List<ConflictResponse.Notice> notices) {
+      return new Synthesis(id,clusterId,structureRevision,body,fingerprint,status,claims,generatedBy,derivedFrom,notices);
+    }
+  }
   record Run(String id, String profileId, String state, String trigger, String checkpoint,
              String createdAt, String updatedAt, TemporalSnapshot snapshot,
              long eventAfter, long eventThrough) {}
@@ -59,6 +68,11 @@ public interface ClusterRepository {
   List<Member> descendants(String profileId, String clusterId, int offset, int limit, TemporalSnapshot snapshot);
   Optional<Synthesis> synthesis(String profileId, String clusterId, TemporalSnapshot snapshot);
   List<Evidence> evidence(String profileId, String clusterId, TemporalSnapshot snapshot);
+  /**
+   * The open disputes touching the cluster's evidence at the snapshot, with both sides eligible for synthesis. Each
+   * notice names the touched originals.
+   */
+  List<Dispute.Notice> disputes(String profileId, String clusterId, TemporalSnapshot snapshot);
   String fingerprint(String profileId, String clusterId);
   Synthesis publish(String profileId, String clusterId, int expectedRevision, String fingerprint,
                     String body, List<Claim> claims, String modelVersion, String promptVersion,

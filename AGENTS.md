@@ -115,7 +115,8 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   `outlineDrift`; without a model the fallback is a single "Topics" section with every page by
   prior. Each run writes Home when stale, then up to `articlesPerRun`
   stale or missing pages by prior. An article stores the subject signature it was written from
-  and is stale exactly when that differs, so no recall decides freshness. Articles are Markdown
+  and is stale exactly when that or the open disputes on its evidence differ, so no recall decides
+  freshness. Articles are Markdown
   citing `[^En]`, and Java repairs them rather than rejecting them. Evidence reads one snapshot
   through the shared temporal predicate, forgetting suppresses every article citing the memory,
   trace, task, code-summary and cluster memories stay out, memories from switched-on outside
@@ -169,6 +170,27 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   and citations carry `source`, and pages expose `outsideSources`. Trace, task and code-summary
   memories still stay out. See
   `docs/superpowers/specs/2026-12-18-outside-content-in-clusters-and-wiki-design.md`.
+- **A dispute links two revisions and picks neither**: a person (never a model, sleep or an agent tool)
+  reports that two assertion revisions in one profile disagree. "Conflict" in code means automatic
+  supersession, so the internal name is `Dispute`; REST, DTOs and the console say conflict. Versions
+  are append-only on the temporal transaction sequence. Every read goes through `SqliteDisputeStore`,
+  which joins both sides through the shared temporal rule and the reading surface's own predicate, so
+  a dispute with a hidden side does not exist for that reader: never add a count, title or message
+  that reveals one. A context claim is delivered with its notice or not at all. A cluster synthesis
+  and a wiki article store the dispute versions they were written from, are hidden once any of them is
+  no longer open to them, and are regenerated when the set differs. The counterpart is an input of the
+  synthesis even when it is not a member, so its source is recorded too. With no dispute, prompts,
+  fingerprints and response shapes must stay byte-identical. Reasons are always JSON-quoted. See
+  `docs/roadmap/shipped/unresolved-conflicts.md`.
+- **Delivery state may repeat evidence, never hide it**: `POST /context` with `delivery: "unseen"` leaves
+  out what one context window already received. `ContextDeliveries` holds that in memory only and is the
+  one place that decides it. A piece is suppressed only after a client acknowledged the handoff, or for
+  the 30 seconds another request holds a claim on it; every failure path must end in repetition. The key
+  is the section plus a digest of all the reader relies on, and only the last state seen is kept, so
+  anything new shown with a claim (as freshness warnings will be) must join that digest. The caller names
+  the window with `generation`, because the daemon cannot see a compaction. MCP `context` stays stateless
+  for the same reason. No storage, model or transport call may run under a partition's lock. See
+  `docs/roadmap/shipped/session-delivery.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
@@ -182,12 +204,15 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | POST | `/ingest` | Bulk-extract memories from a conversation |
 | POST | `/memories` | Store a single memory explicitly |
 | POST | `/recall` | Run retrieval, return synthesized answer |
+| POST | `/context`, `/context/expand` | Evidence within a token budget, and one piece by handle; `delivery: "unseen"` leaves out what the caller's window already has |
+| POST / DELETE | `/context/deliveries/{id}/ack`, `/context/deliveries/{id}`, `/context/sessions/{sessionId}` | Confirm or give back an unseen delivery, clear a session; always 204. See `docs/roadmap/shipped/session-delivery.md` |
 | GET | `/memories` | List memories (filter by type/session) |
 | DELETE | `/memories/{id}` | Forget a memory |
 | PUT / PATCH / DELETE | `/` (the profile itself) | Create (optional parent), move under a parent, delete (children move up) |
 | GET | `/export` | Export all memories (NDJSON) |
 | POST / GET | `/sleep/async`, `/sleep`, `/sleep/runs` | Start an on-demand sleep, read its status, list run history |
 | GET | `/now` | What matters now in four groups, as of an instant, over the profile and its children |
+| POST / GET | `/conflicts`, `/conflicts/{id}`, `/conflicts/{id}/explain`, `/conflicts/{id}/reopen` | Report, list, read, explain and reopen a conflict between two assertion revisions; see `docs/roadmap/shipped/unresolved-conflicts.md` |
 | PUT | `/memories/{id}/attention` | Correct importance, date, pin or dismissal; the person's value always wins |
 | GET / POST | `/assessment/status`, `/assessment/reassess` | Assessment queue progress; re-queue the space as a task |
 | POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/roadmap/shipped/drop-in-documents.md` |

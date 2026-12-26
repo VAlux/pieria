@@ -1,12 +1,14 @@
 package dev.alvo.pieria.cli.command.context;
 
 import dev.alvo.pieria.api.request.ContextRequest;
+import dev.alvo.pieria.api.request.ContextRequest.Delivery;
 import dev.alvo.pieria.api.response.ContextResponse;
 import dev.alvo.pieria.cli.modules.daemon.DaemonUrls;
 import dev.alvo.pieria.cli.modules.update.BuildInfo;
 import dev.alvo.pieria.client.ProfileClient;
 import dev.alvo.pieria.client.exception.DaemonClientException;
 import dev.alvo.pieria.mapping.ProfileResolver;
+import dev.alvo.pieria.mapping.Worktree;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -52,6 +54,20 @@ public final class ContextCommand implements Callable<Integer> {
   @Option(names = "--exclude-source", description = "Exclude a source ID. Repeatable.")
   List<String> excluded;
 
+  @Option(names = "--delivery", paramLabel = "<all|unseen>",
+    description = "With unseen, leave out what this context window already received. Needs --session and --generation.")
+  String delivery;
+
+  @Option(names = "--session", description = "Your session id, for --delivery unseen.")
+  String session;
+
+  @Option(names = "--generation",
+    description = "Your id for the current context window. Change it whenever the window loses text, as on compaction.")
+  String generation;
+
+  @Option(names = "--subagent", description = "The subagent asking, for --delivery unseen.")
+  String subagent;
+
   @Option(names = "--json", description = "Print metadata, token counts and omitted handles as JSON.")
   boolean json;
 
@@ -64,20 +80,51 @@ public final class ContextCommand implements Callable<Integer> {
     if (handle != null && (asOf != null || knownAsOf != null || sources != null || excluded != null)) {
       throw new CommandLine.ParameterException(cli, "Expansion inherits the original times and source filters.");
     }
-    String name = profile == null ? ProfileResolver.create(projectDir.toAbsolutePath().normalize()).resolve()
+    if (handle != null && (delivery != null || session != null || generation != null || subagent != null)) {
+      throw new CommandLine.ParameterException(cli, "Expansion always opens the piece. Leave out the delivery options.");
+    }
+    Delivery mode;
+    try {
+      mode = delivery == null ? null : Delivery.fromWire(delivery);
+    } catch (IllegalArgumentException e) {
+      throw new CommandLine.ParameterException(cli, "--delivery must be all or unseen.");
+    }
+    if (mode == Delivery.UNSEEN && (session == null || session.isBlank() || generation == null || generation.isBlank())) {
+      throw new CommandLine.ParameterException(cli, "--delivery unseen needs --session and --generation.");
+    }
+    Path project = projectDir.toAbsolutePath().normalize();
+    String name = profile == null ? ProfileResolver.create(project).resolve()
       : ProfileResolver.normalize(profile);
     ProfileClient client = new ProfileClient(DaemonUrls.resolve(daemonUrl), BuildInfo.clientIdentity());
     try {
       ContextResponse result = handle == null
-        ? client.context(name, new ContextRequest(query, budget, asOf, knownAsOf, sources, excluded))
+        ? client.context(name, new ContextRequest(query, budget, asOf, knownAsOf, sources, excluded,
+          mode, session, generation, mode == Delivery.UNSEEN ? Worktree.id(project).orElse(null) : null, subagent))
         : client.expandContext(name, new ContextRequest.Expand(handle, budget));
       if (json) cli.getOut().println(client.toJson(result));
       else cli.getOut().print(result.text());
       cli.getOut().flush();
-      return 0;
+      boolean printed = !cli.getOut().checkError();
+      if (result.deliveryId() != null) settle(client, name, result.deliveryId(), printed);
+      if (result.deliveryStatus() != null && !json) cli.getErr().println(switch (result.deliveryStatus()) {
+        case "all_seen" -> "Nothing new: this context window already received every match.";
+        case "pending_delivery" -> "Another request is delivering these matches. Try again in "
+          + result.retryAfterSeconds() + " s.";
+        default -> "No matches.";
+      });
+      return printed ? 0 : 1;
     } catch (DaemonClientException e) {
       cli.getErr().println(e.getMessage());
       return 1;
+    }
+  }
+
+  /** The text is already printed, so a lost receipt is no failure: the daemon offers the same evidence again. */
+  private static void settle(ProfileClient client, String profile, String deliveryId, boolean printed) {
+    try {
+      client.settleContext(profile, deliveryId, printed);
+    } catch (DaemonClientException ignored) {
+      // The claim lapses on its own.
     }
   }
 }

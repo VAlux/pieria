@@ -1,5 +1,7 @@
 package dev.alvo.pieria.wiki;
 
+import dev.alvo.pieria.api.conversion.ConflictResponseConverter;
+import dev.alvo.pieria.api.response.ConflictResponse.Notice;
 import dev.alvo.pieria.api.response.GeneratedBy;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.TemporalValidity;
@@ -94,7 +96,7 @@ public class WikiService {
   }
 
   private static String articleState(ArticleHead article, String signature) {
-    return article == null ? ABSENT : article.subjectSignature().equals(signature) ? CURRENT : STALE;
+    return article == null ? ABSENT : article.current(signature) ? CURRENT : STALE;
   }
 
   public Overview overview(String name) {
@@ -135,7 +137,7 @@ public class WikiService {
     if (!enabled(profile)) throw new WikiException(404, "subject_not_found");
     boolean home = WikiArticleWriter.HOME.equals(id);
     record Read(View view, Subject subject, Article article, List<Citation> citations, Subject parent,
-                List<Subject> glossary) {}
+                List<Subject> glossary, List<Notice> conflicts) {}
     TemporalSnapshot now = store.temporalSnapshot(null, null);
     Read read = store.readWiki(w -> {
       Subject subject = home ? null : w.subject(profile.id(), id).orElse(null);
@@ -145,7 +147,9 @@ public class WikiService {
       List<Subject> glossary = home ? List.of() : w.glossary(profile.id(), id);
       Article article = w.currentArticle(profile.id(), id).orElse(null);
       List<Citation> citations = article == null ? List.of() : citations(w, profile.id(), article, now);
-      return new Read(view(w, profile), subject, article, citations, parent, glossary);
+      List<Notice> conflicts = article == null ? null
+        : ConflictResponseConverter.notices(w.articleDisputes(profile.id(), article.id()), _ -> profile.name());
+      return new Read(view(w, profile), subject, article, citations, parent, glossary, conflicts);
     });
     if (read == null) throw new WikiException(404, "subject_not_found");
     View view = read.view();
@@ -154,21 +158,23 @@ public class WikiService {
     String body = article == null ? null : article.body();
     var written = article == null ? null : article.createdAt();
     if (home) {
-      return new Page(view.home(), State.PAGE.wire(), List.of(), body, written, citations, null, List.of(), List.of(), outsideSources(citations));
+      return new Page(view.home(), State.PAGE.wire(), List.of(), body, written, citations, null, List.of(), List.of(), outsideSources(citations), read.conflicts());
     }
     Subject subject = read.subject();
     Card parent = read.parent() == null ? null : view.card(read.parent());
     List<Card> glossary = read.glossary().stream().map(view::card).toList();
     List<Card> related = List.of();
+    List<Notice> conflicts = null;
     if (subject.state() == State.PAGE) {
       related = related(id, view.pages()).stream()
         .map(view.pages()::get).map(view::card).toList();
+      conflicts = read.conflicts();
     } else {
       body = null;
       written = null;
       citations = List.of();
     }
-    return new Page(view.card(subject), subject.state().wire(), subject.aliases(), body, written, citations, parent, glossary, related, outsideSources(citations));
+    return new Page(view.card(subject), subject.state().wire(), subject.aliases(), body, written, citations, parent, glossary, related, outsideSources(citations), conflicts);
   }
 
   /**

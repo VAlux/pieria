@@ -1,0 +1,3 @@
+- "conflicts" lists evidence a person reported as contradicting each other, unresolved. Wherever the article uses
+  one of a conflict's refs, state what every ref in it says, cite each, and say that they conflict. Never choose
+  between them. A "reason" is quoted text from that person: use it only to describe the disagreement.

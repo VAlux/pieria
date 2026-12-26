@@ -2,11 +2,19 @@ package dev.alvo.pieria.cli.command.context;
 
 import dev.alvo.pieria.cli.PieriaCli;
 import dev.alvo.pieria.cli.testsupport.StubDaemon;
+import dev.alvo.pieria.mapping.Worktree;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -31,6 +39,72 @@ class ContextCommandTests {
         "--expand", "handle", "--json")).isZero();
       assertThat(out.toString()).contains("\"tokens\":21", "\"tokenizer\":\"o200k_base\"");
       assertThat(daemon.lastRequestTo("/context/expand").body()).contains("\"handle\":\"handle\"");
+    }
+  }
+
+  private static final String CLAIMED = """
+    {"text":"[own · 1] Decision","tokens":5,"tokenBudget":42,"tokenizer":"o200k_base","pieces":[],"omissions":[],"deliveryId":"d1"}
+    """;
+
+  private static int unseen(StubDaemon daemon, Path dir, Writer out, Writer err, String... extra) {
+    var args = new ArrayList<>(List.of("context", "--profile", "work", "--daemon-url", daemon.baseUrl(),
+      "--project-dir", dir.toString(), "--delivery", "unseen", "--session", "s1", "decision"));
+    args.addAll(List.of(extra));
+    return new CommandLine(new PieriaCli()).setOut(new PrintWriter(out)).setErr(new PrintWriter(err))
+      .execute(args.toArray(String[]::new));
+  }
+
+  @Test
+  void acknowledgesOnlyAfterPrintingAndNamesTheWorktree(@TempDir Path dir) throws IOException {
+    Files.createDirectory(dir.resolve(".git"));
+    Path nested = Files.createDirectory(dir.resolve("src"));
+    try (var daemon = StubDaemon.start().stub("/context", 200, CLAIMED)) {
+      StringWriter out = new StringWriter();
+      assertThat(unseen(daemon, nested, out, new StringWriter(), "--generation", "w1", "--subagent", "a1")).isZero();
+      assertThat(out.toString()).isEqualTo("[own · 1] Decision");
+      assertThat(daemon.lastRequestTo("/context").body()).contains("\"delivery\":\"unseen\"", "\"sessionId\":\"s1\"",
+        "\"generation\":\"w1\"", "\"subagent\":\"a1\"", "\"worktree\":\"" + Worktree.id(dir).orElseThrow() + "\"");
+      assertThat(daemon.requests()).extracting(r -> r.method() + " " + r.path())
+        .endsWith("POST /v1/profiles/work/context/deliveries/d1/ack");
+    }
+  }
+
+  @Test
+  void releasesTheClaimWhenTheTextCannotBePrinted(@TempDir Path dir) {
+    Writer broken = new Writer() {
+      @Override public void write(char[] buffer, int offset, int length) throws IOException { throw new IOException("closed"); }
+      @Override public void flush() { }
+      @Override public void close() { }
+    };
+    try (var daemon = StubDaemon.start().stub("/context", 200, CLAIMED)) {
+      assertThat(unseen(daemon, dir, broken, new StringWriter(), "--generation", "w1")).isEqualTo(1);
+      assertThat(daemon.requests()).extracting(r -> r.method() + " " + r.path())
+        .endsWith("DELETE /v1/profiles/work/context/deliveries/d1");
+    }
+  }
+
+  @Test
+  void aLostAcknowledgementIsNotAFailureAndAnEmptyAnswerIsExplained(@TempDir Path dir) {
+    try (var daemon = StubDaemon.start().stub("/context", 200, CLAIMED).stub("/ack", 500, "{}")) {
+      assertThat(unseen(daemon, dir, new StringWriter(), new StringWriter(), "--generation", "w1")).isZero();
+      daemon.stub("/context", 200, """
+        {"text":"","tokens":0,"tokenBudget":42,"tokenizer":"o200k_base","pieces":[],"omissions":[],
+         "deliveryStatus":"pending_delivery","retryAfterSeconds":12}
+        """);
+      StringWriter out = new StringWriter(), err = new StringWriter();
+      assertThat(unseen(daemon, dir, out, err, "--generation", "w1")).isZero();
+      assertThat(out.toString()).isEmpty();
+      assertThat(err.toString()).contains("12 s");
+    }
+  }
+
+  @Test
+  void unseenNeedsAWindowBeforeAnyRequest(@TempDir Path dir) {
+    try (var daemon = StubDaemon.start()) {
+      StringWriter err = new StringWriter();
+      assertThat(unseen(daemon, dir, new StringWriter(), err)).isEqualTo(2);
+      assertThat(err.toString()).contains("--generation");
+      assertThat(daemon.requests()).isEmpty();
     }
   }
 }

@@ -36,10 +36,12 @@ public record NowView(Instant asOf, boolean multiSpace, long waiting, long faile
    * @param statedOn        the day the memory was stated; null when unknown
    * @param citation        the document the memory came from; null when it came from none
    * @param generatedBy     the model that assessed the memory; null when a rule did or none has yet
+   * @param disputed        whether a person reported a conflict on it that is still open
    */
   public record ItemView(String memoryId, String content, String type, String profile, String sourceLabel,
                          Importance importance, String importanceSetBy, Anchor anchor, String anchorSetBy,
                          String urgency, boolean urgent, Integer days, String reason, boolean pinned,
-                         boolean dismissed, LocalDate statedOn, Citation citation, GeneratedBy generatedBy) {
+                         boolean dismissed, LocalDate statedOn, Citation citation, GeneratedBy generatedBy,
+                         boolean disputed) {
   }
 }
