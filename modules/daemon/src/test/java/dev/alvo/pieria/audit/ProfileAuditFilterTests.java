@@ -38,7 +38,12 @@ class ProfileAuditFilterTests {
     "DELETE, '', profile.delete",
     "POST, sleep/async, sleep.async",
     "GET, sleep, sleep.status",
-    "GET, sleep/runs, sleep.runs"
+    "GET, sleep/runs, sleep.runs",
+    "GET, freshness, dependency.list",
+    "GET, dependencies/targets, dependency.targets",
+    "POST, dependencies/d1/review, dependency.review",
+    "GET, memories/m1/dependencies, dependency.read",
+    "POST, memories/m1/dependencies, dependency.create"
   })
   void namesConsoleOperations(String method, String rest, String expected) {
     assertThat(ProfileAuditFilter.operation(method, rest)).isEqualTo(expected);

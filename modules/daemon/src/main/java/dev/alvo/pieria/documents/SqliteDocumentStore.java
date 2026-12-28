@@ -1,6 +1,7 @@
 package dev.alvo.pieria.documents;
 
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.storage.SqliteDependencyStore;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -136,6 +137,10 @@ public class SqliteDocumentStore implements DocumentStore {
             part.text().length())
           .update();
       }
+      // A run starts by clearing the parts, which says nothing about the document.
+      if (!parts.isEmpty()) {
+        new SqliteDependencyStore(jdbc).documentRead(documentId);
+      }
     });
   }
 
@@ -153,6 +158,7 @@ public class SqliteDocumentStore implements DocumentStore {
     tx.executeWithoutResult(status -> {
       jdbc.sql("DELETE FROM document_parts WHERE document_id = ?").param(id).update();
       jdbc.sql("DELETE FROM documents WHERE id = ?").param(id).update();
+      new SqliteDependencyStore(jdbc).purge(id);
     });
   }
 

@@ -8,6 +8,7 @@ import dev.alvo.pieria.domain.code.CodeRelation;
 import dev.alvo.pieria.domain.code.CodeSymbol;
 import dev.alvo.pieria.domain.code.CodeSymbolKind;
 import dev.alvo.pieria.domain.code.EdgeConfidence;
+import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,7 +20,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -265,6 +269,27 @@ public class SqliteCodeIndexStore implements CodeIndexStore {
     for (CodeEdge e : edges == null ? List.<CodeEdge>of() : edges) {
       upsertCodeEdge(profileId, withFile(e, fileId));
     }
+  }
+
+  @Override
+  public boolean isObservable(String profileId, String repoRelPath) {
+    return jdbc.sql("SELECT EXISTS (SELECT 1 FROM code_files WHERE profile_id = ? AND repo_rel_path = ? AND repository IS NOT NULL)")
+      .params(profileId, repoRelPath).query(Boolean.class).single();
+  }
+
+  @Override
+  @Transactional
+  public void observeFile(String profileId, String repository, String repoRelPath, Map<String, String> bodyHashes) {
+    jdbc.sql("UPDATE code_files SET repository = ?, checked_at = ? WHERE profile_id = ? AND repo_rel_path = ?")
+      .params(repository, TemporalSnapshot.timestamp(Instant.now()), profileId, repoRelPath).update();
+    bodyHashes.forEach((symbol, hash) -> jdbc.sql("UPDATE code_symbols SET body_hash = ? WHERE id = ?").params(hash, symbol).update());
+    new SqliteDependencyStore(jdbc).fileRead(profileId, repository, repoRelPath);
+  }
+
+  @Override
+  @Transactional
+  public void observeScan(String profileId, String repository, Set<String> read, Predicate<String> gone) {
+    new SqliteDependencyStore(jdbc).repositoryScanned(profileId, repository, read, gone);
   }
 
   @Override

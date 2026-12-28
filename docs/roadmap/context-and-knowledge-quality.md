@@ -1,8 +1,8 @@
 # Context and knowledge quality
 
-The priority order was agreed on 2026-12-25. Designs 01–03 have shipped, in
-[recall quality](shipped/recall-quality.md), [unresolved conflicts](shipped/unresolved-conflicts.md) and
-[session delivery](shipped/session-delivery.md). Designs 04–09 remain proposals for review.
+The priority order was agreed on 2026-12-25. Designs 01–04 have shipped, in
+[recall quality](shipped/recall-quality.md), [unresolved conflicts](shipped/unresolved-conflicts.md),
+[session delivery](shipped/session-delivery.md) and [knowledge freshness](shipped/knowledge-freshness.md). Designs 05–09 remain proposals for review.
 Follow-up 03a is on hold, because a first measurement didn't show a clear saving
 and real usage hasn't been measured yet.
 
@@ -20,7 +20,7 @@ The [developer pack](m0-direction-and-groundwork.md) owns the trace and file int
 | 2 | [Unresolved contradictions](../superpowers/specs/2026-12-25-02-unresolved-conflicts-design.md) · **Implemented** | People can see and explain a disagreement without changing either claim. | 1 for rendering |
 | 3 | [Incremental context delivery](../superpowers/specs/2026-12-25-03-session-delivery-design.md) · **Implemented** | A session receives changed evidence without paying for repeated text. | 1, 2 |
 | 3a | [Session delivery for MCP agents](../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md) · On hold | An agent that calls the MCP tool gets the same benefit, starting with Claude Code. | 1, 3 |
-| 4 | [Knowledge freshness and dependencies](../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md) | People can identify decisions whose supporting material changed. | 1, 2 for rendering |
+| 4 | [Knowledge freshness and dependencies](../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md) · **Implemented** | People can identify decisions whose supporting material changed. | 1, 2 for rendering |
 | 5 | [Context quality evaluation](../superpowers/specs/2026-12-25-05-context-evaluation-design.md) | We can compare what an agent actually received at equal cost. | 1–4 |
 | 6 | [Applicability of trace recipes](../superpowers/specs/2026-12-25-06-trace-applicability-design.md) | A known failure brings up the remedy that fits the current work. | 1, 4, 5 |
 | 7 | [Reviewing changes from sources](../superpowers/specs/2026-12-25-07-source-change-review-design.md) | A person can reconcile changed evidence with their own corrections. | 2, 4 |

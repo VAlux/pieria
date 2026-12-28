@@ -77,8 +77,6 @@ details that would have been new.
   ([design 03a](../../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md), on hold).
 - Pushing context as files come into scope
   ([design 09](../../superpowers/specs/2026-12-25-09-file-context-design.md)).
-- Freshness warnings as part of a claim's state
-  ([design 04](../../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md)).
 - Measuring repeat cost ([design 05](../../superpowers/specs/2026-12-25-05-context-evaluation-design.md)).
 
 ## Built in

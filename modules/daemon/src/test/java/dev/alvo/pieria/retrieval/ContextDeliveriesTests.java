@@ -184,13 +184,13 @@ class ContextDeliveriesTests {
     for (Unit changed : List.of(
       new Unit(plain.ref(), plain.body(), "own", citation, "fts", false),
       new Unit(plain.ref(), plain.body(), "feed", null, "fts", false),
-      new Unit(plain.ref(), plain.body(), "own", null, "fts", false, List.of(), "until May"))) {
+      new Unit(plain.ref(), plain.body(), "own", null, "fts", false, List.of(), List.of(), "until May"))) {
       var again = deliver("s", List.of(changed, unit("m1")));
       assertThat(again.pieces()).hasSize(1);
       deliveries.settle(again.deliveryId(), "root", "api", true);
     }
     // The reason a unit was found is not part of what it says.
-    assertThat(deliver("s", List.of(new Unit(plain.ref(), plain.body(), "own", null, "vector", false, List.of(), "until May")))
+    assertThat(deliver("s", List.of(new Unit(plain.ref(), plain.body(), "own", null, "vector", false, List.of(), List.of(), "until May")))
       .deliveryStatus()).isEqualTo("all_seen");
   }
 }

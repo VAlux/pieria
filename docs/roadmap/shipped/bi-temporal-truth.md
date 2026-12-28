@@ -62,11 +62,6 @@ scales; it isn't an end-to-end benchmark.
 
 - Databases from before this model. They must be recreated, because their history can't be inferred.
 
-## Open work
-
-- [Freshness](../../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md), in the
-  [context series](../context-and-knowledge-quality.md).
-
 ## Built in
 
 - [`domain/temporal/`](../../../modules/daemon/src/main/java/dev/alvo/pieria/domain/temporal/),

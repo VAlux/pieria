@@ -1,6 +1,7 @@
 package dev.alvo.pieria.harvest;
 
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.storage.SqliteDependencyStore;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -130,6 +131,7 @@ public class SqliteHarvestStore implements HarvestStore {
     jdbc.sql("DELETE FROM harvest_items WHERE source_id = ?").param(sourceId).update();
     jdbc.sql("DELETE FROM harvest_runs WHERE source_id = ?").param(sourceId).update();
     jdbc.sql("DELETE FROM harvest_sources WHERE id = ?").param(sourceId).update();
+    new SqliteDependencyStore(jdbc).purge(sourceId);
   }
 
   @Override
@@ -201,6 +203,7 @@ public class SqliteHarvestStore implements HarvestStore {
   }
 
   @Override
+  @Transactional
   public void upsertItem(HarvestItem item) {
     jdbc.sql("""
         INSERT INTO harvest_items (source_id, external_id, session_id, version_hash, prefix_hash, turn_count, last_seen_run)
@@ -211,6 +214,22 @@ public class SqliteHarvestStore implements HarvestStore {
       .params(item.sourceId(), item.externalId(), item.sessionId(), item.versionHash(), item.prefixHash(), item.turnCount(),
         item.lastSeenRun())
       .update();
+    if (!item.versionHash().equals(HarvestItem.PENDING)) {
+      confirmed(item);
+    }
+  }
+
+  private void confirmed(HarvestItem item) {
+    jdbc.sql("UPDATE harvest_items SET checked_at = ? WHERE source_id = ? AND external_id = ?")
+      .params(TemporalSnapshot.timestamp(Instant.now()), item.sourceId(), item.externalId()).update();
+    new SqliteDependencyStore(jdbc).itemSeen(item.sourceId(), item.externalId(), item.versionHash());
+  }
+
+  @Override
+  @Transactional
+  public void markUnchanged(HarvestItem item, String runId) {
+    markSeen(item.sourceId(), List.of(item.externalId()), runId);
+    confirmed(item);
   }
 
   @Override
@@ -245,6 +264,7 @@ public class SqliteHarvestStore implements HarvestStore {
   public void deleteItem(String sourceId, String externalId) {
     jdbc.sql("DELETE FROM harvest_item_memories WHERE source_id = ? AND external_id = ?").params(sourceId, externalId).update();
     jdbc.sql("DELETE FROM harvest_items WHERE source_id = ? AND external_id = ?").params(sourceId, externalId).update();
+    new SqliteDependencyStore(jdbc).itemSeen(sourceId, externalId, null);
   }
 
   /** A link keeps the revision it was made from, which is how a later user correction is recognized. */

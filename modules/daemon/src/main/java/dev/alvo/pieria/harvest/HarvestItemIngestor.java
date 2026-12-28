@@ -38,7 +38,6 @@ public class HarvestItemIngestor {
 
   private static final Logger log = LoggerFactory.getLogger(HarvestItemIngestor.class);
   private static final String HASH_VERSION = "harvest-v1";
-  private static final String PENDING_VERSION = "pending";
 
   private final HarvestStore harvest;
   private final MemoryStore memories;
@@ -156,7 +155,7 @@ public class HarvestItemIngestor {
     HarvestItem stored = harvest.findItem(source.id(), item.id()).orElse(null);
     Fingerprint fingerprint = fingerprint(source, item);
     if (stored != null && stored.versionHash().equals(fingerprint.version())) {
-      harvest.markSeen(source.id(), List.of(item.id()), runId);
+      harvest.markUnchanged(stored, runId);
       return new ItemOutcome(false, 0, fingerprint.chars(), stored.sessionId(), true);
     }
 
@@ -164,7 +163,7 @@ public class HarvestItemIngestor {
     if (stored == null) {
       // Recorded first, so a crash during extraction retries under this session instead of leaving
       // memories behind that nothing tracks.
-      harvest.upsertItem(new HarvestItem(source.id(), item.id(), session, PENDING_VERSION, null, 0, runId));
+      harvest.upsertItem(new HarvestItem(source.id(), item.id(), session, HarvestItem.PENDING, null, 0, runId));
     }
     List<Message> messages = messages(source, item, session);
     Extracted extracted = source.mode() == SourceMode.RAW

@@ -29,11 +29,17 @@ final class ContextRenderer {
   /** An open dispute a claim must carry: the claim is delivered with it or not at all. */
   record Warning(String disputeId, String versionId, String reason, List<Counterpart> counterparts) {}
 
+  /**
+   * Something the claim rests on that changed since a person last accepted it. {@code key} names the link and what is
+   * wrong with it, so the same trouble is told once. {@code text} is its line, with the target's name quoted as data.
+   */
+  record Stale(String dependencyId, String key, String text) {}
+
   /** {@code validity} says when the selected revisions hold. It is not printed, but a change of it makes the unit new. */
   record Unit(Reference ref, String body, String source, Citation citation, String reason, boolean partial,
-              List<Warning> warnings, String validity) {
+              List<Warning> warnings, List<Stale> stale, String validity) {
     Unit(Reference ref, String body, String source, Citation citation, String reason, boolean partial) {
-      this(ref, body, source, citation, reason, partial, List.of(), "");
+      this(ref, body, source, citation, reason, partial, List.of(), List.of(), "");
     }
 
     /** The body with spacing that cannot matter removed. In Markdown and code, whitespace can change meaning. */
@@ -51,14 +57,14 @@ final class ContextRenderer {
           .replace('[', '(').replace(']', ')');
       }
       return "[" + owner + source + place + (partial ? " · partial" : "")
-        + (warnings.isEmpty() ? "" : " · disputed") + " · " + handle + "] " + body;
+        + (warnings.isEmpty() ? "" : " · disputed") + (stale.isEmpty() ? "" : " · needs review") + " · " + handle + "] " + body;
     }
   }
 
   private record Identity(String owner, List<String> revisions, String source, Citation citation, String text) {}
   /** {@code text} is the claim with every warning it needs; {@code tokens} is what that bundle costs. */
   private record Offered(Unit unit, String handle, String text, int tokens) {}
-  /** The text so far and the disputes already explained in it. */
+  /** The text so far and the disputes and changed dependencies already explained in it. */
   private record Draft(String text, Set<String> warned) {}
   private record Place(String owner, String memoryId, int index) {}
 
@@ -85,7 +91,7 @@ final class ContextRenderer {
     return new Offered(unit, handle, text, count(text));
   }
 
-  /** The claim, and under it each warning not yet in the text. A repeated dispute keeps only its label on the claim. */
+  /** The claim, and under it each warning not yet in the text. A repeated one keeps only its label on the claim. */
   private static String deliver(Unit unit, String handle, Issued issued, Set<String> warned) {
     StringBuilder text = new StringBuilder(unit.render(handle));
     for (Warning warning : unit.warnings) {
@@ -95,14 +101,18 @@ final class ContextRenderer {
           .map(side -> "memory_get(\"" + issued.handle(side.ref) + "\") [" + side.label + "]").collect(Collectors.joining(" and ")))
         .append(". Reported reason: ").append(DisputeText.quote(warning.reason));
     }
+    for (Stale stale : unit.stale) {
+      if (!warned.contains(stale.dependencyId)) text.append('\n').append(stale.text);
+    }
     return text.toString();
   }
 
   private static Draft add(Draft draft, Offered item, Issued issued) {
     String text = join(draft.text, deliver(item.unit, item.handle, issued, draft.warned));
-    if (item.unit.warnings.isEmpty()) return new Draft(text, draft.warned);
+    if (item.unit.warnings.isEmpty() && item.unit.stale.isEmpty()) return new Draft(text, draft.warned);
     Set<String> warned = new HashSet<>(draft.warned);
     item.unit.warnings.forEach(warning -> warned.add(warning.disputeId));
+    item.unit.stale.forEach(stale -> warned.add(stale.dependencyId));
     return new Draft(text, warned);
   }
 

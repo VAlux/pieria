@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -100,6 +101,12 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
     if (rest.equals("conflicts")) return method.equals("POST") ? "conflict.create" : "conflict.list";
     if (rest.startsWith("conflicts/")) return rest.endsWith("/explain") ? "conflict.explain"
       : rest.endsWith("/reopen") ? "conflict.reopen" : "conflict.read";
+    if (rest.equals("freshness")) return "dependency.list";
+    if (rest.equals("dependencies/targets")) return "dependency.targets";
+    if (rest.startsWith("dependencies/")) return "dependency.review";
+    if (rest.startsWith("memories/") && rest.endsWith("/dependencies")) {
+      return method.equals("POST") ? "dependency.create" : "dependency.read";
+    }
     if (rest.startsWith("context/deliveries/")) return rest.endsWith("/ack") ? "context.ack" : "context.release";
     if (rest.startsWith("context/sessions/")) return "context.reset";
     if (rest.startsWith("wiki/pages/")) return rest.endsWith("/write") ? "wiki.write" : "wiki.read";
@@ -169,8 +176,8 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
       for (String segment : rest.split("/")) {
         int params = segment.indexOf(';');
         String decoded = UriUtils.decode(params < 0 ? segment : segment.substring(0, params), StandardCharsets.UTF_8);
-        // A conflict's reason and explanation are purged when either side is forgotten, so audit must not keep a copy.
-        if (decoded.equals("sources") || decoded.equals("conflicts")) {
+        // A conflict's text and a dependency's target are purged when what they name is forgotten, so audit must not keep a copy.
+        if (Set.of("sources", "conflicts", "freshness", "dependencies").contains(decoded)) {
           return true;
         }
         if (!decoded.isEmpty()) {

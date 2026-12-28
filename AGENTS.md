@@ -187,12 +187,22 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   one place that decides it. A piece is suppressed only after a client acknowledged the handoff, or for
   the 30 seconds another request holds a claim on it; every failure path must end in repetition. The key
   is the section plus a digest of all the reader relies on, and only the last state seen is kept, so
-  anything new shown with a claim (as freshness warnings will be) must join that digest. The caller names
+  anything new shown with a claim (as conflict and freshness warnings are) must join that digest. The caller names
   the window with `generation`, because the daemon cannot see a compaction. MCP `context` stays stateless
   for the same reason. No storage, model or transport call may run under a partition's lock. Seen evidence
   is dropped after ranking, so retrieval widens every channel by the number of memories the window holds;
   with none held, retrieval must stay identical to a complete request. See
   `docs/roadmap/shipped/session-delivery.md`.
+- **A changed dependency asks for a review and changes nothing**: a person (never a model, sleep or an agent
+  tool) links one assertion revision to a code file, code symbol, harvest item, document part or another
+  assertion. `SqliteDependencyStore` holds the links and append-only observations and computes the state on
+  each read, so there is no worker and nothing to go stale. The writers that already see content report it:
+  the code index, `HarvestStore`, `SqliteDocumentStore`. Only proof establishes absence: a scan that read
+  files and found the path gone, a deleted item, a complete document read. Being listed (`seen`) never
+  confirms that an item is unchanged. A review names the link version and observation it was shown, else 409.
+  A context claim is delivered with its warning or not at all, and rank never moves. Forgetting purges links
+  and targets at every cutoff. With no link, output must stay byte-identical. See
+  `docs/roadmap/shipped/knowledge-freshness.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
@@ -215,6 +225,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | POST / GET | `/sleep/async`, `/sleep`, `/sleep/runs` | Start an on-demand sleep, read its status, list run history |
 | GET | `/now` | What matters now in four groups, as of an instant, over the profile and its children |
 | POST / GET | `/conflicts`, `/conflicts/{id}`, `/conflicts/{id}/explain`, `/conflicts/{id}/reopen` | Report, list, read, explain and reopen a conflict between two assertion revisions; see `docs/roadmap/shipped/unresolved-conflicts.md` |
+| GET / POST | `/freshness`, `/memories/{id}/dependencies`, `/dependencies/targets`, `/dependencies/{id}/review` | List links whose target changed, read and add a memory's links, find targets, and confirm, relink or detach; see `docs/roadmap/shipped/knowledge-freshness.md` |
 | PUT | `/memories/{id}/attention` | Correct importance, date, pin or dismissal; the person's value always wins |
 | GET / POST | `/assessment/status`, `/assessment/reassess` | Assessment queue progress; re-queue the space as a task |
 | POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/roadmap/shipped/drop-in-documents.md` |

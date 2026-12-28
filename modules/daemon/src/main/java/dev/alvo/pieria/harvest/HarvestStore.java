@@ -54,6 +54,11 @@ public interface HarvestStore {
 
   void upsertItem(HarvestItem item);
 
+  /**
+   * Marks an item as seen with exactly the content already stored. {@link #markSeen} alone only says that it still exists.
+   */
+  void markUnchanged(HarvestItem item, String runId);
+
   void markSeen(String sourceId, Collection<String> externalIds, String runId);
 
   List<HarvestItem> items(String sourceId);

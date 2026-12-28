@@ -27,8 +27,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -182,6 +188,18 @@ public class CodeIndexingService {
     return b.toString();
   }
 
+  /** A hash of each symbol's own lines, so an edit elsewhere in the file leaves it as it was. */
+  private static Map<String, String> bodyHashes(String content, List<CodeSymbol> symbols) {
+    String[] lines = (content == null ? "" : content).split("\\R", -1);
+    Map<String, String> hashes = new HashMap<>();
+    for (CodeSymbol symbol : symbols) {
+      if (symbol.startLine() >= 1 && symbol.endLine() >= symbol.startLine() && symbol.endLine() <= lines.length) {
+        hashes.put(symbol.id(), Hash.hash128(String.join("\n", List.of(lines).subList(symbol.startLine() - 1, symbol.endLine()))));
+      }
+    }
+    return hashes;
+  }
+
   private static int lineCount(String content) {
     if (content == null || content.isEmpty()) {
       return 0;
@@ -235,6 +253,37 @@ public class CodeIndexingService {
    */
   public CodeIndexSummary index(String profileName, String treeHash, List<SourceFile> files,
                                 boolean reindex, IngestProgressListener progress) {
+    return index(profileName, treeHash, files, reindex, progress, "", new HashSet<>());
+  }
+
+  /**
+   * Indexes a whole checkout. {@code files} are all the source files discovered under {@code root}, so this also tells
+   * dependencies which files are gone. Each root is its own repository: a second checkout of the same code never counts as a
+   * change to the first.
+   */
+  public CodeIndexSummary indexRepository(String profileName, Path root, List<SourceFile> files, boolean reindex,
+                                          IngestProgressListener progress) {
+    String repository = repositoryId(root);
+    Set<String> read = new HashSet<>();
+    CodeIndexSummary summary = index(profileName, null, files, reindex, progress, repository, read);
+    // An empty listing is more likely an unmounted folder than a deleted project.
+    if (!read.isEmpty()) {
+      String profileId = store.getOrCreateProfile(profileName).id();
+      codeStore.observeScan(profileId, repository, read, path -> Files.notExists(root.resolve(path)));
+    }
+    return summary;
+  }
+
+  private static String repositoryId(Path root) {
+    try {
+      return Hash.hash128(root.toRealPath().toString());
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private CodeIndexSummary index(String profileName, String treeHash, List<SourceFile> files, boolean reindex,
+                                 IngestProgressListener progress, String repository, Set<String> read) {
     Profile profile = store.getOrCreateProfile(profileName);
     String profileId = profile.id();
     List<SourceFile> batch = files == null ? List.of() : files;
@@ -246,8 +295,9 @@ public class CodeIndexingService {
     int done = 0;
     for (SourceFile file : batch) {
       try {
-        FileResult r = tx.execute(_ -> indexOne(profileId, file, markerDirs, reindex));
+        FileResult r = tx.execute(_ -> indexOne(profileId, file, markerDirs, reindex, repository));
         acc.add(r);
+        read.add(file.repoRelPath());
       } catch (RuntimeException e) {
         acc.filesFailed++;
         log.warn("code index: failed to index {} ({}); continuing", file.repoRelPath(), e.toString());
@@ -262,13 +312,15 @@ public class CodeIndexingService {
     return acc.toSummary();
   }
 
-  private FileResult indexOne(String profileId, SourceFile file, Set<String> markerDirs, boolean reindex) {
+  private FileResult indexOne(String profileId, SourceFile file, Set<String> markerDirs, boolean reindex,
+                              String repository) {
     String path = file.repoRelPath();
     String contentHash = (file.contentHash() == null || file.contentHash().isBlank())
       ? Hash.hash128(file.content() == null ? "" : file.content())
       : file.contentHash();
 
-    if (!reindex && codeStore.fileContentHash(profileId, path).map(contentHash::equals).orElse(false)) {
+    if (!reindex && codeStore.fileContentHash(profileId, path).map(contentHash::equals).orElse(false)
+      && codeStore.isObservable(profileId, path)) {
       List<Memory> derived = store.findActiveByTopicKey(profileId, MemoryType.FACT, "code:file:" + path);
       // Re-project an unchanged file when its derived memory is missing, and also when that memory
       // predates deterministic graph projection (stored unstamped, so orphan adoption would send this
@@ -276,6 +328,7 @@ public class CodeIndexingService {
       boolean needsRepair = derived.isEmpty()
         || !store.isGraphAdopted(profileId, derived.getFirst().id());
       if (!needsRepair || !codeStore.hasRecallableFileStructure(profileId, path)) {
+        codeStore.observeFile(profileId, repository, path, Map.of());
         return FileResult.skipped();
       }
       log.debug("code index: repairing derived memory/graph for unchanged file {}", path);
@@ -325,6 +378,7 @@ public class CodeIndexingService {
     CodeFile codeFile = new CodeFile(fileId, profileId, language, path, contentHash,
       lineCount(file.content()), moduleId, null);
     codeStore.replaceFileIndex(profileId, codeFile, symbols, edges);
+    codeStore.observeFile(profileId, repository, path, bodyHashes(file.content(), symbols));
 
     FileResult r = new FileResult();
     r.parsed = 1;

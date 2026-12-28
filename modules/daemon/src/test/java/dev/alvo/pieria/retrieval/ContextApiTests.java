@@ -9,6 +9,7 @@ import dev.alvo.pieria.config.EffectiveConfigResolver;
 import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.config.TraceProperties;
 import dev.alvo.pieria.config.VerifyMode;
+import dev.alvo.pieria.domain.freshness.Dependency;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.profile.Profile;
@@ -481,5 +482,78 @@ class ContextApiTests {
     var first = unseen("quartz");
     settle(delete("/v1/profiles/work/context/deliveries/" + first.deliveryId()));
     assertThat(withoutHandles(unseen("quartz").text())).isEqualTo(withoutHandles(first.text()));
+  }
+
+  private String revision(String memoryId) {
+    return store.selectedValidity(memoryId, store.temporalSnapshot(null, null)).getFirst().revisionId();
+  }
+
+  /** Links {@code claim} to the only thing whose name contains {@code target}. */
+  private Dependency dependsOn(Memory claim, String target) {
+    return store.attachDependency(root.id(), claim.id(), revision(claim.id()),
+      store.dependencyTargets(root.id(), target, 5).getFirst()).dependency();
+  }
+
+  private void correct(String memoryId, String content) {
+    var prior = store.revisions(root.id(), memoryId).stream().filter(r -> r.recordedTo() == null).findFirst().orElseThrow();
+    store.revise(root.id(), memoryId, new RevisionRequest(prior.assertionId(), prior.revisionId(), content, null, null, null));
+  }
+
+  @Test
+  void aClaimCarriesTheChangeOfWhatItRestsOnUntilItIsReviewed() throws Exception {
+    var claim = store.insertMemory(root.id(), Memory.of(MemoryType.FACT, "Zircon launches in May", "s", null, null));
+    store.insertMemory(root.id(), Memory.of(MemoryType.FACT, "Zircon has two owners", "s", null, null));
+    var base = store.insertMemory(root.id(), Memory.of(MemoryType.FACT, "Budget \"approved\" by the board", "s", "budget", null));
+    String all = "{\"query\":\"zircon\"}";
+    String before = withoutHandles(read(all).text());
+    dependsOn(claim, "Budget");
+    assertThat(withoutHandles(read(all).text())).as("an unchanged dependency is not worth a token").isEqualTo(before);
+    ack(unseen("zircon"));
+
+    correct(base.id(), "Budget \"refused\" by the board");
+    var warned = read(all);
+    assertThat(warned.text()).contains("own · needs review · ", "] Zircon launches in May\n! Needs review: it depends on memory "
+      + "\"Budget \\\"refused\\\" by the board\", which was corrected (checked ").contains("). It may still be true.");
+    assertThat(withoutHandles(warned.text()).lines().filter(line -> !line.startsWith("!")).toList())
+      .as("the order stays").isEqualTo(before.replace("own · H] Zircon launches", "own · needs review · H] Zircon launches").lines().toList());
+    expand(warned.pieces().stream().filter(p -> warned.text().contains(p.handle() + "] Zircon launches")).findFirst().orElseThrow().handle())
+      .andExpect(status().isOk()).andExpect(jsonPath("$.text").value(containsString("! Needs review")));
+
+    var once = unseen("zircon");
+    assertThat(once.pieces()).as("only the claim that changed").hasSize(1);
+    assertThat(once.text()).contains("! Needs review");
+    ack(once);
+    assertThat(unseen("zircon").deliveryStatus()).isEqualTo("all_seen");
+
+    var shown = store.dependencies(root.id(), store.temporalSnapshot(null, null)).getFirst();
+    store.reviewDependency(root.id(), shown.id(), Dependency.Action.CONFIRM, shown.versionId(), shown.observationId(), null);
+    assertThat(withoutHandles(read(all).text())).isEqualTo(before);
+    assertThat(unseen("zircon").text()).as("the warning is taken back once").contains("Zircon launches").doesNotContain("review");
+  }
+
+  @Test
+  void aClaimIsLeftOutRatherThanShownWithoutItsWarning() throws Exception {
+    var claim = store.insertMemory(root.id(), Memory.of(MemoryType.FACT, "Zircon launches in May", "s", null, null));
+    var base = store.insertMemory(root.id(), Memory.of(MemoryType.FACT, "Budget approved", "s", "budget", null));
+    dependsOn(claim, "Budget");
+    int plain = read("{\"query\":\"zircon\"}").tokens();
+    correct(base.id(), "Budget refused");
+    var tight = read("{\"query\":\"zircon\",\"tokenBudget\":" + (plain + 12) + "}");
+    assertThat(tight.pieces()).isEmpty();
+    assertThat(tight.omissions()).hasSize(1);
+    assertThat(tight.text()).doesNotContain("launches");
+  }
+
+  @Test
+  void namesThreeChangedDependenciesAndCountsTheRest() throws Exception {
+    var claim = store.insertMemory(root.id(), Memory.of(MemoryType.FACT, "Zircon launches in May", "s", null, null));
+    for (int i = 0; i < 5; i++) {
+      var base = store.insertMemory(root.id(), Memory.of(MemoryType.FACT, "Budget part " + i, "s", "budget" + i, null));
+      dependsOn(claim, "Budget part " + i);
+      correct(base.id(), "Refused part " + i);
+    }
+    String text = read("{\"query\":\"zircon\"}").text();
+    assertThat(text.lines().filter(line -> line.startsWith("! Needs review"))).hasSize(3);
+    assertThat(text).endsWith("! And 2 more of what it depends on.");
   }
 }

@@ -55,4 +55,18 @@ describe('OverviewPage', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Compare' }));
     expect(await screen.findByText('Ships in July')).toBeInTheDocument();
   });
+
+  it('listsMemoriesWhoseSupportChanged', async () => {
+    const dependency = {
+      id: 'd1', profile: 'empty', memoryId: 'm1', revisionId: 'r1', memory: 'We retry twice', state: 'source_missing', reason: 'missing', granularity: 'file',
+      target: { ref: 't1', kind: 'code_file', label: 'src/Retry.java' }, versionId: 'v1', observationId: 'o1', linkedAt: '2026-01-01T00:00:00Z', checkedAt: '2026-02-01T00:00:00Z'
+    };
+    mockApi({ '/v1/profiles/empty/stats': stats(null), '/v1/profiles/empty/freshness': { dependencies: [dependency], nextCursor: null } });
+    renderAt('/p/:profile', '/p/empty', <OverviewPage />);
+
+    expect(await screen.findByText('1 dependency to review')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Review' }));
+    expect(await screen.findByRole('article', { name: 'File: src/Retry.java' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Still true' })).toBeNull();
+  });
 });

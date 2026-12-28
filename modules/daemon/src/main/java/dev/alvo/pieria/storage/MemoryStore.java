@@ -7,6 +7,7 @@ import dev.alvo.pieria.api.response.TemporalValidity;
 import dev.alvo.pieria.domain.ExportRow;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.dispute.Dispute;
+import dev.alvo.pieria.domain.freshness.Dependency;
 import dev.alvo.pieria.domain.graph.Edge;
 import dev.alvo.pieria.domain.graph.Entity;
 import dev.alvo.pieria.domain.graph.GraphCounts;
@@ -1075,6 +1076,50 @@ public interface MemoryStore {
    * sides passing the bound source filter. A cluster memory is touched through the originals its claims rest on.
    */
   default List<Dispute.Notice> openDisputes(Collection<String> memoryIds, TemporalSnapshot snapshot) {
+    return List.of();
+  }
+
+  /**
+   * Records that a current assertion revision of a memory rests on {@code target}, accepting what the target holds now.
+   * The same link made again is returned as it is.
+   *
+   * @throws IllegalArgumentException when the memory is a generated synthesis or would depend on itself
+   * @throws dev.alvo.pieria.domain.error.NotFoundException when the memory or the target does not exist in the profile
+   * @throws dev.alvo.pieria.domain.error.ConflictException when the revision no longer holds, or the target has no
+   *     content to accept
+   */
+  default Dependency.Attached attachDependency(String profileId, String memoryId, String revisionId, Dependency.Target target) {
+    throw new UnsupportedOperationException("attachDependency(...) not implemented");
+  }
+
+  /**
+   * Accepts what the target holds now, points the link at {@code replacement} (only for a relink) or ends it. The memory
+   * itself never changes. Empty after a detach.
+   *
+   * @throws dev.alvo.pieria.domain.error.ConflictException when the link or the target is not as the caller was shown it
+   */
+  default Optional<Dependency> reviewDependency(String profileId, String id, Dependency.Action action, String expectedVersionId,
+                                                String expectedObservationId, Dependency.Target replacement) {
+    throw new UnsupportedOperationException("reviewDependency(...) not implemented");
+  }
+
+  /** The profile's own dependencies whose claim and target are both readable at {@code snapshot}, oldest first. */
+  default List<Dependency> dependencies(String profileId, TemporalSnapshot snapshot) {
+    return List.of();
+  }
+
+  /** As {@link #dependencies(String, TemporalSnapshot)}, for {@code memoryIds} whatever profile each lives in. */
+  default List<Dependency> dependenciesOf(Collection<String> memoryIds, TemporalSnapshot snapshot) {
+    return List.of();
+  }
+
+  /** Things in the profile a memory could depend on, by name; up to {@code limit} of each kind. */
+  default List<Dependency.Target> dependencyTargets(String profileId, String text, int limit) {
+    return List.of();
+  }
+
+  /** What the memory's own provenance and text point at. */
+  default List<Dependency.Target> suggestedDependencyTargets(String profileId, String memoryId, int limit) {
     return List.of();
   }
 

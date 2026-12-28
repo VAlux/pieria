@@ -4,6 +4,11 @@ Design proposal 04 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap
 
 Builds on [code indexing](../../roadmap/shipped/developer-features.md), [documents](../../roadmap/shipped/drop-in-documents.md) and [wiki signatures](../../roadmap/shipped/wiki.md).
 
+> **Implemented** on 2026-12-28; [knowledge freshness](../../roadmap/shipped/knowledge-freshness.md) describes the result.
+> It differs from this design in three ways. State is computed on each read from recorded observations, so there is
+> no worker. Verified provenance is offered as a suggestion, and only a person makes a link. A path has a
+> repository identity derived from its scan folder.
+
 ## User outcome
 
 A decision cites a method that moved. A summary relies on a document that changed. A person

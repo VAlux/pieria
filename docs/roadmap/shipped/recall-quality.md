@@ -32,7 +32,8 @@ context window needs evidence measured in tokens, not in a number of memories.
 - **The budget covers the whole rendered text:** handles, citations, headings and notices. The JSON
   around it is extra, and piece costs may not add up to the total.
 - **An omission is stated, not hidden.** What didn't fit is counted and can be opened by handle.
-- **A disputed claim carries its [conflict notice](unresolved-conflicts.md),** or it is left out.
+- **A disputed claim carries its [conflict notice](unresolved-conflicts.md),** or it is left out. The same goes
+  for a claim whose [support changed](knowledge-freshness.md).
 - **Each call stands alone** unless the caller asks for [only unseen evidence](session-delivery.md).
 
 ## What shipped

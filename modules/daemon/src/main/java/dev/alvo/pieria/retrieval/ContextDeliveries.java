@@ -238,7 +238,8 @@ final class ContextDeliveries implements MemoryStore.RemovalListener {
     var ref = unit.ref();
     String warnings = unit.warnings().stream().map(w -> w.disputeId() + "@" + w.versionId()).sorted().toList().toString();
     return new Key(new Section(ref.memoryId(), digest(ref.scope().ownerId(), unit.normalized())),
-      digest(ref.revisions().toString(), unit.validity(), unit.source(), String.valueOf(unit.citation()), warnings));
+      digest(ref.revisions().toString(), unit.validity(), unit.source(), String.valueOf(unit.citation()), warnings,
+        unit.stale().stream().map(ContextRenderer.Stale::key).sorted().toList().toString()));
   }
 
   private static String digest(String... parts) {

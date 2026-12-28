@@ -7,7 +7,10 @@ import dev.alvo.pieria.domain.code.CodeSymbol;
 import dev.alvo.pieria.domain.code.EdgeConfidence;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Persistence seam for the Phase 13 source-code intelligence substrate. A sibling to
@@ -59,6 +62,25 @@ public interface CodeIndexStore {
    * filled from {@code file} when null.
    */
   void replaceFileIndex(String profileId, CodeFile file, List<CodeSymbol> symbols, List<CodeEdge> edges);
+
+  /** Whether an indexed file also has what a dependency compares. A file indexed before that existed is read once more. */
+  default boolean isObservable(String profileId, String repoRelPath) {
+    return true;
+  }
+
+  /**
+   * Records that {@code repoRelPath} was just read in {@code repository}, changed or not, and what that means for the
+   * dependencies on it. {@code bodyHashes} are by symbol id and only given for a file that was parsed.
+   */
+  default void observeFile(String profileId, String repository, String repoRelPath, Map<String, String> bodyHashes) {
+  }
+
+  /**
+   * Records the end of a complete scan of {@code repository}: {@code read} are the paths it indexed and {@code gone}
+   * confirms that a path does not exist there.
+   */
+  default void observeScan(String profileId, String repository, Set<String> read, Predicate<String> gone) {
+  }
 
   /**
    * FTS over {@code code_symbols_fts}; matched query is sanitized so it cannot raise an FTS error.

@@ -1,0 +1,89 @@
+# Knowledge freshness
+
+- **Status:** shipped, December 2026
+- **Supports:** [M3 Space overview](../m3-space-overview.md), [developer pack](../m0-direction-and-groundwork.md),
+  [context and knowledge quality](../context-and-knowledge-quality.md)
+- **Roadmap:** [README](../README.md)
+
+## Goal
+
+Show which memories rest on something that has changed, what changed and when it was last checked, without
+changing the memory.
+
+## Why
+
+A decision cites a method, and the method is rewritten. The decision may still be right, but nobody knows to
+look. Without a link, an agent repeats it with full confidence.
+
+## Decisions
+
+- **A change never touches the claim.** It isn't revised, forgotten, superseded or ranked differently.
+- **Only a person makes, accepts, moves or removes a link.** Pieria suggests targets from the memory's own
+  citation, source item and file names in its text, and links none of them. No agent tool can review.
+- **A link belongs to one assertion revision.** A correction ends it, and the replacement doesn't inherit it.
+- **State is computed when it is read,** from recorded observations. There is no queue or worker, so an old
+  green badge can't survive a restart or an interrupted run.
+- **Absence needs proof.** Only a scan that read files and found the path gone, an item removed from its
+  source, or a complete read of a document says "missing". A skipped file, a failed run or an empty scan doesn't.
+- **A move is a suggestion.** It is offered when the same content turns up at exactly one other scanned path.
+- **The date is when the content was last confirmed,** not when the link was made or the item was listed.
+- **Only hashes and names are stored,** never source text.
+- **No links, no difference.** Context output stays byte-identical.
+
+## What shipped
+
+| Target | What is compared |
+|---|---|
+| Code file | Content hash, per checkout folder |
+| Code symbol | Signature and body; the whole file when the body has no fingerprint |
+| Source item | Hash of its last fully extracted version |
+| Document part | Hash of the part's text |
+| Another memory | The revision that holds, and its dates |
+
+| State | Meaning |
+|---|---|
+| `current` | Same as when a person last accepted it |
+| `needs_review` | Changed, moved, corrected or no longer distinguishable |
+| `source_missing` | Gone from its source |
+| `unknown` | Not observed, unreadable in the last scan, or a past date with no observation |
+
+- **`/freshness`** lists links to look at, newest first, without a total. `/memories/{id}/dependencies` reads
+  and adds them, `/dependencies/targets` searches or suggests, and `/dependencies/{id}/review` takes
+  `confirm`, `relink` or `detach`. A review names the link and target versions it was shown and gets a 409 if
+  either has changed.
+- **Context** marks an affected claim `needs review` and adds a line saying what changed and when it was
+  checked. It names up to three and counts the rest. The warning is part of the claim's price: if both don't fit, the claim is left out. An
+  [unseen delivery](session-delivery.md) sends a changed warning once.
+- **Console:** memory details have a **Depends on** section, and the overview's "Needs attention" card opens
+  the review list. Past views are read-only.
+
+Forgetting either memory, a document or a source deletes the links to it with their history, at every cutoff.
+
+## Limits
+
+- **A checkout is identified by its folder.** Another clone is another repository, and moving the folder ends
+  the observation of its files.
+- **`POST /code` can't report absence,** because it sends files, not a complete scan.
+- **A rename with edits** shows as missing, with no suggestion.
+- **A deleted file stays in the code index,** so search can still offer it. The next scan reports it missing.
+- **Files indexed before this feature** are read again once by the next scan.
+- **Recall answers and the hook's text block** carry no warning.
+- The audit log keeps the context responses it recorded, including a target's name. Payloads of the freshness
+  and dependency routes are not stored.
+
+## Open work
+
+- Links in the NDJSON export and the CLI.
+- Reviewing changes from sources
+  ([design 07](../../superpowers/specs/2026-12-25-07-source-change-review-design.md)).
+
+## Built in
+
+- [`freshness/`](../../../modules/daemon/src/main/java/dev/alvo/pieria/freshness/),
+  [`domain/freshness/`](../../../modules/daemon/src/main/java/dev/alvo/pieria/domain/freshness/),
+  [`SqliteDependencyStore`](../../../modules/daemon/src/main/java/dev/alvo/pieria/storage/SqliteDependencyStore.java),
+  [`console/src/features/freshness/`](../../../console/src/features/freshness/)
+
+## Design
+
+- [Design 04](../../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md)

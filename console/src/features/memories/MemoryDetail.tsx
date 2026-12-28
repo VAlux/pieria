@@ -11,6 +11,7 @@ import { Markdown } from '../../ui/Markdown';
 import { useToast } from '../../ui/overlay';
 import { MemoryConflicts } from '../conflicts/MemoryConflicts';
 import { CitationChip } from '../documents/CitationChip';
+import { MemoryDependencies } from '../freshness/Dependencies';
 import { MemoryActions } from './MemoryActions';
 import { ValiditySection } from './ValiditySection';
 import { buildVersions, editableRevision } from './validity';
@@ -55,6 +56,8 @@ export function MemoryDetail({ profile, memoryId, preview }: DetailProps) {
     return buildVersions(history.data, memory, now, known);
   }, [history.data, memory, at]);
   const editable = editableRevision(versions);
+  // Only a claim that holds now can be reported or linked.
+  const revisionId = at.asOf || at.knownAsOf ? null : detail.data?.validity?.[0]?.revisionId ?? null;
 
   if (!memoryId) {
     return (
@@ -89,8 +92,8 @@ export function MemoryDetail({ profile, memoryId, preview }: DetailProps) {
 
       <Markdown source={memory.content} className={styles.detailContent} />
 
-      <MemoryConflicts key={memory.id} profile={profile} memory={memory} at={at}
-        revisionId={at.asOf || at.knownAsOf ? null : detail.data?.validity?.[0]?.revisionId ?? null} />
+      <MemoryConflicts key={memory.id} profile={profile} memory={memory} at={at} revisionId={revisionId} />
+      <MemoryDependencies key={`${memory.id}-dependencies`} profile={profile} memory={memory} at={at} revisionId={revisionId} />
 
       <dl className={styles.facts}>
         <dt>Session</dt>

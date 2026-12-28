@@ -9,6 +9,7 @@ import dev.alvo.pieria.config.PieriaProperties;
 import dev.alvo.pieria.domain.ContentId;
 import dev.alvo.pieria.domain.ExportRow;
 import dev.alvo.pieria.domain.dispute.Dispute;
+import dev.alvo.pieria.domain.freshness.Dependency;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.graph.Edge;
@@ -531,6 +532,47 @@ public class SqliteMemoryStore implements MemoryStore {
     return new SqliteDisputeStore(jdbc).reopen(profileId, id, expectedVersionId, reason);
   }
 
+  @Override
+  @Transactional
+  public Dependency.Attached attachDependency(String profileId, String memoryId, String revisionId, Dependency.Target target) {
+    lockWriter();
+    return new SqliteDependencyStore(jdbc).attach(profileId, memoryId, revisionId, target);
+  }
+
+  @Override
+  @Transactional
+  public Optional<Dependency> reviewDependency(String profileId, String id, Dependency.Action action, String expectedVersionId,
+                                               String expectedObservationId, Dependency.Target replacement) {
+    lockWriter();
+    return new SqliteDependencyStore(jdbc).review(profileId, id, action, expectedVersionId, expectedObservationId, replacement);
+  }
+
+  /** The bound source filter over a dependency's claim and over what it rests on. */
+  private static SqliteDependencyStore.Reader dependencyReader() {
+    return new SqliteDependencyStore.Reader(alias -> "1" + sourceClause(alias),
+      source -> !SOURCES.isBound() || SOURCES.get().admits(source));
+  }
+
+  @Override
+  public List<Dependency> dependencies(String profileId, TemporalSnapshot snapshot) {
+    return new SqliteDependencyStore(jdbc).all(profileId, snapshot, dependencyReader());
+  }
+
+  @Override
+  public List<Dependency> dependenciesOf(Collection<String> memoryIds, TemporalSnapshot snapshot) {
+    return new SqliteDependencyStore(jdbc).of(memoryIds, snapshot, dependencyReader());
+  }
+
+  @Override
+  public List<Dependency.Target> dependencyTargets(String profileId, String text, int limit) {
+    return new SqliteDependencyStore(jdbc).search(profileId, text, limit, temporalSnapshot(null, null), dependencyReader());
+  }
+
+  @Override
+  public List<Dependency.Target> suggestedDependencyTargets(String profileId, String memoryId, int limit) {
+    return new SqliteDependencyStore(jdbc).suggest(profileId, memoryId, limit, dependencyReader());
+  }
+
   /** A dispute side under the bound source filter; the dispute store adds the temporal rule itself. */
   private static String disputeSide(String alias) {
     return "1" + sourceClause(alias);
@@ -830,6 +872,7 @@ public class SqliteMemoryStore implements MemoryStore {
   @Transactional
   public void deleteProfile(String profileId) {
     new SqliteDisputeStore(jdbc).deleteProfile(profileId);
+    new SqliteDependencyStore(jdbc).deleteProfile(profileId);
     new dev.alvo.pieria.cluster.SqliteClusterStore(jdbc,this).deleteProfile(profileId);
     new SqliteWikiStore(jdbc, this).deleteProfile(profileId);
     new SqliteSleepStore(jdbc).deleteProfile(profileId);
@@ -1834,6 +1877,7 @@ public class SqliteMemoryStore implements MemoryStore {
       // A forgotten memory must drop out of vector results too.
       deleteEmbedding(memoryId);
       new SqliteImportanceStore(jdbc).deleteForMemory(memoryId);
+      new SqliteDependencyStore(jdbc).forget(memoryId);
       for (String synthesis : new SqliteDisputeStore(jdbc).forget(memoryId)) {
         forgetMemory(profileId, synthesis);
       }

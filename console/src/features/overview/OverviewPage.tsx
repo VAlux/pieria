@@ -6,6 +6,7 @@ import type { ProfileStats } from '../../api/types';
 import { errorMessage } from '../../api/client';
 import { listClusters } from '../../api/clusters';
 import { listConflicts } from '../../api/conflicts';
+import { listFreshness } from '../../api/freshness';
 import { exportProfile } from '../../api/profiles';
 import { qk, useMemorySearch, useStats, useStatus } from '../../api/queries';
 import { listTasks, retryTask } from '../../api/tasks';
@@ -18,6 +19,7 @@ import { Icon } from '../../ui/icons';
 import { DisabledHint, useToast } from '../../ui/overlay';
 import { clientLabel, statusBadge } from '../activity/labels';
 import { ConflictDrawer } from '../conflicts/ConflictDrawer';
+import { FreshnessDrawer } from '../freshness/Dependencies';
 import { useProfile } from '../shell/context';
 import styles from './overview.module.css';
 
@@ -197,6 +199,8 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
   const wiki = useQuery({ queryKey: qk.wikiStatus(profile), queryFn: ({ signal }) => wikiStatus(profile, signal), retry: false });
   const [comparing, setComparing] = useState(false);
   const conflicts = useQuery({ queryKey: qk.conflicts(profile, { state: 'open' }), queryFn: ({ signal }) => listConflicts(profile, { state: 'open' }, signal), retry: false });
+  const [reviewing, setReviewing] = useState(false);
+  const freshness = useQuery({ queryKey: qk.freshness(profile), queryFn: ({ signal }) => listFreshness(profile, {}, signal), retry: false });
   const clusters = useQuery({ queryKey: qk.clusters(profile, 'any'), queryFn: ({ signal }) => listClusters(profile, undefined, signal), retry: false });
 
   const retry = useMutation({
@@ -218,10 +222,11 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
 
   const failed = failures.data?.events ?? [];
   const disputed = conflicts.data?.conflicts.length ?? 0;
+  const affected = freshness.data?.dependencies.length ?? 0;
   const w = wiki.data;
   const wikiNeeds = w && w.enabled && (w.current + w.stale === 0 || w.stale > 0);
   const noClusters = clusters.isSuccess && clusters.data.length === 0 && memoryCount > 0;
-  const count = failed.length + (wikiNeeds ? 1 : 0) + (noClusters ? 1 : 0) + (disputed > 0 ? 1 : 0);
+  const count = failed.length + (wikiNeeds ? 1 : 0) + (noClusters ? 1 : 0) + (disputed > 0 ? 1 : 0) + (affected > 0 ? 1 : 0);
 
   return (
     <Card>
@@ -261,6 +266,18 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
         </div>
       )}
       {comparing && <ConflictDrawer profile={profile} filter={{ state: 'open' }} onClose={() => setComparing(false)} />}
+
+      {affected > 0 && (
+        <div className={`${styles.alert} ${styles.alertWarn}`}>
+          <Icon name="alert" size={18} strokeWidth={2} className={styles.alertIcon} />
+          <div className={styles.alertBody}>
+            <strong>{freshness.data?.nextCursor ? `More than ${affected} dependencies to review` : plural(affected, 'dependency to review', 'dependencies to review')}</strong>
+            <span>Something these memories rest on changed or is gone. The memories stay as they are until you decide.</span>
+          </div>
+          <Button size="sm" aria-haspopup="dialog" onClick={() => setReviewing(true)}>Review</Button>
+        </div>
+      )}
+      {reviewing && <FreshnessDrawer profile={profile} onClose={() => setReviewing(false)} />}
 
       {wikiNeeds && w && (
         <div className={`${styles.alert} ${styles.alertWarn}`}>

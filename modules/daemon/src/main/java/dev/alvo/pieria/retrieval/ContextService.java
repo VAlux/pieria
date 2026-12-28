@@ -5,7 +5,10 @@ import dev.alvo.pieria.api.response.ContextResponse;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.RecallResponse.TemporalContext;
 import dev.alvo.pieria.api.response.TemporalValidity;
+import dev.alvo.pieria.dispute.DisputeText;
 import dev.alvo.pieria.domain.dispute.Dispute;
+import dev.alvo.pieria.domain.freshness.Dependency;
+import dev.alvo.pieria.domain.freshness.Dependency.Reason;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryCitations;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
@@ -18,12 +21,14 @@ import dev.alvo.pieria.retrieval.ContextHandles.Reference;
 import dev.alvo.pieria.retrieval.ContextHandles.Scope;
 import dev.alvo.pieria.retrieval.ContextRenderer.Counterpart;
 import dev.alvo.pieria.retrieval.ContextRenderer.Packed;
+import dev.alvo.pieria.retrieval.ContextRenderer.Stale;
 import dev.alvo.pieria.retrieval.ContextRenderer.Unit;
 import dev.alvo.pieria.retrieval.ContextRenderer.Warning;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -33,6 +38,8 @@ import java.util.function.Function;
 
 @Service
 public class ContextService {
+  /** How many changed dependencies a claim names. It is delivered with its warning or not at all, so the rest are counted. */
+  private static final int NAMED = 3;
   private final MemoryStore store;
   private final RetrievalService retrieval;
   private final ContextHandles handles;
@@ -61,8 +68,9 @@ public class ContextService {
     var terms = ContextUnits.terms(request.query());
     var owners = new HashMap<String, Scope>();
     List<Unit> units = new ArrayList<>();
-    var disputes = store.atSourceFilter(filter, () -> store.openDisputes(
-      evidence.result().candidates().stream().map(c -> c.memory().id()).toList(), snapshot));
+    var ids = evidence.result().candidates().stream().map(c -> c.memory().id()).toList();
+    var disputes = store.atSourceFilter(filter, () -> store.openDisputes(ids, snapshot));
+    var dependencies = store.atSourceFilter(filter, () -> store.dependenciesOf(ids, snapshot));
     for (var candidate : evidence.result().candidates()) {
       String owner = candidate.ownerProfile() == null ? name : candidate.ownerProfile();
       Scope scope = owners.computeIfAbsent(owner, key -> store.findProfile(key)
@@ -73,7 +81,7 @@ public class ContextService {
       var memory = candidate.memory();
       var validity = store.selectedValidity(memory.id(), snapshot);
       if (validity.isEmpty()) continue;
-      var parts = units(scope, memory, validity, candidate.source(), disputes);
+      var parts = units(scope, memory, validity, candidate.source(), disputes, dependencies);
       if (parts.size() > 1 && !terms.isEmpty()) {
         // Compute each overlap once. Stable sorting keeps ties in source order.
         var relevance = new HashMap<String, Integer>();
@@ -82,7 +90,7 @@ public class ContextService {
       }
       units.addAll(parts);
     }
-    Function<List<Unit>, Packed> pack = chosen -> renderer.pack(chosen, temporal(snapshot), request.tokenBudget());
+    Function<List<Unit>, Packed> pack = chosen -> renderer.pack(chosen, temporal(snapshot, dependencies), request.tokenBudget());
     // An unknown profile has no scope and no units, and nothing to remember.
     if (!unseen || evidence.scope() == null) {
       var response = pack.apply(units).response();
@@ -125,13 +133,14 @@ public class ContextService {
     if (!scope.filter().admits(origin, derivation)) throw ContextHandles.hidden();
 
     var disputes = store.atSourceFilter(scope.filter(), () -> store.openDisputes(List.of(memory.id()), scope.snapshot()));
-    var parts = units(scope, memory, validity, "expanded", disputes);
+    var dependencies = store.atSourceFilter(scope.filter(), () -> store.dependenciesOf(List.of(memory.id()), scope.snapshot()));
+    var parts = units(scope, memory, validity, "expanded", disputes, dependencies);
     int index = ref.index();
     if (index >= parts.size()) throw ContextHandles.hidden();
     List<Unit> adjacent = new ArrayList<>();
     if (index > 0) adjacent.add(neighbor(parts.get(index - 1), "previous"));
     if (index + 1 < parts.size()) adjacent.add(neighbor(parts.get(index + 1), "next"));
-    return renderer.expand(request.handle(), parts.get(index), adjacent, temporal(scope.snapshot()), request.tokenBudget());
+    return renderer.expand(request.handle(), parts.get(index), adjacent, temporal(scope.snapshot(), dependencies), request.tokenBudget());
   }
 
   private static boolean blank(String value) {
@@ -140,7 +149,7 @@ public class ContextService {
 
   private static Unit neighbor(Unit unit, String reason) {
     return new Unit(unit.ref(), unit.body(), unit.source(), unit.citation(), reason, unit.partial(), unit.warnings(),
-      unit.validity());
+      unit.stale(), unit.validity());
   }
 
   private static List<String> revisions(List<TemporalValidity> validity) {
@@ -158,9 +167,26 @@ public class ContextService {
     }).toList();
   }
 
+  /** What the memory rests on that a person should look at again, worst first. The claim itself may still be true. */
+  private static List<Stale> stale(Memory memory, List<Dependency> dependencies) {
+    var found = dependencies.stream().filter(d -> d.claim().memoryId().equals(memory.id()) && d.state().affected())
+      .sorted(Comparator.comparing(Dependency::state)).map(d -> new Stale(d.id(),
+        d.id() + "@" + d.versionId() + ":" + d.reason().wire(),
+        "! Needs review: it depends on " + d.target().noun() + " " + DisputeText.quote(d.target().label()) + ", which "
+          + d.reason().phrase() + " (checked " + d.checkedAt().atZone(ZoneOffset.UTC).toLocalDate() + "). It may still be true."))
+      .toList();
+    if (found.size() <= NAMED) return found;
+    var rest = found.subList(NAMED, found.size());
+    var result = new ArrayList<>(found.subList(0, NAMED));
+    result.add(new Stale(memory.id(), rest.stream().map(Stale::key).sorted().toList().toString(),
+      "! And " + rest.size() + " more of what it depends on."));
+    return result;
+  }
+
   private List<Unit> units(Scope scope, Memory memory, List<TemporalValidity> validity, String reason,
-                           List<Dispute.Notice> disputes) {
+                           List<Dispute.Notice> disputes, List<Dependency> dependencies) {
     var warnings = warnings(scope, memory, disputes);
+    var stale = stale(memory, dependencies);
     String payload = memory.type() == MemoryType.CLUSTER ? memory.payload() : validity.getFirst().sourcePayload();
     String label = MemoryOrigins.label(payload).orElse("own");
     var citation = MemoryCitations.parse(payload).orElse(null);
@@ -170,12 +196,16 @@ public class ContextService {
     List<Unit> result = new ArrayList<>();
     for (int i = 0; i < parts.size(); i++) {
       var ref = new Reference(scope, memory.id(), revisions, i);
-      result.add(new Unit(ref, parts.get(i), label, citation, reason, parts.size() > 1, warnings, holds));
+      result.add(new Unit(ref, parts.get(i), label, citation, reason, parts.size() > 1, warnings, stale, holds));
     }
     return result;
   }
 
-  private TemporalContext temporal(TemporalSnapshot snapshot) {
-    return new TemporalContext(snapshot.asOf(), snapshot.knownAsOf(), snapshot.sequence(), snapshot.limitations());
+  private TemporalContext temporal(TemporalSnapshot snapshot, List<Dependency> dependencies) {
+    var limitations = new ArrayList<>(snapshot.limitations());
+    if (dependencies.stream().anyMatch(d -> d.reason() == Reason.HISTORY)) {
+      limitations.add("What some of these memories depend on cannot be checked for that date.");
+    }
+    return new TemporalContext(snapshot.asOf(), snapshot.knownAsOf(), snapshot.sequence(), List.copyOf(limitations));
   }
 }

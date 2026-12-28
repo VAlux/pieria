@@ -13,6 +13,7 @@ import org.flywaydb.core.Flyway;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 
@@ -25,6 +26,7 @@ public final class DisputeFixture implements AutoCloseable {
   public static final String PAYLOAD = MemoryOrigins.withOrigin("{}", new IngestOrigin("jira-a", "jira", "ACME-1", null));
 
   private final HikariDataSource dataSource = new HikariDataSource();
+  public final PlatformTransactionManager transactions;
   public final JdbcClient jdbc;
   public final MemoryStore store;
   public final String profile;
@@ -34,9 +36,10 @@ public final class DisputeFixture implements AutoCloseable {
     dataSource.setMaximumPoolSize(4);
     dataSource.setConnectionInitSql("PRAGMA journal_mode=WAL");
     Flyway.configure().dataSource(dataSource).load().migrate();
+    transactions = new DataSourceTransactionManager(dataSource);
     jdbc = JdbcClient.create(dataSource);
     ProxyFactory proxy = new ProxyFactory(new SqliteMemoryStore(jdbc));
-    proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(dataSource), new AnnotationTransactionAttributeSource()));
+    proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
     store = (MemoryStore) proxy.getProxy();
     profile = store.getOrCreateProfile("work").id();
     jdbc.sql("INSERT INTO harvest_sources(id,profile_id,harvester_id,config_json,mode,interval_seconds,status,next_run_at,created_at,synthesis) VALUES(?,?,?,?,?,?,?,?,?,?)")
