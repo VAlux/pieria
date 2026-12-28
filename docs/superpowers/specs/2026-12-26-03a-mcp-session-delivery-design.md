@@ -2,6 +2,9 @@
 
 Design proposal 03a, a follow-up to [03](2026-12-25-03-session-delivery-design.md) · 2026-12-26 · [Series and shared rules](../../roadmap/context-and-knowledge-quality.md)
 
+**On hold** since 2026-12-28: the [check before building](#result-of-the-check-2026-12-28) didn't show a clear saving,
+and real usage hasn't been measured yet.
+
 Builds on [session delivery](../../roadmap/shipped/session-delivery.md). Doesn't need designs 04–09.
 Covers explicit MCP `context` calls only. Pushing context to an agent stays in [09](2026-12-25-09-file-context-design.md).
 
@@ -95,7 +98,35 @@ Replay recorded multi-turn sessions through the shipped `POST /context`, once wi
 `unseen`. Compare the repeated tokens saved with the added schema tokens per session. Stop if the saving
 doesn't clearly exceed the cost. This needs a small script, not all of [05](2026-12-25-05-context-evaluation-design.md).
 
-Then prove with a real Claude Code session, since the documentation doesn't settle them:
+### Result of the check, 2026-12-28
+
+Real sessions were not replayed. The machine used for this check doesn't run Pieria, so its session files hold no
+Pieria calls, which says nothing about real use. As a stand-in, the facts that come with LoCoMo were stored as memories, and
+`context` was asked four questions per window with the default settings. Questions were either about the same
+dialogue session (related) or picked at random. There were 80 windows of each kind, with full-text search only.
+
+| Four questions in one window | Related | Random |
+|---|---|---|
+| Tokens per complete answer | 297 | 303 |
+| Repeated tokens | 17.9% (213 per window) | 8.9% (108 per window) |
+| Required evidence held, complete and unseen answers | 46.3%, 46.3% | 50.1%, 50.1% |
+
+- **The saving is small and depends on use.** The two arguments cost 31 tokens in every request. In a
+  24-request session, the median of the 22 recorded Claude Code sessions that have model requests, four evenly spaced
+  related questions save roughly twice what the arguments cost. Four unrelated ones cost slightly more
+  than they save, and a session with fewer calls loses.
+- **Leaving evidence out brought in nothing new.** Results were identical at 500, 1,500 and 4,000 tokens, because
+  the budget never filled. Each search channel returns at most 10 candidates (`channel-limit`), and suppression
+  happens after that. Long memories and documents can still fill a budget; these short facts can't.
+- **Not covered:** vector search, which adds candidates, and real agent sessions.
+
+Next, count `recall` and `context` calls per session on a machine that runs Pieria all the time. Take this up again
+if several calls per window are common. Before that, let an unseen
+request look further down the ranking when it leaves candidates out, or the freed budget stays empty.
+
+### Still to prove
+
+Prove with a real Claude Code session, since the documentation doesn't settle them:
 
 - `PreToolUse` and `PostToolUse` carry the same `tool_use_id` for one MCP call.
 - `agent_id` is absent in the main conversation, including one started with `--agent`.

@@ -175,7 +175,7 @@ The [context and knowledge quality series](context-and-knowledge-quality.md) lis
 in agreed priority order. Design 01, [token-budgeted context](shipped/recall-quality.md), design 02,
 [unresolved conflicts](shipped/unresolved-conflicts.md), and design 03,
 [session delivery](shipped/session-delivery.md), have shipped. Designs 04–09 remain proposals.
-So does a follow-up to design 03, [session delivery for MCP agents](../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md).
+A follow-up to design 03, [session delivery for MCP agents](../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md), is on hold.
 
 - **LoCoMo stays as a regression guard.** The [LoCoMo harness](../../modules/eval/README.md) checks
   that conversational memory doesn't get worse.
