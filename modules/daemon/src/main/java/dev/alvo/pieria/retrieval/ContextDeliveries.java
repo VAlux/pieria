@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Which evidence each agent's context window has already received, kept in memory only. Losing any of it repeats
@@ -81,6 +82,17 @@ final class ContextDeliveries implements MemoryStore.RemovalListener {
 
   ContextDeliveries(Clock clock) {
     this.clock = clock;
+  }
+
+  /** How many memories this window has at least part of, counting those being handed over right now. */
+  int held(Window window) {
+    Partition partition = open(window);
+    synchronized (partition) {
+      expireClaims(partition);
+      return (int) Stream.concat(partition.acknowledged.keySet().stream(),
+          partition.claims.values().stream().flatMap(claim -> claim.keys.stream()).map(Key::section))
+        .map(Section::memoryId).distinct().count();
+    }
   }
 
   /** Packs the units this window has not received and claims the ones that made it into the text. */

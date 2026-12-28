@@ -442,4 +442,44 @@ class ContextApiTests {
     assertThat(unseen("quartz").pieces()).hasSize(1);
     assertThat(unseen("quartz", "sessionId", "s2").deliveryStatus()).isEqualTo("all_seen");
   }
+
+  /** More matches than one search channel returns, which is 10 here. */
+  private void putManyMatches() {
+    for (int i = 0; i < 26; i++) put(root, "Quartz " + "note ".repeat(i % 3) + (char) ('a' + i) + (char) ('a' + i), null);
+  }
+
+  @Test
+  void seenEvidenceDoesNotUseUpTheSearch() throws Exception {
+    putManyMatches();
+    String all = "{\"query\":\"quartz\"}";
+    String before = withoutHandles(read(all).text());
+    var first = unseen("quartz");
+    assertThat(withoutHandles(first.text())).as("a window with no history reads as before").isEqualTo(before);
+    assertThat(first.pieces()).hasSize(10);
+
+    var lines = new HashSet<>(withoutHandles(first.text()).lines().toList());
+    // Another request while the first ten are only claimed already looks past them.
+    var second = unseen("quartz");
+    assertThat(second.pieces()).hasSize(10);
+    ack(first);
+    ack(second);
+    lines.addAll(withoutHandles(second.text()).lines().toList());
+    var third = unseen("quartz");
+    assertThat(third.pieces()).hasSize(6);
+    ack(third);
+    lines.addAll(withoutHandles(third.text()).lines().toList());
+    assertThat(lines).hasSize(26);
+    assertThat(unseen("quartz").deliveryStatus()).isEqualTo("all_seen");
+
+    assertThat(withoutHandles(read(all).text())).as("a complete answer is unaffected").isEqualTo(before);
+    assertThat(unseen("quartz", "generation", "w2").pieces()).hasSize(10);
+  }
+
+  @Test
+  void aReleasedClaimIsOfferedAgainAheadOfDeeperMatches() throws Exception {
+    putManyMatches();
+    var first = unseen("quartz");
+    settle(delete("/v1/profiles/work/context/deliveries/" + first.deliveryId()));
+    assertThat(withoutHandles(unseen("quartz").text())).isEqualTo(withoutHandles(first.text()));
+  }
 }

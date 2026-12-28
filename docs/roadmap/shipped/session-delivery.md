@@ -49,6 +49,11 @@ details that would have been new.
 - **What counts as one window:** profile, client and harness (from the `X-Pieria-*` headers), worktree,
   session, subagent, generation, source filter, the set of profiles read, and any explicit time. The
   default "now" moves on inside one window.
+- **Looking further.** Evidence is left out after ranking, so each search channel returns as many extra
+  candidates as the window holds memories (`channel-limit` plus that number, up to 100). A window without
+  history reads exactly like a complete answer. Later answers fill the budget with new, weaker matches: a
+  caller who wants short answers sets a small budget
+  ([measurement](../../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md#after-the-ranking-fix)).
 - **Concurrency.** Packing runs unlocked and is repeated under the window's own lock only when another
   request got in between, so two requests never claim the same piece.
 - **Limits:** 1,000 windows, 2,000 pieces each, least recently used out first; a window idle for 24 hours is
@@ -63,13 +68,11 @@ details that would have been new.
   compacted, and a tool result has no confirmation. Guessing either could hide evidence from an agent that
   lost it.
 - A passage repeated word for word in one memory counts as one piece.
-- **Freed budget can stay empty.** Each search channel returns at most 10 candidates, and evidence is left out
-  after that. With short memories, a second answer is then shorter, not richer
-  ([measurement](../../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md#result-of-the-check-2026-12-28)).
+- **Looking further has an end.** A search channel never returns more than 100 candidates, so a window that
+  already holds about 90 matches of one query can be told `all_seen` while weaker matches remain.
 
 ## Open work
 
-- Looking further down the ranking when an unseen request leaves candidates out.
 - Unseen delivery for the MCP tool, with Claude Code's hooks naming the window and confirming the handoff
   ([design 03a](../../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md), on hold).
 - Pushing context as files come into scope

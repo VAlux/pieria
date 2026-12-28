@@ -121,8 +121,21 @@ dialogue session (related) or picked at random. There were 80 windows of each ki
 - **Not covered:** vector search, which adds candidates, and real agent sessions.
 
 Next, count `recall` and `context` calls per session on a machine that runs Pieria all the time. Take this up again
-if several calls per window are common. Before that, let an unseen
-request look further down the ranking when it leaves candidates out, or the freed budget stays empty.
+if several calls per window are common.
+
+### After the ranking fix
+
+The empty budget is fixed: an unseen request now makes each channel return as many extra candidates as the window
+already holds. The same questions on the first four LoCoMo conversations, 32 windows of each kind, budget 1,500:
+
+| | Complete | Unseen, fixed |
+|---|---|---|
+| Related: evidence held, tokens per answer | 48.0%, 291 | 59.7%, 720 |
+| Random: evidence held, tokens per answer | 54.1%, 296 | 60.7%, 774 |
+
+Nothing is repeated, and the extra evidence comes from longer answers. At a budget of 500, related questions hold
+56.1% with 432 tokens. So unseen delivery now buys evidence, not shorter answers. This needs weighing again if
+03a is taken up, because the saving calculated above no longer applies.
 
 ### Still to prove
 

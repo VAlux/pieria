@@ -11,6 +11,7 @@ import dev.alvo.pieria.domain.memory.MemoryCitations;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.SourceFilter;
+import dev.alvo.pieria.domain.profile.ProfileScope;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.retrieval.ContextDeliveries.Window;
 import dev.alvo.pieria.retrieval.ContextHandles.Reference;
@@ -54,7 +55,8 @@ public class ContextService {
       throw new IllegalArgumentException("unseen delivery requires a sessionId and a generation");
     }
     var filter = SourceFilter.of(request.includeSources(), request.excludeSources());
-    var evidence = retrieval.contextEvidence(name, request.query(), request.asOf(), request.knownAsOf(), filter);
+    var evidence = retrieval.contextEvidence(name, request.query(), request.asOf(), request.knownAsOf(), filter,
+      (scope, at) -> unseen ? deliveries.held(window(request, client, filter, scope, at)) : 0);
     var snapshot = evidence.result().snapshot();
     var terms = ContextUnits.terms(request.query());
     var owners = new HashMap<String, Scope>();
@@ -86,10 +88,14 @@ public class ContextService {
       var response = pack.apply(units).response();
       return unseen ? response.withDelivery(null, "no_match", null) : response;
     }
-    var window = new Window(evidence.scope().primaryId(), client, request.worktree(), request.sessionId(),
-      request.subagent(), request.generation(), filter, Set.copyOf(evidence.scope().ids()),
+    return deliveries.deliver(window(request, client, filter, evidence.scope(), snapshot), units, pack);
+  }
+
+  private static Window window(ContextRequest request, String client, SourceFilter filter, ProfileScope scope,
+                               TemporalSnapshot snapshot) {
+    return new Window(scope.primaryId(), client, request.worktree(), request.sessionId(), request.subagent(),
+      request.generation(), filter, Set.copyOf(scope.ids()),
       request.asOf() == null ? null : snapshot.asOf(), request.knownAsOf() == null ? null : snapshot.knownAsOf());
-    return deliveries.deliver(window, units, pack);
   }
 
   /** Records that a delivery reached its client, or that it did not. Anything that cannot be matched is ignored. */

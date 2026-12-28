@@ -255,18 +255,32 @@ public class RetrievalService {
   public RecallResult recall(String profileName, String query, int limit, boolean debug, RecallMode requestMode,
                              boolean excludeCodeDerived, String asOf, String knownAsOf, SourceFilter sourceFilter) {
     return retrieve(profileName, query, limit, debug, requestMode, excludeCodeDerived, asOf, knownAsOf,
-      sourceFilter, false).result();
+      sourceFilter, null).result();
   }
 
   record ScopedResult(RecallResult result, ProfileScope scope) {}
 
-  ScopedResult contextEvidence(String profileName, String query, String asOf, String knownAsOf, SourceFilter filter) {
-    return retrieve(profileName, query, 100, false, RecallMode.EVIDENCE, false, asOf, knownAsOf, filter, true);
+  private static final int CONTEXT_CANDIDATES = 100;
+
+  /** How many memories the reader already has, asked once the profiles and the snapshot to read are known. */
+  @FunctionalInterface
+  interface AlreadyHeld {
+    int count(ProfileScope scope, TemporalSnapshot snapshot);
+  }
+
+  /**
+   * The evidence a context request chooses from. The caller drops what the reader already has after ranking, so every
+   * channel returns that many more: it cannot spend its whole limit on evidence that is then left out.
+   */
+  ScopedResult contextEvidence(String profileName, String query, String asOf, String knownAsOf, SourceFilter filter,
+                               AlreadyHeld held) {
+    return retrieve(profileName, query, CONTEXT_CANDIDATES, false, RecallMode.EVIDENCE, false, asOf, knownAsOf, filter, held);
   }
 
   private ScopedResult retrieve(String profileName, String query, int limit, boolean debug, RecallMode requestMode,
                                 boolean excludeCodeDerived, String asOf, String knownAsOf, SourceFilter sourceFilter,
-                                boolean forContext) {
+                                AlreadyHeld held) {
+    boolean forContext = held != null;
     var snapshot = store.temporalSnapshot(asOf, knownAsOf);
     long totalStart = System.nanoTime();
 
@@ -314,9 +328,13 @@ public class RetrievalService {
         profileName, embeddingDimensions(embeddings.value().query()), embeddingDimensions(embeddings.value().hyde()),
         embeddings.millis());
 
+      int channelLimit = pipeline.channelLimit();
+      if (forContext) {
+        channelLimit = Math.max(channelLimit, Math.min(CONTEXT_CANDIDATES, channelLimit + held.count(scope, snapshot)));
+      }
       RetrievalContext context = new RetrievalContext(
         profile.id(), query, analysis.value(),
-        embeddings.value().query(), embeddings.value().hyde(), pipeline.channelLimit())
+        embeddings.value().query(), embeddings.value().hyde(), channelLimit)
         .withTemporal(snapshot).withSourceFilter(sourceFilter).withProfileScope(scope);
 
       List<ChannelDiagnostics> channelDiagnostics = new ArrayList<>();

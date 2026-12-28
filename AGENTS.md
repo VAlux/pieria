@@ -189,7 +189,9 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   is the section plus a digest of all the reader relies on, and only the last state seen is kept, so
   anything new shown with a claim (as freshness warnings will be) must join that digest. The caller names
   the window with `generation`, because the daemon cannot see a compaction. MCP `context` stays stateless
-  for the same reason. No storage, model or transport call may run under a partition's lock. See
+  for the same reason. No storage, model or transport call may run under a partition's lock. Seen evidence
+  is dropped after ranking, so retrieval widens every channel by the number of memories the window holds;
+  with none held, retrieval must stay identical to a complete request. See
   `docs/roadmap/shipped/session-delivery.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
