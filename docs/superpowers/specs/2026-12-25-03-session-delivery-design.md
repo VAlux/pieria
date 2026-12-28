@@ -3,7 +3,7 @@
 Design 03 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap/context-and-knowledge-quality.md)
 
 **Implemented** on 2026-12-26 in [Session delivery](../../roadmap/shipped/session-delivery.md). MCP stays
-stateless, which this design allows. References to later designs describe extension points for those phases.
+stateless, which this design allows; [03a](2026-12-26-03a-mcp-session-delivery-design.md) proposes a way to change that. References to later designs describe extension points for those phases.
 
 Depends on [01](2026-12-25-01-context-budget-design.md) and [02](2026-12-25-02-unresolved-conflicts-design.md). Applies to context delivery only.
 

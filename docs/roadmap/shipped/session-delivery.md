@@ -66,8 +66,10 @@ details that would have been new.
 
 ## Open work
 
-- A harness integration that knows the window, starting with
-  [design 09](../../superpowers/specs/2026-12-25-09-file-context-design.md).
+- Unseen delivery for the MCP tool, with Claude Code's hooks naming the window and confirming the handoff
+  ([design 03a](../../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md), proposed).
+- Pushing context as files come into scope
+  ([design 09](../../superpowers/specs/2026-12-25-09-file-context-design.md)).
 - Freshness warnings as part of a claim's state
   ([design 04](../../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md)).
 - Measuring repeat cost ([design 05](../../superpowers/specs/2026-12-25-05-context-evaluation-design.md)).
