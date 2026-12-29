@@ -134,4 +134,24 @@ class TreeSitterJavaParserTests {
       engine.close();
     }
   }
+
+  private static boolean complete(String source) {
+    TreeSitterEngine engine = engine(true);
+    try {
+      assumeTrue(engine.supports("java"), "Tree-sitter engine unavailable");
+      return new TreeSitterCodeParser(engine).parse(new CodeParser.ParseInput("A.java", "java", source)).complete();
+    } finally {
+      engine.close();
+    }
+  }
+
+  @Test
+  void aSyntaxErrorMakesTheResultIncomplete() {
+    assertThat(complete("class A { void a() { ")).isFalse();
+  }
+
+  @Test
+  void aValidFileIsComplete() {
+    assertThat(complete(FIXTURE)).isTrue();
+  }
 }

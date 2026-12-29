@@ -75,6 +75,10 @@ public interface CodeIndexStore {
   default void observeFile(String profileId, String repository, String repoRelPath, Map<String, String> bodyHashes) {
   }
 
+  /** Keeps what the last parse of a file showed; it is not {@code complete} when a syntax error may have hidden symbols. */
+  default void recordParse(String profileId, String repoRelPath, boolean complete) {
+  }
+
   /**
    * Records the end of a complete scan of {@code repository}: {@code read} are the paths it indexed and {@code gone}
    * confirms that a path does not exist there.

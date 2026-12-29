@@ -11,14 +11,15 @@ import java.util.List;
  * the request opted into debug, an optional {@link RecallDebug} block carries candidate provenance,
  * the deterministic temporal facts, and per-channel diagnostics. {@code answeredBy} names the model
  * that wrote the answer, and is omitted when no synthesis ran. {@code conflicts} warns of open
- * conflicts touching the returned memories. The conflicts, codeEvidence and debug
- * blocks are omitted from the JSON when {@code null} so default responses stay concise.
+ * conflicts touching the returned memories, and {@code freshness} of what they rest on that changed
+ * since a person accepted it. The conflicts, freshness, codeEvidence and debug blocks are omitted from the JSON when {@code null} so default responses stay concise.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record RecallResponse(String answer, List<MemoryResponse> memories,
                              List<CodeEvidence> codeEvidence, RecallDebug debug, TemporalContext temporal,
                              Timings timings, List<MemorySource> sources, List<ChannelSummary> channels,
-                             GeneratedBy answeredBy, List<ConflictResponse.Notice> conflicts) {
+                             GeneratedBy answeredBy, List<ConflictResponse.Notice> conflicts,
+                             List<DependencyResponse> freshness) {
 
   public record TemporalContext(Instant asOf, Instant knownAsOf, long snapshotSequence,
                                 List<String> limitations) {}
@@ -47,7 +48,7 @@ public record RecallResponse(String answer, List<MemoryResponse> memories,
 
   public RecallResponse(String answer, List<MemoryResponse> memories, List<CodeEvidence> codeEvidence, RecallDebug debug,
                         TemporalContext temporal) {
-    this(answer, memories, codeEvidence, debug, temporal, null, null, null, null, null);
+    this(answer, memories, codeEvidence, debug, temporal, null, null, null, null, null, null);
   }
 
   public RecallResponse(String answer, List<MemoryResponse> memories, List<CodeEvidence> codeEvidence, RecallDebug debug) {

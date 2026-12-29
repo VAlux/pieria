@@ -413,7 +413,9 @@ public class RetrievalService {
         timings.temporalMs(), timings.synthesisMs(), timings.totalMs());
       return new ScopedResult(new RecallResult(answer.value(), temporalCandidates(fused.value(), snapshot), temporal.value(), evidence,
         diagnostics, snapshot, timings, channelDiagnostics,
-        answer.value() == null ? null : answeredBy(inferenceUsage), disputes), scope);
+        answer.value() == null ? null : answeredBy(inferenceUsage), disputes,
+        store.atSourceFilter(sourceFilter, () -> store.dependenciesOf(
+          fused.value().stream().map(c -> c.memory().id()).filter(Objects::nonNull).toList(), snapshot))), scope);
 
     } finally {
       usageBinding.close();

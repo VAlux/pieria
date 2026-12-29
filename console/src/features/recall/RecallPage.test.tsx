@@ -58,3 +58,23 @@ it('labels a derived recall result with its sources', async () => {
 
   expect(await screen.findByText('derived from: untrusted · jira · eng, untrusted · doc-1')).toBeInTheDocument();
 });
+
+it('marks a memory whose support changed', async () => {
+  const dependency = (state: string, label: string) => ({
+    id: label, profile: 'p', memoryId: 'm1', revisionId: 'r1', memory: 'We retry twice', state, reason: 'changed', granularity: 'file',
+    target: { ref: label, kind: 'code_file', label }, versionId: 'v1', observationId: 'o1', linkedAt: '2026-01-01T00:00:00Z'
+  });
+  mockApi({
+    '/v1/profiles/p/recall': {
+      answer: null,
+      memories: [{ id: 'm1', type: 'fact', content: 'We retry twice' }, { id: 'm2', type: 'fact', content: 'We log failures' }],
+      freshness: [dependency('source_missing', 'src/Retry.java')]
+    }
+  });
+  renderAt('/p/:profile/recall', '/p/p/recall?q=retry', <RecallPage />);
+
+  fireEvent.click(screen.getByRole('button', { name: /ask/i }));
+
+  expect(await screen.findAllByText('source missing')).toHaveLength(1);
+  expect(screen.getByText(/depends on src\/Retry\.java/)).toBeInTheDocument();
+});

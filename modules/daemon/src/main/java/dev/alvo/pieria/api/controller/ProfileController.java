@@ -32,8 +32,10 @@ import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.api.response.TaskSubmitResponse;
 import dev.alvo.pieria.api.response.TopicKeyListResponse;
 import dev.alvo.pieria.api.conversion.ConflictResponseConverter;
+import dev.alvo.pieria.api.conversion.DependencyResponseConverter;
 import dev.alvo.pieria.domain.ExportRow;
 import dev.alvo.pieria.domain.dispute.Dispute;
+import dev.alvo.pieria.domain.freshness.Dependency;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryOrigins;
 import dev.alvo.pieria.domain.memory.SourceFilter;
@@ -56,6 +58,7 @@ import dev.alvo.pieria.profile.ProfileService;
 import dev.alvo.pieria.profile.ProfileStatsService;
 import dev.alvo.pieria.profile.ProfileStatsService.ProfileStatsView;
 import dev.alvo.pieria.dispute.DisputeText;
+import dev.alvo.pieria.freshness.DependencyText;
 import dev.alvo.pieria.retrieval.RecallResult;
 import dev.alvo.pieria.retrieval.RecallTimings;
 import dev.alvo.pieria.retrieval.RetrievalService;
@@ -151,7 +154,8 @@ public class ProfileController {
   /**
    * Render fused recall candidates as a compact, injection-ready text block; empty string when none.
    */
-  private static String renderContextBlock(String profile, List<RecallCandidate> candidates, List<Dispute.Notice> disputes) {
+  private static String renderContextBlock(String profile, List<RecallCandidate> candidates, List<Dispute.Notice> disputes,
+                                           List<Dependency> dependencies) {
     if (candidates == null || candidates.isEmpty()) {
       return "";
     }
@@ -173,6 +177,8 @@ public class ProfileController {
           block.append(DisputeText.line(notice.dispute(), memory.id())).append('\n');
         }
       }
+      DependencyText.lines(DependencyText.affected(memory.id(), dependencies))
+        .forEach(line -> block.append("  ").append(line).append('\n'));
     }
     return block.toString();
   }
@@ -446,14 +452,15 @@ public class ProfileController {
 
     return new RecallResponse(result.answer(), memories, codeEvidence(result), debug ? debugBlock(result) : null,
       result.snapshot() == null ? null : new RecallResponse.TemporalContext(result.snapshot().asOf(), result.snapshot().knownAsOf(),
-        result.snapshot().sequence(), result.snapshot().limitations()),
+        result.snapshot().sequence(), DependencyText.limitations(result.snapshot(), result.dependencies())),
       timings(result.timings()), sources(result), channelSummaries(result), answeredBy(result),
-      ConflictResponseConverter.notices(result.disputes(), notice -> owner(result, notice, name)));
+      ConflictResponseConverter.notices(result.disputes(), notice -> owner(result, notice.memoryIds(), name)),
+      DependencyResponseConverter.affected(result.dependencies(), d -> owner(result, List.of(d.claim().memoryId()), name)));
   }
 
-  /** The profile owning a notice: that of any memory it touches, which is named only when the recall read a subtree. */
-  private static String owner(RecallResult result, Dispute.Notice notice, String requested) {
-    return result.candidates().stream().filter(c -> notice.memoryIds().contains(c.memory().id()))
+  /** The profile owning a notice: that of any memory in {@code memoryIds}, which is named only when the recall read a subtree. */
+  private static String owner(RecallResult result, List<String> memoryIds, String requested) {
+    return result.candidates().stream().filter(c -> memoryIds.contains(c.memory().id()))
       .map(RecallCandidate::ownerProfile).filter(Objects::nonNull).findFirst().orElse(requested);
   }
 
@@ -477,7 +484,7 @@ public class ProfileController {
     RecallResult result = retrievalService.recall(name, request.query(), limit, false, RecallMode.EVIDENCE, true, request.asOf(), request.knownAsOf(),
       SourceFilter.of(request.includeSources(), request.excludeSources()));
 
-    String block = renderContextBlock(name, result.candidates(), result.disputes());
+    String block = renderContextBlock(name, result.candidates(), result.disputes(), result.dependencies());
     return block.isEmpty() ? ResponseEntity.noContent().build() : ResponseEntity.ok(block);
   }
 

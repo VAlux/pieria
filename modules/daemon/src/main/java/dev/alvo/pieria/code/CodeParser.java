@@ -34,17 +34,23 @@ public interface CodeParser {
   }
 
   /**
-   * The id-free structural output for one file.
+   * The id-free structural output for one file. {@code complete} is false when part of the file could not be parsed, so
+   * a declaration missing from {@code symbols} may still be in the file.
    */
-  record ParseResult(List<ParsedSymbol> symbols, List<ParsedEdge> edges) {
+  record ParseResult(List<ParsedSymbol> symbols, List<ParsedEdge> edges, boolean complete) {
 
     public ParseResult {
       symbols = symbols == null ? List.of() : List.copyOf(symbols);
       edges = edges == null ? List.of() : List.copyOf(edges);
     }
 
+    public ParseResult(List<ParsedSymbol> symbols, List<ParsedEdge> edges) {
+      this(symbols, edges, true);
+    }
+
+    /** Nothing was parsed. */
     public static ParseResult empty() {
-      return new ParseResult(List.of(), List.of());
+      return new ParseResult(List.of(), List.of(), false);
     }
   }
 

@@ -68,7 +68,7 @@ class FreshnessTests {
         int nth = seen.merge(qualified, 1, Integer::sum);
         symbols.add(new ParsedSymbol(CodeSymbolKind.METHOD, name, nth == 1 ? qualified : qualified + "~" + nth, signature, "public", i + 1, i + 1, null));
       }
-      return new ParseResult(symbols, List.of());
+      return new ParseResult(symbols, List.of(), !input.content().contains("BROKEN"));
     }
   }
 
@@ -194,6 +194,27 @@ class FreshnessTests {
     write("src/C.java", "nothing here can be parsed");
     scan();
     expect(run, State.UNKNOWN, Reason.UNREADABLE);
+  }
+
+  @Test void aHalfEditedFileSaysNothingAboutAMethodItLost() throws Exception {
+    write("src/C.java", "run(int a) one\nrun(String b) two\nstop() x\n");
+    scan();
+    String run = fx.own("About run"), stop = fx.own("About stop"), kept = fx.own("About the other run");
+    var overloads = service.targets("work", "C#run", null, SourceFilter.NONE);
+    link(run, overloads.stream().filter(t -> t.detail().contains("int a")).findFirst().orElseThrow());
+    link(kept, overloads.stream().filter(t -> t.detail().contains("String b")).findFirst().orElseThrow());
+    link(stop, target(Kind.CODE_SYMBOL, "stop"));
+
+    write("src/C.java", "BROKEN\nrun(String b) two\n");
+    scan();
+    expect(stop, State.UNKNOWN, Reason.UNREADABLE);
+    expect(run, State.UNKNOWN, Reason.UNREADABLE);
+    expect(kept, State.CURRENT, Reason.UNCHANGED);
+
+    write("src/C.java", "run(String b) two\n");
+    scan();
+    expect(stop, State.NEEDS_REVIEW, Reason.NOT_FOUND);
+    expect(run, State.NEEDS_REVIEW, Reason.CHANGED);
   }
 
   @Test void aRenameIsSuggestedOnlyWhenItIsUnambiguous() throws Exception {

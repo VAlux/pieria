@@ -30,7 +30,10 @@ public class TreeSitterCodeParser implements CodeParser {
       return ParseResult.empty();
     }
     return engine.parse(pack.id(), input.content(),
-        (root, query, _) -> pack.extractor().extract(input, root, query))
+        (root, query, _) -> {
+          ParseResult parsed = pack.extractor().extract(input, root, query);
+          return new ParseResult(parsed.symbols(), parsed.edges(), !root.hasError());
+        })
       .orElse(ParseResult.empty());
   }
 }

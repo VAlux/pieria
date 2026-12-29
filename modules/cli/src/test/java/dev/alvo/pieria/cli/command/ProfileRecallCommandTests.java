@@ -103,4 +103,17 @@ class ProfileRecallCommandTests {
         .contains("[derived from: untrusted · jira · jira-acme] the db story");
     }
   }
+
+  @Test
+  void printsWhatNeedsAnotherLook() {
+    try (StubDaemon daemon = StubDaemon.start()) {
+      daemon.stub("/v1/profiles/p/recall", 200, "{\"answer\":\"a\",\"memories\":[" + OWN + "],\"freshness\":["
+        + "{\"id\":\"d\",\"memoryId\":\"m2\",\"memory\":\"the db is postgres\",\"state\":\"needs_review\",\"reason\":\"changed\","
+        + "\"target\":{\"ref\":\"t\",\"kind\":\"code_file\",\"label\":\"a/Db.java\"},\"linkedAt\":\"2026-12-01T00:00:00Z\"}]}");
+
+      assertThat(stdout("profile", "recall", "p", "q", "--daemon-url", daemon.baseUrl()))
+        .contains("Needs another look:")
+        .contains("\"the db is postgres\" depends on \"a/Db.java\" (needs review, linked 2026-12-01)");
+    }
+  }
 }

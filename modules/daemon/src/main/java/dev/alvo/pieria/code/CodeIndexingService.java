@@ -378,6 +378,7 @@ public class CodeIndexingService {
     CodeFile codeFile = new CodeFile(fileId, profileId, language, path, contentHash,
       lineCount(file.content()), moduleId, null);
     codeStore.replaceFileIndex(profileId, codeFile, symbols, edges);
+    codeStore.recordParse(profileId, path, parsed.complete());
     codeStore.observeFile(profileId, repository, path, bodyHashes(file.content(), symbols));
 
     FileResult r = new FileResult();

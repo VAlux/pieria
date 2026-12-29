@@ -1,5 +1,6 @@
 import type { ConflictNotice } from './conflicts';
 import { profilePath, request } from './client';
+import type { Dependency } from './freshness';
 import type { GeneratedBy } from './models';
 import type { Memory } from './types';
 
@@ -45,6 +46,8 @@ export interface RecallResponse {
   answeredBy?: GeneratedBy | null;
   /** Open conflicts touching the returned memories; absent when there are none. */
   conflicts?: ConflictNotice[];
+  /** What the returned memories rest on that changed since a person accepted it; absent when nothing did. */
+  freshness?: Dependency[];
 }
 
 export interface RecallResult {

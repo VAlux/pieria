@@ -2,6 +2,7 @@ package dev.alvo.pieria.cli.command.profile;
 
 import dev.alvo.pieria.api.request.RecallRequest;
 import dev.alvo.pieria.api.response.ConflictResponse;
+import dev.alvo.pieria.api.response.DependencyResponse;
 import dev.alvo.pieria.api.response.MemoryResponse;
 import dev.alvo.pieria.api.response.RecallResponse;
 import dev.alvo.pieria.api.response.RecallResponse.CodeEvidence;
@@ -10,6 +11,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
+import java.time.ZoneOffset;
 import java.util.List;
 
 /**
@@ -66,6 +68,16 @@ public final class ProfileRecallCommand extends AbstractProfileCommand {
       for (ConflictResponse.Notice notice : conflicts) {
         log.info("  - \"{}\" conflicts with \"{}\" (reason: \"{}\")", notice.conflict().left().excerpt(),
           notice.conflict().right().excerpt(), notice.conflict().version().reason());
+      }
+    }
+
+    List<DependencyResponse> freshness = response.freshness();
+    if (freshness != null && !freshness.isEmpty()) {
+      log.info("");
+      log.info("Needs another look:");
+      for (DependencyResponse dependency : freshness) {
+        log.info("  - \"{}\" depends on \"{}\" ({}, linked {})", dependency.memory(), dependency.target().label(),
+          dependency.state().replace('_', ' '), dependency.linkedAt().atZone(ZoneOffset.UTC).toLocalDate());
       }
     }
 

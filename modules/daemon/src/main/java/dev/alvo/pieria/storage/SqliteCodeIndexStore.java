@@ -288,6 +288,13 @@ public class SqliteCodeIndexStore implements CodeIndexStore {
 
   @Override
   @Transactional
+  public void recordParse(String profileId, String repoRelPath, boolean complete) {
+    jdbc.sql("UPDATE code_files SET symbols_complete = ? WHERE profile_id = ? AND repo_rel_path = ?")
+      .params(complete ? 1 : 0, profileId, repoRelPath).update();
+  }
+
+  @Override
+  @Transactional
   public void observeScan(String profileId, String repository, Set<String> read, Predicate<String> gone) {
     new SqliteDependencyStore(jdbc).repositoryScanned(profileId, repository, read, gone);
   }

@@ -41,6 +41,18 @@ const REASON: Record<Dependency['reason'], string> = {
 /** What a person can accept as it is now: anything that still has content. */
 const ACCEPTABLE = new Set<Dependency['reason']>(['changed', 'revised', 'validity_changed']);
 
+/** Says beside a recalled memory that something it rests on changed. It renders nothing when nothing did. */
+export function FreshnessPill({ dependencies }: { dependencies: Dependency[] }) {
+  if (dependencies.length === 0) return null;
+  const worst = dependencies.find(d => d.state === 'source_missing') ?? dependencies[0]!;
+  return (
+    <>
+      <Pill tone={STATE[worst.state].tone}>{STATE[worst.state].label}</Pill>
+      <span className="sr-only">It depends on {dependencies.map(d => d.target.label).join(', ')}</span>
+    </>
+  );
+}
+
 /** What a memory rests on at the time shown, and the way to add to it. */
 export function MemoryDependencies({ profile, memory, revisionId, at }: {
   profile: string; memory: Memory; revisionId: string | null; at: { asOf: string | null; knownAsOf: string | null };

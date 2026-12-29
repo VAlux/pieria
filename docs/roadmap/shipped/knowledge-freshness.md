@@ -24,11 +24,13 @@ look. Without a link, an agent repeats it with full confidence.
 - **State is computed when it is read,** from recorded observations. There is no queue or worker, so an old
   green badge can't survive a restart or an interrupted run.
 - **Absence needs proof.** Only a scan that read files and found the path gone, an item removed from its
-  source, or a complete read of a document says "missing". A skipped file, a failed run or an empty scan doesn't.
+  source, or a complete read of a document says "missing". A skipped file, a failed run or an empty scan doesn't,
+  and neither does a symbol that a syntax error may have hidden.
 - **A move is a suggestion.** It is offered when the same content turns up at exactly one other scanned path.
 - **The date is when the content was last confirmed,** not when the link was made or the item was listed.
 - **Only hashes and names are stored,** never source text.
-- **No links, no difference.** Context output stays byte-identical.
+- **No links, no difference.** Recall and context output stay byte-identical.
+- **No model sees a warning.** A synthesized answer is written without it, and the warning stands beside it.
 
 ## What shipped
 
@@ -54,7 +56,9 @@ look. Without a link, an agent repeats it with full confidence.
 - **Context** marks an affected claim `needs review` and adds a line saying what changed and when it was
   checked. It names up to three and counts the rest. The warning is part of the claim's price: if both don't fit, the claim is left out. An
   [unseen delivery](session-delivery.md) sends a changed warning once.
-- **Console:** memory details have a **Depends on** section, and the overview's "Needs attention" card opens
+- **Recall** returns the changed links in `freshness`. The hook's text block prints the same lines as context
+  under each memory, and `pieria profile recall` lists them.
+- **Console:** recall results are marked, memory details have a **Depends on** section, and the overview's "Needs attention" card opens
   the review list. Past views are read-only.
 
 Forgetting either memory, a document or a source deletes the links to it with their history, at every cutoff.
@@ -67,8 +71,7 @@ Forgetting either memory, a document or a source deletes the links to it with th
 - **A rename with edits** shows as missing, with no suggestion.
 - **A deleted file stays in the code index,** so search can still offer it. The next scan reports it missing.
 - **Files indexed before this feature** are read again once by the next scan.
-- **Recall answers and the hook's text block** carry no warning.
-- The audit log keeps the context responses it recorded, including a target's name. Payloads of the freshness
+- The audit log keeps the recall and context responses it recorded, including a target's name. Payloads of the freshness
   and dependency routes are not stored.
 
 ## Open work

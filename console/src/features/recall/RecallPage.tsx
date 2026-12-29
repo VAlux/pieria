@@ -19,6 +19,7 @@ import { Markdown } from '../../ui/Markdown';
 import { MenuItem, Popover, usePopover, useToast } from '../../ui/overlay';
 import { ConflictNoticeLine, DisputedButton } from '../conflicts/ConflictDrawer';
 import { CitationChip } from '../documents/CitationChip';
+import { FreshnessPill } from '../freshness/Dependencies';
 import { useProfile } from '../shell/context';
 import { ContextEvidence, ContextPreview } from './ContextResult';
 import styles from './recall.module.css';
@@ -187,6 +188,7 @@ function Evidence({ result, profile }: { result: RecallResult; profile: string }
   const sources = new Map((result.response.sources ?? []).map(s => [s.memoryId, s.channels]));
   const formats = useDocumentFormats(memories.some(m => m.citation));
   const conflicts = result.response.conflicts ?? [];
+  const freshness = result.response.freshness ?? [];
   return (
     <Card flush aria-label="Evidence">
       <CardHeader title="Evidence" sub="ranked after fusion + rerank" />
@@ -207,6 +209,7 @@ function Evidence({ result, profile }: { result: RecallResult; profile: string }
                 )}
                 {raw ? <span className={styles.channel}>Raw source text</span> : <TypeChip type={m.type} />}
                 {disputes.length > 0 && <DisputedButton profile={m.profile ?? profile} notices={disputes} at={at} />}
+                <FreshnessPill dependencies={freshness.filter(d => d.memoryId === m.id)} />
                 {m.topicKey && <TopicKey>{m.topicKey}</TopicKey>}
                 {m.origin && <OriginLabel origin={m.origin} />}
                 {m.derivedFrom && m.derivedFrom.length > 0 && (

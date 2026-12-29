@@ -4,6 +4,7 @@ import dev.alvo.pieria.api.response.DependencyResponse;
 import dev.alvo.pieria.domain.freshness.Dependency;
 
 import java.util.List;
+import java.util.function.Function;
 
 /** Maps the daemon's {@link Dependency} onto the wire {@link DependencyResponse}. */
 public final class DependencyResponseConverter {
@@ -24,6 +25,12 @@ public final class DependencyResponseConverter {
 
   public static List<DependencyResponse> convert(List<Dependency> dependencies, String profile) {
     return dependencies.stream().map(dependency -> convert(dependency, profile)).toList();
+  }
+
+  /** The changed ones among {@code dependencies}, or null when there are none, which leaves the field out. */
+  public static List<DependencyResponse> affected(List<Dependency> dependencies, Function<Dependency, String> profile) {
+    var affected = dependencies.stream().filter(d -> d.state().affected()).map(d -> convert(d, profile.apply(d))).toList();
+    return affected.isEmpty() ? null : affected;
   }
 
   public static DependencyResponse.Target target(Dependency.Target target) {

@@ -537,10 +537,11 @@ public final class SqliteDependencyStore {
   }
 
   private Seen lookAtCode(String profile, Target target) {
-    record Row(String id, String hash) {
+    record Row(String id, String hash, boolean complete) {
     }
-    Row file = jdbc.sql("SELECT id, content_hash FROM code_files WHERE profile_id = ? AND repository = ? AND repo_rel_path = ?")
-      .params(profile, target.container(), target.item()).query((rs, _) -> new Row(rs.getString(1), rs.getString(2))).optional()
+    Row file = jdbc.sql("SELECT id, content_hash, symbols_complete FROM code_files WHERE profile_id = ? AND repository = ? AND repo_rel_path = ?")
+      .params(profile, target.container(), target.item())
+      .query((rs, _) -> new Row(rs.getString(1), rs.getString(2), rs.getBoolean(3))).optional()
       .orElse(null);
     if (file == null) {
       return null;
@@ -556,6 +557,10 @@ public final class SqliteDependencyStore {
         new Found(base(rs.getString(2)), Objects.toString(rs.getString(3), ""), rs.getString(4)))).list().stream()
       .filter(symbol -> symbol.getKey().equals(wanted.kind)).map(Map.Entry::getValue).toList();
     List<Found> matches = symbols.stream().filter(s -> s.name.equals(wanted.name) && s.signature.equals(wanted.signature)).toList();
+    if (matches.isEmpty() && !file.complete) {
+      // A syntax error may have hidden it, so neither its absence nor an overload of the same name says anything.
+      return Seen.of(Status.UNREADABLE);
+    }
     if (matches.isEmpty()) {
       // The same name with another signature: changed when there is one, unclear when an overload could be any of them.
       String name = PARAMETER_COUNT.matcher(wanted.name).replaceFirst("");
