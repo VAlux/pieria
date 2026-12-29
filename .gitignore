@@ -67,5 +67,7 @@ docs/design/**/*.html
 # macOS Finder metadata
 .DS_Store
 
+deploy_local.sh
+
 # Python bytecode from the sample harvesters
 __pycache__/

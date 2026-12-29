@@ -34,6 +34,7 @@ context window needs evidence measured in tokens, not in a number of memories.
 - **An omission is stated, not hidden.** What didn't fit is counted and can be opened by handle.
 - **A disputed claim carries its [conflict notice](unresolved-conflicts.md),** or it is left out. The same goes
   for a claim whose [support changed](knowledge-freshness.md).
+- **A change is measured first,** with the [context suite](context-evaluation.md).
 - **Each call stands alone** unless the caller asks for [only unseen evidence](session-delivery.md).
 
 ## What shipped
@@ -67,7 +68,7 @@ Both calls count as activity, so [sleep](sleep.md) waits for them.
 
 ## Open work
 
-- Designs 04–09 of the [context series](../context-and-knowledge-quality.md).
+- Designs 06–09 of the [context series](../context-and-knowledge-quality.md).
 - Measuring the reranker, in the roadmap's
   [quality section](../README.md#cross-cutting-quality-and-evaluation).
 

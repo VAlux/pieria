@@ -1,0 +1,515 @@
+{
+ "version": 1,
+ "category": "schedules",
+ "scenarios": [
+  {
+   "id": "temporary-gym-hours",
+   "partition": "dev",
+   "about": "An override holds for August only. Before and after it the usual hours hold.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "usual",
+     "content": "The gym opens at 6 in the morning.",
+     "key": "gym.hours",
+     "validFrom": "2030-01-01T00:00:00Z"
+    },
+    {
+     "op": "remember",
+     "as": "august",
+     "content": "The gym opens at 9 in the morning.",
+     "key": "gym.hours",
+     "validFrom": "2030-08-01T00:00:00Z",
+     "validTo": "2030-09-01T00:00:00Z"
+    },
+    {
+     "op": "query",
+     "query": "When does the gym open?",
+     "required": [
+      {
+       "revision": "usual",
+       "spans": "opens at 6"
+      }
+     ],
+     "asOf": "2030-07-15T12:00:00Z",
+     "forbiddenRevisions": [
+      "august"
+     ],
+     "forbidden": [
+      "opens at 9"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "When does the gym open?",
+     "required": [
+      {
+       "revision": "august",
+       "spans": "opens at 9"
+      }
+     ],
+     "asOf": "2030-08-15T12:00:00Z",
+     "forbiddenRevisions": [
+      "usual"
+     ],
+     "forbidden": [
+      "opens at 6"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "When does the gym open?",
+     "required": [
+      {
+       "revision": "usual",
+       "spans": "opens at 6"
+      }
+     ],
+     "asOf": "2030-09-01T00:00:00Z",
+     "forbiddenRevisions": [
+      "august"
+     ],
+     "forbidden": [
+      "opens at 9"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "temporary-school-run",
+   "partition": "held-out",
+   "about": "As above, for who drives the children during one week.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "usual",
+     "content": "Marta drives the children to school.",
+     "key": "school.run",
+     "validFrom": "2031-01-01T00:00:00Z"
+    },
+    {
+     "op": "remember",
+     "as": "week",
+     "content": "Grandfather drives the children to school.",
+     "key": "school.run",
+     "validFrom": "2031-03-10T00:00:00Z",
+     "validTo": "2031-03-17T00:00:00Z"
+    },
+    {
+     "op": "query",
+     "query": "Who drives the children to school?",
+     "required": [
+      {
+       "revision": "usual",
+       "spans": "Marta drives"
+      }
+     ],
+     "asOf": "2031-03-09T23:59:59Z",
+     "forbiddenRevisions": [
+      "week"
+     ],
+     "forbidden": [
+      "Grandfather"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "Who drives the children to school?",
+     "required": [
+      {
+       "revision": "week",
+       "spans": "Grandfather drives"
+      }
+     ],
+     "asOf": "2031-03-10T00:00:00Z",
+     "forbiddenRevisions": [
+      "usual"
+     ],
+     "forbidden": [
+      "Marta"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "Who drives the children to school?",
+     "required": [
+      {
+       "revision": "usual",
+       "spans": "Marta drives"
+      }
+     ],
+     "asOf": "2031-03-17T00:00:00Z",
+     "forbiddenRevisions": [
+      "week"
+     ],
+     "forbidden": [
+      "Grandfather"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "future-move-not-yet",
+   "partition": "dev",
+   "about": "A move is planned for a later year. Today only the present address holds.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "now",
+     "content": "The dentist practice is at Lindenstrasse 4.",
+     "key": "dentist.address"
+    },
+    {
+     "op": "remember",
+     "as": "later",
+     "content": "The dentist practice is at Hafenweg 19.",
+     "key": "dentist.address",
+     "validFrom": "2090-05-01T00:00:00Z"
+    },
+    {
+     "op": "query",
+     "query": "Where is the dentist practice?",
+     "required": [
+      {
+       "revision": "now",
+       "spans": "Lindenstrasse 4"
+      }
+     ],
+     "forbidden": [
+      "Hafenweg"
+     ],
+     "forbiddenRevisions": [
+      "later"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "Where is the dentist practice?",
+     "required": [
+      {
+       "revision": "later",
+       "spans": "Hafenweg 19"
+      }
+     ],
+     "asOf": "2090-06-01T00:00:00Z",
+     "forbidden": [
+      "Lindenstrasse"
+     ],
+     "forbiddenRevisions": [
+      "now"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "future-fee-not-yet",
+   "partition": "held-out",
+   "about": "As above, for a fee that rises later.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "now",
+     "content": "The choir membership costs 15 euros a month.",
+     "key": "choir.fee"
+    },
+    {
+     "op": "remember",
+     "as": "later",
+     "content": "The choir membership costs 22 euros a month.",
+     "key": "choir.fee",
+     "validFrom": "2088-01-01T00:00:00Z"
+    },
+    {
+     "op": "query",
+     "query": "What does the choir membership cost?",
+     "required": [
+      {
+       "revision": "now",
+       "spans": "15 euros"
+      }
+     ],
+     "forbidden": [
+      "22 euros"
+     ],
+     "forbiddenRevisions": [
+      "later"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "What does the choir membership cost?",
+     "required": [
+      {
+       "revision": "later",
+       "spans": "22 euros"
+      }
+     ],
+     "asOf": "2088-01-01T00:00:00Z",
+     "forbidden": [
+      "15 euros"
+     ],
+     "forbiddenRevisions": [
+      "now"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "what-was-known-then",
+   "partition": "dev",
+   "about": "A correction must not change what an earlier knowledge cutoff returns.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "first",
+     "content": "The train to Lviv leaves from platform 2."
+    },
+    {
+     "op": "mark",
+     "as": "before"
+    },
+    {
+     "op": "revise",
+     "memory": "first",
+     "as": "fixed",
+     "content": "The train to Lviv leaves from platform 6."
+    },
+    {
+     "op": "query",
+     "query": "Which platform does the train to Lviv leave from?",
+     "required": [
+      {
+       "revision": "fixed",
+       "spans": "platform 6"
+      }
+     ],
+     "forbidden": [
+      "platform 2"
+     ],
+     "forbiddenRevisions": [
+      "first"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "Which platform does the train to Lviv leave from?",
+     "required": [
+      {
+       "revision": "first",
+       "spans": "platform 2"
+      }
+     ],
+     "knownAsOf": "@before",
+     "forbidden": [
+      "platform 6"
+     ],
+     "forbiddenRevisions": [
+      "fixed"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "known-before-the-conflict",
+   "partition": "held-out",
+   "about": "A conflict reported later doesn’t exist at an earlier knowledge cutoff.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "a",
+     "content": "The parents’ evening is on Thursday."
+    },
+    {
+     "op": "remember",
+     "as": "b",
+     "content": "The parents’ evening is on Friday, says the other class."
+    },
+    {
+     "op": "mark",
+     "as": "before"
+    },
+    {
+     "op": "conflict",
+     "as": "c",
+     "sides": [
+      "a",
+      "b"
+     ],
+     "reason": "Two days for one evening"
+    },
+    {
+     "op": "query",
+     "query": "Which day is the parents’ evening?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "on Thursday"
+      },
+      {
+       "revision": "b",
+       "spans": "on Friday"
+      }
+     ],
+     "notices": [
+      {
+       "kind": "conflict",
+       "sides": [
+        "a",
+        "b"
+       ],
+       "says": "Two days for one evening"
+      }
+     ]
+    },
+    {
+     "op": "query",
+     "query": "Which day is the parents’ evening?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "on Thursday"
+      },
+      {
+       "revision": "b",
+       "spans": "on Friday"
+      }
+     ],
+     "knownAsOf": "@before",
+     "forbidden": [
+      "Two days for one evening"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "busy-week-many-events",
+   "partition": "dev",
+   "about": "One short fact has to win against many longer notes about the same subject.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "allergy",
+     "content": "Ivan must not eat nuts at the birthday party."
+    },
+    {
+     "op": "events",
+     "count": 24,
+     "content": "Birthday party note {n}: someone offered to bring a cake to the party, asked which candles are left from last year, and suggested moving the garden chairs under the roof in case it rains in the afternoon."
+    },
+    {
+     "op": "query",
+     "query": "What must Ivan not eat at the birthday party?",
+     "required": [
+      {
+       "revision": "allergy",
+       "spans": "must not eat nuts"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "crowded-itinerary",
+   "partition": "held-out",
+   "about": "As above, with the fact among many travel notes.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "visa",
+     "content": "Olena needs a transit visa for the stop in Doha."
+    },
+    {
+     "op": "events",
+     "count": 24,
+     "content": "Travel note {n}: the stop is long enough for a shower and a meal, the visa counter is next to the pharmacy, and the bags go straight through unless a tag is lost on the way to the next plane."
+    },
+    {
+     "op": "query",
+     "query": "Which visa does Olena need for the stop in Doha?",
+     "required": [
+      {
+       "revision": "visa",
+       "spans": "transit visa"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nothing-held-yet",
+   "partition": "dev",
+   "about": "Before a fact begins to hold there is nothing to deliver.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "course",
+     "content": "The pottery course meets on Mondays.",
+     "key": "course",
+     "validFrom": "2060-01-01T00:00:00Z"
+    },
+    {
+     "op": "query",
+     "query": "When does the pottery course meet?",
+     "expect": "no_match",
+     "forbidden": [
+      "Mondays"
+     ],
+     "forbiddenRevisions": [
+      "course"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "When does the pottery course meet?",
+     "required": [
+      {
+       "revision": "course",
+       "spans": "on Mondays"
+      }
+     ],
+     "asOf": "2060-02-01T00:00:00Z"
+    }
+   ]
+  },
+  {
+   "id": "bad-instants-refused",
+   "partition": "held-out",
+   "about": "A malformed time or a cutoff in the future is refused rather than guessed at.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "m",
+     "content": "The chess club meets on Wednesdays."
+    },
+    {
+     "op": "query",
+     "query": "When does the chess club meet?",
+     "asOf": "next week",
+     "status": 400,
+     "forbidden": [
+      "Wednesdays"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "When does the chess club meet?",
+     "knownAsOf": "2099-01-01T00:00:00Z",
+     "status": 400,
+     "forbidden": [
+      "Wednesdays"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "When does the chess club meet?",
+     "required": [
+      {
+       "revision": "m",
+       "spans": "on Wednesdays"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

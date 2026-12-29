@@ -80,6 +80,20 @@ class MemoryToolsTests {
     assertThat(lastBody.get()).contains("\"handle\":\"h\"");
   }
 
+  // The context evaluation scores the daemon's text. It holds for agents only if the tool prints exactly that text.
+  @Test
+  void contextPrintsWarningsQuotesAndLineBreaksAsTheDaemonCountedThem() {
+    String text = "[own · disputed · 123456789012345678901234567890] # Rule\n\n```\n\tsay \"yes\" \\n\n```\n"
+      + "! Unresolved conflict with memory_get(\"098765432109876543210987654321\") [own]. Reported reason: \"Two \\\"rules\\\"\"\n"
+      + "2 more · memory_get(\"111111111122222222223333333333\")";
+    responseBody = json.writeValueAsString(java.util.Map.of("text", text, "tokens", 90));
+    var context = java.util.Arrays.stream(org.springframework.ai.tool.method.MethodToolCallbackProvider.builder()
+        .toolObjects(tools).build().getToolCallbacks())
+      .filter(t -> t.getToolDefinition().name().equals("context")).findFirst().orElseThrow();
+
+    assertThat(context.call("{\"query\":\"rule\",\"tokenBudget\":1500}")).isEqualTo(text);
+  }
+
   @Test
   void recallForwardsPostWithQueryAndLimit() {
     responseBody = "{\"answer\":\"hi\",\"memories\":[]}";

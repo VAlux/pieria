@@ -1,8 +1,9 @@
 # Context and knowledge quality
 
-The priority order was agreed on 2026-12-25. Designs 01–04 have shipped, in
+The priority order was agreed on 2026-12-25. Designs 01–05 have shipped, in
 [recall quality](shipped/recall-quality.md), [unresolved conflicts](shipped/unresolved-conflicts.md),
-[session delivery](shipped/session-delivery.md) and [knowledge freshness](shipped/knowledge-freshness.md). Designs 05–09 remain proposals for review.
+[session delivery](shipped/session-delivery.md), [knowledge freshness](shipped/knowledge-freshness.md) and
+[context quality evaluation](shipped/context-evaluation.md). Designs 06–09 remain proposals for review.
 Follow-up 03a is on hold, because a first measurement didn't show a clear saving
 and real usage hasn't been measured yet.
 
@@ -21,7 +22,7 @@ The [developer pack](m0-direction-and-groundwork.md) owns the trace and file int
 | 3 | [Incremental context delivery](../superpowers/specs/2026-12-25-03-session-delivery-design.md) · **Implemented** | A session receives changed evidence without paying for repeated text. | 1, 2 |
 | 3a | [Session delivery for MCP agents](../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md) · On hold | An agent that calls the MCP tool gets the same benefit, starting with Claude Code. | 1, 3 |
 | 4 | [Knowledge freshness and dependencies](../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md) · **Implemented** | People can identify decisions whose supporting material changed. | 1, 2 for rendering |
-| 5 | [Context quality evaluation](../superpowers/specs/2026-12-25-05-context-evaluation-design.md) | We can compare what an agent actually received at equal cost. | 1–4 |
+| 5 | [Context quality evaluation](../superpowers/specs/2026-12-25-05-context-evaluation-design.md) · **Implemented** | We can compare what an agent actually received at equal cost. | 1–4 |
 | 6 | [Applicability of trace recipes](../superpowers/specs/2026-12-25-06-trace-applicability-design.md) | A known failure brings up the remedy that fits the current work. | 1, 4, 5 |
 | 7 | [Reviewing changes from sources](../superpowers/specs/2026-12-25-07-source-change-review-design.md) | A person can reconcile changed evidence with their own corrections. | 2, 4 |
 | 8 | [Memory usage and effectiveness](../superpowers/specs/2026-12-25-08-memory-usage-design.md) | We can distinguish delivery, inspection, citation and reported use. | 1, 3, 5 |
@@ -54,4 +55,5 @@ defines its first release. The next step after design approval is a plan in
   and usage telemetry out of evidence, embeddings, model prompts and exports.
 - For each implementation, add focused `*Tests` with fake model providers, deterministic fixtures
   and real storage where transactions matter. Run `./gradlew test` and relevant console tests.
-  Freeze examples as each feature lands. [05](../superpowers/specs/2026-12-25-05-context-evaluation-design.md) collects them into one comparable suite.
+  Freeze examples as each feature lands. [05](../superpowers/specs/2026-12-25-05-context-evaluation-design.md) collects them into one comparable suite;
+  a change to budgeted context adds its cases there and is measured against the frozen result.

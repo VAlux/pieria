@@ -139,6 +139,7 @@ older plans use phase numbers; this table says where each one went.
 | [Unresolved conflicts](shipped/unresolved-conflicts.md) | Two memories that disagree, both kept and both shown | — |
 | [Knowledge freshness](shipped/knowledge-freshness.md) | Links from a memory to what it rests on, and a warning when that changes | — |
 | [Session delivery](shipped/session-delivery.md) | Context that leaves out what the agent's window already has | — |
+| [Context quality evaluation](shipped/context-evaluation.md) | A repeatable measure of the facts an agent receives within a budget | — |
 | [Developer features](shipped/developer-features.md) | Code index, code summaries and execution traces | 12, 13, 14 |
 | [Wiki](shipped/wiki.md) | An outline of real topics with cited articles | 15, 22 |
 | [Harvesters](shipped/harvesters.md) | Plugins for outside sources, and four of them | 16 |
@@ -175,13 +176,15 @@ There are no new phase numbers.
 The [context and knowledge quality series](context-and-knowledge-quality.md) lists nine designs
 in agreed priority order. Design 01, [token-budgeted context](shipped/recall-quality.md), design 02,
 [unresolved conflicts](shipped/unresolved-conflicts.md), design 03,
-[session delivery](shipped/session-delivery.md), and design 04,
-[knowledge freshness](shipped/knowledge-freshness.md), have shipped. Designs 05–09 remain proposals.
+[session delivery](shipped/session-delivery.md), design 04,
+[knowledge freshness](shipped/knowledge-freshness.md), and design 05,
+[context quality evaluation](shipped/context-evaluation.md), have shipped. Designs 06–09 remain proposals.
 A follow-up to design 03, [session delivery for MCP agents](../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md), is on hold.
 
 - **LoCoMo stays as a regression guard.** The [LoCoMo harness](../../modules/eval/README.md) checks
   that conversational memory doesn't get worse.
-- **It doesn't measure the new purpose.** The new questions:
+- **The [context suite](shipped/context-evaluation.md) guards budgeted context** in CI, on a synthetic corpus.
+- **Neither measures the new purpose.** The new questions:
   - Does the person trust what the Now screen and the overview show?
   - How often do they correct it?
   - How long from connecting a source to a first useful result?

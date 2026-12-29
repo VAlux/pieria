@@ -1,6 +1,7 @@
 # eval
 
-The `eval` module is Pieria's **LoCoMo benchmark harness**. It drives a *real running daemon* over
+The `eval` module holds two measurements: the [context quality suite](#context-quality), which CI runs, and
+Pieria's **LoCoMo benchmark harness**, which the rest of this page describes. The harness drives a *real running daemon* over
 HTTP — booting the full daemon web stack on a throwaway database and POSTing to `/ingest/async` and
 `/recall` exactly as a harness or the console would — then writes a JSON report and a self-contained
 HTML rendering of it.
@@ -12,9 +13,39 @@ pipeline: sqlite-vec + FTS5 + graph + RRF fusion under the daemon's own configur
 
 It has no application entry point of its own beyond the benchmark: it depends on the daemon's plain
 jar (`:daemon` publishes both a `bootJar` and a `jar`) to boot `PieriaApplication`, and on `:shared`
-for the HTTP request/response records it (de)serializes. It is **never run in CI** — it needs a local
-dataset file and a reachable model provider. The only tests that run in CI are the pure
-adapter/config/renderer unit tests, which touch no daemon and no network.
+for the HTTP request/response records it (de)serializes. The benchmark is **never run in CI** — it needs a local
+dataset file and a reachable model provider. CI runs its adapter/config/renderer unit tests and the
+context suite, none of which use the network.
+
+## Context quality
+
+Measures what `POST /context` delivers within a token budget, over a synthetic corpus and a deterministic
+stub provider. [What it scores and why](../../docs/roadmap/shipped/context-evaluation.md).
+
+```bash
+# Development scenarios at both budgets, against the frozen result. Takes well under a minute.
+./gradlew :eval:contextEval --args="--split=dev --budgets=1500,4000"
+
+# The same change on scenarios it wasn't tuned on. Run this only once its parameters are final.
+./gradlew :eval:contextEval --args="--split=held-out"
+
+# Compare with an earlier report, which also shows each changed answer before and after.
+./gradlew :eval:contextEval --args="--baseline=pieria-eval-reports/context-2026-12-29T15-00-00Z.json"
+
+# Latency, on an otherwise idle machine. Never part of CI.
+./gradlew :eval:contextEval --args="--latency=100 --cold=5"
+
+# Accept a reviewed result as the new baseline.
+./gradlew :eval:contextEval --args="--split=all --freeze"
+```
+
+The exit code is 1 when a case fails outright. The verdict in the report says whether a change may be promoted:
+no aggregate loss of qualified recall, every lost case looked at, and an actual gain or saving. Explain a new
+`incumbent.json` in the review; it has one line per case, so the diff shows what moved.
+
+Scenarios are JSON in `src/test/resources/context/corpus`, one file per category. `ContextCorpus` documents the
+fields and refuses unknown ones. Any edit changes the corpus digest, so freeze again and raise `version` when
+an existing case changes meaning. Use invented content only, never text from a real profile.
 
 ## Running
 
@@ -37,7 +68,7 @@ adapter/config/renderer unit tests, which touch no daemon and no network.
 # Re-render an existing report as HTML, without re-running the benchmark.
 ./gradlew :eval:locomoReport --args="pieria-eval-reports/evaluation-2026-08-11T10-00-00Z.json"
 
-# CI run: adapter/config/renderer unit tests only.
+# What CI runs: the unit tests and the context suite.
 ./gradlew :eval:test
 ```
 

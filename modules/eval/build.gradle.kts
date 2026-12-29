@@ -13,9 +13,11 @@ tasks.withType<Test> {
 	testLogging {
 		showStandardStreams = true
 	}
-	// The tests here are pure adapter/config/renderer unit tests — no daemon, no model provider.
-	// Resolve relative paths against the repo root anyway, to match how the benchmark tasks run.
+	// The context suite boots the real daemon against a deterministic stub; nothing here uses the network.
+	// Relative paths resolve against the repo root, to match how the benchmark tasks run.
 	workingDir = rootDir
+	inputs.dir("src/test/resources/context")
+	jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
 /**
@@ -46,6 +48,21 @@ tasks.register<JavaExec>("locomoReport") {
 	workingDir = rootDir
 }
 
+/**
+ * Measures budgeted context (POST /context) over the synthetic corpus. Deterministic and offline unless
+ * --models is given.
+ *
+ *   ./gradlew :eval:contextEval --args="--split=dev --budgets=1500,4000"
+ */
+tasks.register<JavaExec>("contextEval") {
+	group = "verification"
+	description = "Measure budgeted context against the synthetic corpus (see --args=\"--help\")"
+	mainClass = "dev.alvo.pieria.evaluation.context.ContextEval"
+	classpath = sourceSets["main"].runtimeClasspath
+	workingDir = rootDir
+	jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
 dependencies {
 	// The harness drives a REAL daemon over HTTP: it boots PieriaApplication as a web server on a
 	// throwaway temp DB (LiveDaemon) and talks to it via the shared HTTP DTOs (DaemonEvalClient).
@@ -56,6 +73,9 @@ dependencies {
 	implementation("com.fasterxml.jackson.core:jackson-databind")
 	// EvaluationReport.generatedAt is an Instant; the report must round-trip through JSON.
 	implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
+	// Counts rendered text independently of the daemon, with the vocabulary its answers name. Keep the version
+	// in step with :daemon.
+	implementation("com.knuddels:jtokkit:1.1.0")
 	// Standalone Thymeleaf (no Spring MVC) renders the JSON report into a self-contained HTML page.
 	implementation("org.thymeleaf:thymeleaf")
 	// Booting the in-process daemon (web) and the judge gateway (non-web) needs the Boot runtime.

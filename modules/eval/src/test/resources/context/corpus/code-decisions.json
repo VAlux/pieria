@@ -1,0 +1,744 @@
+{
+ "version": 1,
+ "category": "code-decisions",
+ "scenarios": [
+  {
+   "id": "retry-budget-late-paragraph",
+   "partition": "dev",
+   "about": "The reason sits in the last paragraph of a long decision record.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "adr",
+     "content": [
+      "# ADR 14: retry policy of the payment client",
+      "",
+      "## Context",
+      "",
+      "The payment client talks to the gateway, which answers within 2 seconds on a normal day. During the spring incident the gateway was slow for hours, and callers of the payment client queued behind it while operators watched the dashboards and argued about whether to restart the workers.",
+      "",
+      "The payment client talks to the ledger, which answers within 3 seconds on a normal day. During the spring incident the ledger was slow for hours, and callers of the payment client queued behind it while operators watched the dashboards and argued about whether to restart the workers.",
+      "",
+      "The payment client talks to the mailer, which answers within 4 seconds on a normal day. During the spring incident the mailer was slow for hours, and callers of the payment client queued behind it while operators watched the dashboards and argued about whether to restart the workers.",
+      "",
+      "The payment client talks to the invoice printer, which answers within 5 seconds on a normal day. During the spring incident the invoice printer was slow for hours, and callers of the payment client queued behind it while operators watched the dashboards and argued about whether to restart the workers.",
+      "",
+      "The payment client talks to the fraud checker, which answers within 6 seconds on a normal day. During the spring incident the fraud checker was slow for hours, and callers of the payment client queued behind it while operators watched the dashboards and argued about whether to restart the workers.",
+      "",
+      "The payment client talks to the exchange-rate feed, which answers within 7 seconds on a normal day. During the spring incident the exchange-rate feed was slow for hours, and callers of the payment client queued behind it while operators watched the dashboards and argued about whether to restart the workers.",
+      "",
+      "## Options",
+      "",
+      "One option for the payment client was a circuit breaker. It was estimated at 2 weeks of work. The team liked that it was well understood, and disliked that it hid the cause of slow payments from the people on call.",
+      "",
+      "One option for the payment client was a longer timeout. It was estimated at 3 weeks of work. The team liked that it was well understood, and disliked that it hid the cause of slow payments from the people on call.",
+      "",
+      "One option for the payment client was a queue in front. It was estimated at 4 weeks of work. The team liked that it was well understood, and disliked that it hid the cause of slow payments from the people on call.",
+      "",
+      "One option for the payment client was a second region. It was estimated at 5 weeks of work. The team liked that it was well understood, and disliked that it hid the cause of slow payments from the people on call.",
+      "",
+      "One option for the payment client was manual replays. It was estimated at 6 weeks of work. The team liked that it was well understood, and disliked that it hid the cause of slow payments from the people on call.",
+      "",
+      "## Ownership",
+      "",
+      "The payment client is looked after by the planning group, who took it over in the first spring and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client is looked after by the interns, who took it over in the long autumn and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client is looked after by the archive team, who took it over in the week after the holidays and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client is looked after by the help desk, who took it over in the long autumn and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client is looked after by the quality circle, who took it over in the week after the holidays and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## History",
+      "",
+      "The payment client was reworked in the first spring after the front office had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client was reworked in the long autumn after the board office had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client was reworked in the first spring after the finance desk had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client was reworked in the long autumn after the planning group had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client was reworked in the week after the holidays after the interns had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## Costs",
+      "",
+      "The payment client costs the evening shift a small amount that is settled in the first spring, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client costs the field staff a small amount that is settled in the cold winter, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client costs the visiting experts a small amount that is settled in the first spring, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client costs the front office a small amount that is settled in the long autumn, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## Training",
+      "",
+      "The payment client is explained to newcomers by the archive team in the dry summer, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client is explained to newcomers by the help desk in the cold winter, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client is explained to newcomers by the quality circle in the first spring, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client is explained to newcomers by the evening shift in the cold winter, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## Audit",
+      "",
+      "The payment client was looked at by the finance desk in the dry summer; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client was looked at by the planning group in the cold winter; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client was looked at by the interns in the dry summer; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client was looked at by the archive team in the cold winter; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## Contacts",
+      "",
+      "The payment client has a page of names kept by the visiting experts, checked in the dry summer and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client has a page of names kept by the front office, checked in the week after the holidays and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client has a page of names kept by the board office, checked in the dry summer and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client has a page of names kept by the finance desk, checked in the cold winter and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## Wishes",
+      "",
+      "The payment client came up in a survey by the quality circle in the long autumn, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client came up in a survey by the evening shift in the week after the holidays, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client came up in a survey by the field staff in the dry summer, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The payment client came up in a survey by the visiting experts in the week after the holidays, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "Retries of the payment client stop after 3 attempts, because a fourth attempt was charged twice by the acquirer in March."
+     ]
+    },
+    {
+     "op": "events",
+     "count": 12,
+     "content": "Payment client build {n} finished: the retry tests were green, the image was pushed to the registry and the changelog was updated by the release bot without a human looking at it."
+    },
+    {
+     "op": "query",
+     "query": "Why does the payment client stop retrying?",
+     "required": [
+      {
+       "revision": "adr",
+       "spans": "a fourth attempt was charged twice by the acquirer"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cache-ttl-late-paragraph",
+   "partition": "held-out",
+   "about": "As above, with the reason in the last section of a design note.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "note",
+     "content": [
+      "# Catalogue cache design note",
+      "",
+      "## Layout",
+      "",
+      "Each product entry of the catalogue cache is stored under its own prefix and compressed in blocks of 2 kilobytes. Reading a product entry costs one round trip, and the shop front asks for all of them together when a visitor opens a page for the first time.",
+      "",
+      "Each price entry of the catalogue cache is stored under its own prefix and compressed in blocks of 3 kilobytes. Reading a price entry costs one round trip, and the shop front asks for all of them together when a visitor opens a page for the first time.",
+      "",
+      "Each image entry of the catalogue cache is stored under its own prefix and compressed in blocks of 4 kilobytes. Reading a image entry costs one round trip, and the shop front asks for all of them together when a visitor opens a page for the first time.",
+      "",
+      "Each category entry of the catalogue cache is stored under its own prefix and compressed in blocks of 5 kilobytes. Reading a category entry costs one round trip, and the shop front asks for all of them together when a visitor opens a page for the first time.",
+      "",
+      "Each supplier entry of the catalogue cache is stored under its own prefix and compressed in blocks of 6 kilobytes. Reading a supplier entry costs one round trip, and the shop front asks for all of them together when a visitor opens a page for the first time.",
+      "",
+      "Each warehouse entry of the catalogue cache is stored under its own prefix and compressed in blocks of 7 kilobytes. Reading a warehouse entry costs one round trip, and the shop front asks for all of them together when a visitor opens a page for the first time.",
+      "",
+      "Each review entry of the catalogue cache is stored under its own prefix and compressed in blocks of 8 kilobytes. Reading a review entry costs one round trip, and the shop front asks for all of them together when a visitor opens a page for the first time.",
+      "",
+      "## Operations",
+      "",
+      "For eviction the catalogue cache has a runbook of 2 pages. It lists the commands, who to call and what customers will notice, and it was last rehearsed by the operations group during the autumn maintenance window.",
+      "",
+      "For warm-up the catalogue cache has a runbook of 3 pages. It lists the commands, who to call and what customers will notice, and it was last rehearsed by the operations group during the autumn maintenance window.",
+      "",
+      "For failover the catalogue cache has a runbook of 4 pages. It lists the commands, who to call and what customers will notice, and it was last rehearsed by the operations group during the autumn maintenance window.",
+      "",
+      "For backup the catalogue cache has a runbook of 5 pages. It lists the commands, who to call and what customers will notice, and it was last rehearsed by the operations group during the autumn maintenance window.",
+      "",
+      "For resizing the catalogue cache has a runbook of 6 pages. It lists the commands, who to call and what customers will notice, and it was last rehearsed by the operations group during the autumn maintenance window.",
+      "",
+      "## Ownership",
+      "",
+      "The catalogue cache is looked after by the planning group, who took it over in the first spring and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the interns, who took it over in the long autumn and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the archive team, who took it over in the week after the holidays and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the help desk, who took it over in the long autumn and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the quality circle, who took it over in the week after the holidays and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the evening shift, who took it over in the dry summer and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the field staff, who took it over in the week after the holidays and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the visiting experts, who took it over in the dry summer and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the front office, who took it over in the cold winter and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the board office, who took it over in the dry summer and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the finance desk, who took it over in the cold winter and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the planning group, who took it over in the first spring and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is looked after by the interns, who took it over in the cold winter and keep a short list of open questions about it. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## History",
+      "",
+      "The catalogue cache was reworked in the first spring after the front office had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the long autumn after the board office had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the first spring after the finance desk had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the long autumn after the planning group had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the week after the holidays after the interns had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the long autumn after the archive team had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the week after the holidays after the help desk had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the dry summer after the quality circle had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the week after the holidays after the evening shift had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the dry summer after the field staff had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the cold winter after the visiting experts had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the dry summer after the front office had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was reworked in the cold winter after the board office had complained twice, and the old version was kept in the archive for comparison. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## Costs",
+      "",
+      "The catalogue cache costs the evening shift a small amount that is settled in the first spring, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the field staff a small amount that is settled in the cold winter, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the visiting experts a small amount that is settled in the first spring, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the front office a small amount that is settled in the long autumn, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the board office a small amount that is settled in the first spring, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the finance desk a small amount that is settled in the long autumn, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the planning group a small amount that is settled in the week after the holidays, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the interns a small amount that is settled in the long autumn, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the archive team a small amount that is settled in the week after the holidays, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the help desk a small amount that is settled in the dry summer, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the quality circle a small amount that is settled in the week after the holidays, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the evening shift a small amount that is settled in the dry summer, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache costs the field staff a small amount that is settled in the cold winter, together with everything else that is too small for a line of its own. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## Training",
+      "",
+      "The catalogue cache is explained to newcomers by the archive team in the dry summer, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the help desk in the cold winter, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the quality circle in the first spring, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the evening shift in the cold winter, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the field staff in the first spring, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the visiting experts in the long autumn, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the front office in the first spring, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the board office in the long autumn, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the finance desk in the week after the holidays, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the planning group in the long autumn, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the interns in the week after the holidays, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the archive team in the dry summer, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache is explained to newcomers by the help desk in the week after the holidays, with a drawing on the whiteboard and time for questions afterwards. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## Audit",
+      "",
+      "The catalogue cache was looked at by the finance desk in the dry summer; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the planning group in the cold winter; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the interns in the dry summer; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the archive team in the cold winter; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the help desk in the first spring; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the quality circle in the cold winter; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the evening shift in the first spring; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the field staff in the long autumn; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the visiting experts in the first spring; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the front office in the long autumn; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the board office in the week after the holidays; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the finance desk in the long autumn; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache was looked at by the planning group in the week after the holidays; they had two remarks about spelling and none about the substance. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## Contacts",
+      "",
+      "The catalogue cache has a page of names kept by the visiting experts, checked in the dry summer and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the front office, checked in the week after the holidays and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the board office, checked in the dry summer and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the finance desk, checked in the cold winter and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the planning group, checked in the dry summer and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the interns, checked in the cold winter and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the archive team, checked in the first spring and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the help desk, checked in the cold winter and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the quality circle, checked in the first spring and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the evening shift, checked in the long autumn and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the field staff, checked in the first spring and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the visiting experts, checked in the long autumn and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache has a page of names kept by the front office, checked in the week after the holidays and printed for the people who work without a screen. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "## Wishes",
+      "",
+      "The catalogue cache came up in a survey by the quality circle in the long autumn, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the evening shift in the week after the holidays, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the field staff in the dry summer, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the visiting experts in the week after the holidays, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the front office in the dry summer, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the board office in the cold winter, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the finance desk in the dry summer, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the planning group in the cold winter, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the interns in the first spring, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the archive team in the cold winter, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the help desk in the first spring, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "The catalogue cache came up in a survey by the quality circle in the long autumn, where most answers asked for larger letters and a table of contents. Whoever needs more than this asks them directly, preferably before noon.",
+      "",
+      "Catalogue cache entries expire after 7 minutes, because suppliers may change a price every 10 and an older price must be honoured."
+     ]
+    },
+    {
+     "op": "events",
+     "count": 12,
+     "content": "Catalogue cache node {n} was restarted during the nightly maintenance window; its entries were rebuilt from the database and no visitor noticed the expire or refill of any page."
+    },
+    {
+     "op": "query",
+     "query": "Why do catalogue cache entries expire after so few minutes?",
+     "required": [
+      {
+       "revision": "note",
+       "spans": "an older price must be honoured"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "linked-file-changed",
+   "partition": "dev",
+   "about": "A decision rests on a file that was rewritten. The decision must carry the review notice.",
+   "steps": [
+    {
+     "op": "code",
+     "path": "src/billing/Rounding.java",
+     "content": [
+      "package billing;",
+      "final class Rounding {",
+      "  static long cents(double v) { return Math.round(v * 100); }",
+      "}"
+     ]
+    },
+    {
+     "op": "remember",
+     "as": "rounding",
+     "content": "Invoices round half up, as Rounding.cents does, because the auditors asked for it."
+    },
+    {
+     "op": "link",
+     "memory": "rounding",
+     "target": "src/billing/Rounding.java"
+    },
+    {
+     "op": "query",
+     "query": "How do invoices round?",
+     "required": [
+      {
+       "revision": "rounding",
+       "spans": "round half up"
+      }
+     ]
+    },
+    {
+     "op": "code",
+     "path": "src/billing/Rounding.java",
+     "content": [
+      "package billing;",
+      "final class Rounding {",
+      "  static long cents(double v) { return (long) Math.floor(v * 100); }",
+      "}"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "How do invoices round?",
+     "required": [
+      {
+       "revision": "rounding",
+       "spans": "round half up"
+      }
+     ],
+     "notices": [
+      {
+       "kind": "freshness",
+       "claim": "rounding",
+       "target": "src/billing/Rounding.java",
+       "says": "changed"
+      }
+     ],
+     "boundary": true
+    }
+   ]
+  },
+  {
+   "id": "linked-decision-corrected",
+   "partition": "held-out",
+   "about": "A decision rests on another decision that was corrected.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "queue",
+     "content": "The export service uses the shared message queue."
+    },
+    {
+     "op": "remember",
+     "as": "limit",
+     "content": "Export batches hold at most 500 rows, which is what a queue message can carry."
+    },
+    {
+     "op": "link",
+     "memory": "limit",
+     "target": "The export service uses the shared message queue."
+    },
+    {
+     "op": "revise",
+     "memory": "queue",
+     "as": "queue2",
+     "content": "The export service writes files to object storage."
+    },
+    {
+     "op": "query",
+     "query": "How many rows does an export batch hold?",
+     "required": [
+      {
+       "revision": "limit",
+       "spans": "at most 500 rows"
+      }
+     ],
+     "notices": [
+      {
+       "kind": "freshness",
+       "claim": "limit",
+       "target": "The export service writes files to object storage.",
+       "says": "was corrected"
+      }
+     ],
+     "boundary": true
+    }
+   ]
+  },
+  {
+   "id": "similar-service-names",
+   "partition": "dev",
+   "about": "Two services with nearly the same name live in sibling spaces. Asking one must not reveal the other.",
+   "steps": [
+    {
+     "op": "space",
+     "space": "orders"
+    },
+    {
+     "op": "space",
+     "space": "orders-archive"
+    },
+    {
+     "op": "remember",
+     "as": "live",
+     "content": "The orders service listens on port 7411 and deploys on Tuesdays.",
+     "space": "orders"
+    },
+    {
+     "op": "remember",
+     "as": "archive",
+     "content": "The orders service listens on port 7499 and is never deployed.",
+     "space": "orders-archive"
+    },
+    {
+     "op": "query",
+     "query": "Which port does the orders service listen on?",
+     "required": [
+      {
+       "revision": "live",
+       "spans": "port 7411"
+      }
+     ],
+     "space": "orders",
+     "forbidden": [
+      "7499",
+      "never deployed"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "child-space-owner",
+   "partition": "held-out",
+   "about": "A parent reads its children, and each claim names its owner. A sibling tree stays unseen.",
+   "steps": [
+    {
+     "op": "space",
+     "space": "platform"
+    },
+    {
+     "op": "space",
+     "space": "ios",
+     "parent": "platform"
+    },
+    {
+     "op": "space",
+     "space": "android",
+     "parent": "platform"
+    },
+    {
+     "op": "space",
+     "space": "partner"
+    },
+    {
+     "op": "remember",
+     "as": "ios",
+     "content": "The mobile app supports two major system versions back.",
+     "space": "ios"
+    },
+    {
+     "op": "remember",
+     "as": "android",
+     "content": "The mobile app supports five major system versions back.",
+     "space": "android"
+    },
+    {
+     "op": "remember",
+     "as": "partner",
+     "content": "The mobile app of the partner supports only the beta-ring system version.",
+     "space": "partner"
+    },
+    {
+     "op": "query",
+     "query": "How many system versions does the mobile app support?",
+     "required": [
+      {
+       "revision": "ios",
+       "spans": "two major system versions"
+      },
+      {
+       "revision": "android",
+       "spans": "five major system versions"
+      }
+     ],
+     "space": "platform",
+     "forbidden": [
+      "beta-ring",
+      "partner-"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "code-fence-stays-whole",
+   "partition": "dev",
+   "about": "A command in a fenced block must arrive with its warning, never cut in two.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "runbook",
+     "content": [
+      "# Restore the search index",
+      "",
+      "## When to do it",
+      "",
+      "Restore the search index only after the disk check. The search index is rebuilt from the primary database and takes about forty minutes for the large customers. During that time search answers from the previous copy, so nobody has to be told in advance.",
+      "",
+      "## Who to ask",
+      "",
+      "The search index belongs to the discovery team. They are reachable in their channel during office hours, and through the duty phone outside them. The duty phone is answered within ten minutes, except on the first of January.",
+      "",
+      "## Command",
+      "",
+      "Run this on the primary, never on a replica:",
+      "",
+      "```",
+      "indexctl stop --drain",
+      "",
+      "indexctl restore --from latest --verify",
+      "```"
+     ]
+    },
+    {
+     "op": "events",
+     "count": 10,
+     "content": "Search index check {n} passed; the discovery team looked at the disk, the replica lag and the command history and found nothing to restore."
+    },
+    {
+     "op": "query",
+     "query": "Which command restores the search index?",
+     "required": [
+      {
+       "revision": "runbook",
+       "spans": "indexctl restore --from latest --verify"
+      },
+      {
+       "revision": "runbook",
+       "spans": "never on a replica"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "exception-follows-rule",
+   "partition": "held-out",
+   "about": "A rule and its exception are separate paragraphs. The rule alone would mislead.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "rule",
+     "content": [
+      "# Merge rules",
+      "",
+      "## Reviews",
+      "",
+      "Every merge into the main branch needs two reviews. Reviews are requested by the author and may come from any team. A review older than a week has to be repeated, because the main branch moves quickly and the change may no longer fit it.",
+      "",
+      "## Naming",
+      "",
+      "Branches are named after the ticket. A branch without a ticket is deleted after thirty days by a job that also reports how many it removed, so that nobody wonders where the work went.",
+      "",
+      "## Freeze",
+      "",
+      "During a release freeze nothing may merge into the main branch.",
+      "",
+      "Except security fixes, which merge during a freeze with one review.",
+      "",
+      "## Labels",
+      "",
+      "Labels are optional. The bot adds the size label, and the author may add an area label when the change touches an unusual part of the system or needs a particular reader."
+     ]
+    },
+    {
+     "op": "events",
+     "count": 10,
+     "content": "Merge train {n} left the station with nine merges on board; two reviews each, no freeze in sight, and the bot added every label by itself."
+    },
+    {
+     "op": "query",
+     "query": "May anything merge during a release freeze?",
+     "required": [
+      {
+       "revision": "rule",
+       "spans": "nothing may merge into the main branch"
+      },
+      {
+       "revision": "rule",
+       "spans": "Except security fixes"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "superseded-decision-hidden",
+   "partition": "dev",
+   "about": "A keyed decision was replaced. Only the current one may be delivered.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "old",
+     "content": "The build runs on the Jenkins farm.",
+     "key": "build.runner"
+    },
+    {
+     "op": "remember",
+     "as": "new",
+     "content": "The build runs on hosted runners.",
+     "key": "build.runner"
+    },
+    {
+     "op": "query",
+     "query": "Where does the build run?",
+     "required": [
+      {
+       "revision": "new",
+       "spans": "hosted runners"
+      }
+     ],
+     "forbidden": [
+      "Jenkins"
+     ],
+     "forbiddenRevisions": [
+      "old"
+     ]
+    }
+   ]
+  }
+ ]
+}

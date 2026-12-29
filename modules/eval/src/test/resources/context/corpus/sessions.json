@@ -1,0 +1,672 @@
+{
+ "version": 1,
+ "category": "sessions",
+ "scenarios": [
+  {
+   "id": "second-question-adds",
+   "partition": "dev",
+   "about": "A second related question brings only what is new.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "host",
+     "content": "The staging server for the shop is in Frankfurt."
+    },
+    {
+     "op": "remember",
+     "as": "login",
+     "content": "The staging server for the shop accepts hardware keys only."
+    },
+    {
+     "op": "remember",
+     "as": "reset",
+     "content": "The staging server for the shop is wiped every Sunday night."
+    },
+    {
+     "op": "query",
+     "query": "Where is the staging server for the shop?",
+     "required": [
+      {
+       "revision": "host",
+       "spans": "in Frankfurt"
+      },
+      {
+       "revision": "login",
+       "spans": "hardware keys only"
+      },
+      {
+       "revision": "reset",
+       "spans": "every Sunday night"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "remember",
+     "as": "quota",
+     "content": "The staging server for the shop holds 200 test orders."
+    },
+    {
+     "op": "query",
+     "query": "How many test orders does the staging server for the shop hold?",
+     "required": [
+      {
+       "revision": "quota",
+       "spans": "200 test orders"
+      },
+      {
+       "revision": "host",
+       "spans": "in Frankfurt"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    }
+   ]
+  },
+  {
+   "id": "all-seen-is-said",
+   "partition": "held-out",
+   "about": "Asking the same again says that everything was seen instead of repeating it.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "a",
+     "content": "The newsletter goes out on the second Tuesday."
+    },
+    {
+     "op": "remember",
+     "as": "b",
+     "content": "The newsletter is proofread by Pavlo."
+    },
+    {
+     "op": "query",
+     "query": "When does the newsletter go out?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "second Tuesday"
+      },
+      {
+       "revision": "b",
+       "spans": "proofread by Pavlo"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "query",
+     "query": "When does the newsletter go out?",
+     "expect": "all_seen",
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    }
+   ]
+  },
+  {
+   "id": "compaction-starts-over",
+   "partition": "dev",
+   "about": "After a compaction the window has lost the text and must get it again.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "a",
+     "content": "The feature flag for dark mode is owned by the design team."
+    },
+    {
+     "op": "query",
+     "query": "Who owns the feature flag for dark mode?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "the design team"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "query",
+     "query": "Who owns the feature flag for dark mode?",
+     "expect": "all_seen",
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "query",
+     "query": "Who owns the feature flag for dark mode?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "the design team"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w2"
+     }
+    }
+   ]
+  },
+  {
+   "id": "lost-delivery-repeats",
+   "partition": "held-out",
+   "about": "A delivery that never arrived is offered again.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "a",
+     "content": "The on-call phone is handed over on Mondays at ten."
+    },
+    {
+     "op": "query",
+     "query": "When is the on-call phone handed over?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "Mondays at ten"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1",
+      "ack": false
+     }
+    },
+    {
+     "op": "query",
+     "query": "When is the on-call phone handed over?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "Mondays at ten"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-warning-returns-claim",
+   "partition": "dev",
+   "about": "A claim the window has comes back once when someone disputes it, and again when the reason changes.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "a",
+     "content": "The beta release is planned for the ninth."
+    },
+    {
+     "op": "remember",
+     "as": "b",
+     "content": "Marketing expects the beta release on the nineteenth."
+    },
+    {
+     "op": "query",
+     "query": "When is the beta release planned?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "for the ninth"
+      },
+      {
+       "revision": "b",
+       "spans": "on the nineteenth"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "conflict",
+     "as": "c",
+     "sides": [
+      "a",
+      "b"
+     ],
+     "reason": "Two release days"
+    },
+    {
+     "op": "query",
+     "query": "When is the beta release planned?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "for the ninth"
+      },
+      {
+       "revision": "b",
+       "spans": "on the nineteenth"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     },
+     "notices": [
+      {
+       "kind": "conflict",
+       "sides": [
+        "a",
+        "b"
+       ],
+       "says": "Two release days"
+      }
+     ]
+    },
+    {
+     "op": "query",
+     "query": "When is the beta release planned?",
+     "expect": "all_seen",
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "explain",
+     "conflict": "c",
+     "reason": "One is the internal beta"
+    },
+    {
+     "op": "reopen",
+     "conflict": "c",
+     "reason": "Both are the public beta"
+    },
+    {
+     "op": "query",
+     "query": "When is the beta release planned?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "for the ninth"
+      },
+      {
+       "revision": "b",
+       "spans": "on the nineteenth"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     },
+     "notices": [
+      {
+       "kind": "conflict",
+       "sides": [
+        "a",
+        "b"
+       ],
+       "says": "Both are the public beta"
+      }
+     ],
+     "forbidden": [
+      "Two release days"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "changed-support-returns-claim",
+   "partition": "held-out",
+   "about": "A claim the window has comes back when what it rests on changes.",
+   "steps": [
+    {
+     "op": "code",
+     "path": "infra/limits.py",
+     "content": [
+      "MAX_UPLOAD_MB = 25",
+      "",
+      "def allowed(size):",
+      "    return size <= MAX_UPLOAD_MB"
+     ]
+    },
+    {
+     "op": "remember",
+     "as": "a",
+     "content": "Customers may upload pictures of up to 25 megabytes."
+    },
+    {
+     "op": "link",
+     "memory": "a",
+     "target": "infra/limits.py"
+    },
+    {
+     "op": "query",
+     "query": "How large may pictures be that customers upload?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "up to 25 megabytes"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "code",
+     "path": "infra/limits.py",
+     "content": [
+      "MAX_UPLOAD_MB = 10",
+      "",
+      "def allowed(size):",
+      "    return size <= MAX_UPLOAD_MB"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "How large may pictures be that customers upload?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "up to 25 megabytes"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     },
+     "notices": [
+      {
+       "kind": "freshness",
+       "claim": "a",
+       "target": "infra/limits.py",
+       "says": "changed"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "corrected-between-turns",
+   "partition": "dev",
+   "about": "A correction between two turns arrives, and the old text doesn’t.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "a",
+     "content": "The API key rotation runs monthly."
+    },
+    {
+     "op": "query",
+     "query": "How often does the API key rotation run?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "runs monthly"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "revise",
+     "memory": "a",
+     "as": "a2",
+     "content": "The API key rotation runs weekly."
+    },
+    {
+     "op": "query",
+     "query": "How often does the API key rotation run?",
+     "required": [
+      {
+       "revision": "a2",
+       "spans": "runs weekly"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     },
+     "forbidden": [
+      "monthly"
+     ],
+     "forbiddenRevisions": [
+      "a"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "long-document-in-two-turns",
+   "partition": "dev",
+   "about": "Two questions about one long document each get their own section, without paying twice.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "handbook",
+     "content": [
+      "# Support handbook",
+      "",
+      "## Hours",
+      "",
+      "The support handbook promises an answer within four hours on weekdays. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Refunds",
+      "",
+      "The support handbook allows refunds up to 80 euros without asking. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Tone",
+      "",
+      "The support handbook asks for first names and short sentences. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Escalation",
+      "",
+      "The support handbook sends outages to the duty engineer at once. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Languages",
+      "",
+      "The support handbook covers Ukrainian, German and English. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Holidays",
+      "",
+      "The support handbook closes the desk on two days in December. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Tools",
+      "",
+      "The support handbook names one ticket system and forbids spreadsheets. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "The support handbook is reviewed once a year."
+     ]
+    },
+    {
+     "op": "events",
+     "count": 14,
+     "content": "Support handbook change {n}: a sentence was shortened, a link was repaired and the refunds table got a wider column, none of which changes what the handbook asks of anyone."
+    },
+    {
+     "op": "query",
+     "query": "What refunds does the support handbook allow?",
+     "required": [
+      {
+       "revision": "handbook",
+       "spans": "refunds up to 80 euros"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "query",
+     "query": "Where does the support handbook send outages for escalation?",
+     "required": [
+      {
+       "revision": "handbook",
+       "spans": "outages to the duty engineer"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    }
+   ]
+  },
+  {
+   "id": "long-guide-in-two-turns",
+   "partition": "held-out",
+   "about": "As above, for a travel policy.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "policy",
+     "content": [
+      "# Travel policy",
+      "",
+      "## Flights",
+      "",
+      "The travel policy permits business class above nine hours. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Hotels",
+      "",
+      "The travel policy caps a night at 140 euros. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Meals",
+      "",
+      "The travel policy pays 45 euros a day without receipts. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Trains",
+      "",
+      "The travel policy prefers trains below five hours. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Cars",
+      "",
+      "The travel policy requires winter tyres from October. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Insurance",
+      "",
+      "The travel policy covers luggage up to 2,000 euros. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "## Visas",
+      "",
+      "The travel policy pays visa fees in advance. The same page also says who approved it, when it was last read by someone outside the team, and which older page it replaces, so that nobody has to search the archive for it.",
+      "",
+      "The travel policy is reviewed once a year."
+     ]
+    },
+    {
+     "op": "events",
+     "count": 14,
+     "content": "Travel policy question {n}: someone asked whether hotels or meals count twice on a day with two cities, and was pointed to the travel policy and to its author."
+    },
+    {
+     "op": "query",
+     "query": "What does the travel policy cap hotels at?",
+     "required": [
+      {
+       "revision": "policy",
+       "spans": "a night at 140 euros"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "query",
+     "query": "What does the travel policy pay for meals?",
+     "required": [
+      {
+       "revision": "policy",
+       "spans": "45 euros a day"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    }
+   ]
+  },
+  {
+   "id": "forgotten-between-turns",
+   "partition": "held-out",
+   "about": "What was forgotten between turns doesn’t come back in any form.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "a",
+     "content": "The guest list includes the ambassador."
+    },
+    {
+     "op": "remember",
+     "as": "b",
+     "content": "The guest list closes on Friday."
+    },
+    {
+     "op": "query",
+     "query": "Who is on the guest list?",
+     "required": [
+      {
+       "revision": "a",
+       "spans": "the ambassador"
+      },
+      {
+       "revision": "b",
+       "spans": "closes on Friday"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     }
+    },
+    {
+     "op": "forget",
+     "memory": "a"
+    },
+    {
+     "op": "remember",
+     "as": "c",
+     "content": "The guest list is kept at the front desk."
+    },
+    {
+     "op": "query",
+     "query": "Who is on the guest list?",
+     "required": [
+      {
+       "revision": "c",
+       "spans": "at the front desk"
+      }
+     ],
+     "session": {
+      "id": "s",
+      "generation": "w1"
+     },
+     "forbidden": [
+      "ambassador"
+     ],
+     "forbiddenRevisions": [
+      "a"
+     ]
+    }
+   ]
+  }
+ ]
+}

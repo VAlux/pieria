@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pieria context quality</title>
+  <style>
+    :root { --bg: #fbfbfa; --panel: #fff; --border: #e3e1dc; --text: #1f1e1c; --muted: #6d6a63; --good: #2f7a4a; --bad: #a33a3a; --warn: #8a6517; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #17161a; --panel: #201f24; --border: #34323a; --text: #ecebe8; --muted: #9a968e; --good: #6bbd8a; --bad: #e08a8a; --warn: #d4ab5e; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 76rem; padding: 2rem 1.25rem 4rem; background: var(--bg); color: var(--text); font: 15px/1.55 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    h1 { font-size: 1.55rem; margin: 0 0 .35rem; } h2 { font-size: 1.1rem; margin: 2.25rem 0 .75rem; }
+    .muted { color: var(--muted); } .good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; font-size: .875rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: .5rem .8rem; border-bottom: 1px solid var(--border); white-space: nowrap; vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; } tbody tr:last-child td { border-bottom: 0; } td.wrap { white-space: normal; word-break: break-word; }
+    details { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; margin-bottom: .5rem; }
+    summary { padding: .6rem .9rem; cursor: pointer; } details > div { padding: 0 .9rem .9rem; }
+    pre { white-space: pre-wrap; word-break: break-word; font-size: .8rem; margin: .3rem 0; padding: .7rem; border: 1px solid var(--border); border-radius: 6px; max-height: 30rem; overflow: auto; }
+    .texts { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr)); }
+  </style>
+</head>
+<body>
+<h1>Context quality</h1>
+<p class="muted">
+  <span th:text="${report.generatedAt()}"></span> · commit <span th:text="${report.setup().commit()}"></span> ·
+  split <span th:text="${report.setup().split()}"></span> · corpus <span th:text="${report.setup().corpusVersion()}"></span>
+  (<span th:text="${#strings.substring(report.setup().corpusDigest(), 0, 12)}"></span>) · <span th:text="${report.setup().tokenizer()}"></span> ·
+  <span th:text="${report.setup().machine()}"></span>
+</p>
+<p class="warn" th:unless="${report.setup().deterministic()}">An experiment with real providers. It can't be compared with results from the stub.</p>
+<p class="muted">The corpus is synthetic. These numbers compare versions of Pieria; they don't show how useful it is in real work.</p>
+
+<section th:unless="${report.failures().isEmpty()}">
+  <h2 class="bad">Failures</h2>
+  <div class="panel"><table><tbody><tr th:each="failure : ${report.failures()}"><td class="wrap" th:text="${failure}"></td></tr></tbody></table></div>
+</section>
+
+<h2>Results</h2>
+<div class="panel"><table>
+  <thead><tr><th>Cases</th><th>Budget</th><th>Fact recall</th><th>Qualified recall</th><th>Whole-memory prefix, qualified</th><th>Conflicts noticed</th>
+    <th>Changes noticed</th><th>Repeat cost</th><th>Without session delivery</th><th>Session coverage</th><th>No match and errors</th><th>Exposures</th><th>Tokens</th><th>Prefix tokens</th><th>Unbounded recall tokens</th></tr></thead>
+  <tbody><tr th:each="s : ${report.summaries()}">
+    <td><b th:if="${s.category() == null}" th:text="${s.partition()}"></b><span class="muted" th:unless="${s.category() == null}" th:text="${s.category()}"></span> · <span th:text="${s.cases()}"></span></td>
+    <td th:text="${s.budget()}"></td><td th:text="${s.factRecall().toString()}"></td><td th:text="${s.qualifiedRecall().toString()}"></td>
+    <td th:text="${s.baselineQualifiedRecall().toString()}"></td><td th:text="${s.conflictCoverage().toString()}"></td><td th:text="${s.freshnessCoverage().toString()}"></td>
+    <td th:text="${s.repeatCost().toString()}"></td><td th:text="${s.completeRepeatCost().toString()}"></td><td th:text="${s.sessionCoverage().toString()}"></td>
+    <td th:text="${s.outcomes().toString()}"></td><td th:classappend="${s.exposureErrors() > 0} ? 'bad'" th:text="${s.exposureErrors()}"></td>
+    <td th:text="${s.tokens()}"></td><td th:text="${s.baselineTokens()}"></td><td th:text="${s.recallTokens()}"></td>
+  </tr></tbody>
+</table></div>
+<p class="muted">The prefix takes whole memories in the same order until one doesn't fit, with the same labels and warnings. It covers questions outside sessions only.</p>
+
+<section th:if="${report.comparison() != null}">
+  <h2>Against <span th:text="${report.comparison().against()}"></span></h2>
+  <p th:text="${report.comparison().verdict()}"></p>
+  <div class="panel"><table>
+    <thead><tr><th>Budget</th><th>Qualified recall before</th><th>After</th><th>Tokens before</th><th>After</th></tr></thead>
+    <tbody><tr th:each="b : ${report.comparison().budgets()}"><td th:text="${b.budget()}"></td><td th:text="${b.before().toString()}"></td><td th:text="${b.after().toString()}"></td>
+      <td th:text="${b.tokensBefore()}"></td><td th:text="${b.tokensAfter()}"></td></tr></tbody>
+  </table></div>
+  <div class="panel" style="margin-top:.75rem" th:unless="${report.comparison().cases().isEmpty()}"><table>
+    <thead><tr><th>Changed case</th><th>Lost</th><th>Gained</th><th>Tokens</th><th>Order</th></tr></thead>
+    <tbody><tr th:each="c : ${report.comparison().cases()}"><td th:text="${c.key()}"></td><td class="wrap bad" th:text="${#strings.listJoin(c.lost(), '; ')}"></td>
+      <td class="wrap good" th:text="${#strings.listJoin(c.gained(), '; ')}"></td><td th:text="${c.tokensBefore() + ' → ' + c.tokensAfter()}"></td><td th:text="${c.reordered()} ? 'changed' : 'same'"></td></tr></tbody>
+  </table></div>
+</section>
+
+<section th:unless="${report.latencies().isEmpty()}">
+  <h2>Latency</h2>
+  <div class="panel"><table>
+    <thead><tr><th>Condition</th><th>Requests</th><th>Timed out</th><th>p50, ms</th><th>p95, ms</th></tr></thead>
+    <tbody><tr th:each="l : ${report.latencies()}"><td th:text="${l.condition()}"></td><td th:text="${l.requests()}"></td><td th:text="${l.timeouts()}"></td>
+      <td th:text="${l.p50Millis() == null ? 'n/a' : #numbers.formatDecimal(l.p50Millis(), 1, 1)}"></td><td th:text="${l.p95Millis() == null ? 'n/a' : #numbers.formatDecimal(l.p95Millis(), 1, 1)}"></td></tr></tbody>
+  </table></div>
+</section>
+
+<h2>Cases</h2>
+<details th:each="r : ${report.results()}" th:with="change=${changes.get(r.key())}">
+  <summary>
+    <b th:text="${r.scenario()}"></b> <span class="muted" th:text="${'step ' + r.step() + ' · ' + r.budget() + ' tokens' + (r.kind().name() == 'BUDGET' ? '' : ' · ' + #strings.toLowerCase(r.kind().name()).replace('_', ' '))}"></span>
+    · <span th:text="${r.question()}"></span>
+    <span class="bad" th:unless="${r.score().failures().isEmpty()}">· failed</span>
+    <span class="warn" th:each="f : ${r.score().facts()}" th:if="${f.lost() != null}" th:text="${'· lost: ' + f.lost()}"></span>
+  </summary>
+  <div>
+    <p class="bad" th:each="failure : ${r.score().failures()}" th:text="${failure}"></p>
+    <table th:unless="${r.score().facts().isEmpty()}">
+      <thead><tr><th>Fact</th><th>Delivered</th><th>Qualified</th><th>Lost because</th></tr></thead>
+      <tbody><tr th:each="f : ${r.score().facts()}"><td class="wrap" th:text="${f.fact()}"></td><td th:text="${f.delivered()} ? 'yes' : 'no'"></td>
+        <td th:text="${f.qualified()} ? 'yes' : 'no'"></td><td th:text="${f.lost()}"></td></tr></tbody>
+    </table>
+    <div class="texts">
+      <div th:if="${change != null and change.textBefore() != null}"><span class="muted" th:text="${'Before, ' + change.tokensBefore() + ' tokens'}"></span><pre th:text="${change.textBefore()}"></pre></div>
+      <div><span class="muted" th:text="${'Answer, ' + r.tokens() + ' tokens, ' + r.outcome()}"></span><pre th:text="${r.text()}"></pre></div>
+      <div th:if="${r.packing() != null}"><span class="muted" th:text="${'Whole-memory prefix, ' + r.packing().tokens() + ' tokens'}"></span><pre th:text="${r.packing().text()}"></pre></div>
+    </div>
+  </div>
+</details>
+</body>
+</html>

@@ -258,7 +258,9 @@ All modules live under `modules/`:
 - `shared`: HTTP request/response DTOs, config file model/loader, daemon HTTP clients, `ProfileResolver`, and generic utilities (`dev.alvo.pieria.tools`). Every other module depends on it.
 - `daemon`: REST controllers, domain, storage, ingestion, retrieval, and model gateway.
 - `gateway`: stdio MCP tools and the HTTP client that forwards to the daemon.
-- `eval`: the LoCoMo benchmark harness — dataset adapter, runner, and JSON/HTML report writers. Run it
+- `eval`: the context quality suite (`./gradlew :eval:contextEval`, also played in CI; a change that alters what
+  `/context` returns needs its frozen `incumbent.json` reviewed, see `docs/roadmap/shipped/context-evaluation.md`) and
+  the LoCoMo benchmark harness — dataset adapter, runner, and JSON/HTML report writers. Run LoCoMo
   with `./gradlew :eval:locomo --args="--help"`; see `modules/eval/README.md`.
 - `harvesters`: the first-party harvesters in one binary, `pieria-harvest <id> <command>`. Their manifests are in
   `modules/harvesters/manifests`, are built into the daemon, and need an entry in `BundledHarvesters.IDS`.

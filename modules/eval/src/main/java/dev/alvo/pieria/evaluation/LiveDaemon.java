@@ -13,6 +13,8 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.EnumerablePropertySource;
+import org.springframework.core.env.PropertySource;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -21,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 
 /**
  * Boots the <em>real</em> Pieria daemon in-process — the full {@link PieriaApplication} web stack
@@ -33,8 +36,8 @@ import java.util.Objects;
  * the console would, so LoCoMo numbers reflect the deployed pipeline and config rather than a
  * lexical-only approximation.
  *
- * <p>It still needs a reachable model provider (Ollama by default) for extraction/synthesis/embeddings
- * — it is never booted in CI. The vectorization scheduler is intentionally left at its production
+ * <p>LoCoMo needs a reachable model provider (Ollama by default) for extraction/synthesis/embeddings,
+ * so it is never run in CI. The context suite points the same daemon at a deterministic stub and is. The vectorization scheduler is intentionally left at its production
  * default (enabled) so vectors are actually written and the vector channels are warm by the time the
  * harness recalls.
  */
@@ -60,6 +63,11 @@ public final class LiveDaemon implements AutoCloseable {
    * so the daemon is started again over the same home when anything is left pending.
    */
   public static LiveDaemon start(Path configFile, Path modelsFile) {
+    return start(configFile, modelsFile, List.of());
+  }
+
+  /** As {@link #start(Path, Path)}, with {@code extraArgs} ({@code --property=value}) that outrank the config file. */
+  public static LiveDaemon start(Path configFile, Path modelsFile, List<String> extraArgs) {
     EvalHome home = EvalHome.create();
 
     SpringApplication application = new SpringApplication(PieriaApplication.class);
@@ -73,6 +81,7 @@ public final class LiveDaemon implements AutoCloseable {
       // Tear the server down immediately on close instead of a 30s graceful drain — the harness
       // owns the daemon's whole lifecycle, so there is no external client to wait for.
       "--server.shutdown=immediate"));
+    args.addAll(extraArgs);
     args.addAll(home.springArgs(configFile));
     String[] argv = args.toArray(String[]::new);
 
@@ -119,6 +128,19 @@ public final class LiveDaemon implements AutoCloseable {
       }
     }
     return Collections.unmodifiableMap(metadata);
+  }
+
+  /** The effective values of every property under {@code prefix}, sorted, so a report can say what it measured. */
+  public Map<String, String> settings(String prefix) {
+    Map<String, String> settings = new TreeMap<>();
+    for (PropertySource<?> source : context.getEnvironment().getPropertySources()) {
+      if (source instanceof EnumerablePropertySource<?> listed) {
+        for (String name : listed.getPropertyNames()) {
+          if (name.startsWith(prefix)) settings.computeIfAbsent(name, context.getEnvironment()::getProperty);
+        }
+      }
+    }
+    return settings;
   }
 
   private static String describe(ServedBy member) {

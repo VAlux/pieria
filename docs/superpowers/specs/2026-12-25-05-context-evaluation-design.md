@@ -4,6 +4,8 @@ Design proposal 05 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap
 
 Measures [01](2026-12-25-01-context-budget-design.md), [02](2026-12-25-02-unresolved-conflicts-design.md), [03](2026-12-25-03-session-delivery-design.md) and [04](2026-12-25-04-knowledge-freshness-design.md) alongside the [existing evaluation harness](../../../modules/eval/README.md).
 
+> **Implemented** on 2026-12-29; [context quality evaluation](../../roadmap/shipped/context-evaluation.md) describes the result.
+
 ## Decision this suite supports
 
 Before changing retrieval or enabling automatic delivery, we need to know whether the same
