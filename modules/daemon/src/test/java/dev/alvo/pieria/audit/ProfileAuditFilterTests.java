@@ -41,6 +41,9 @@ class ProfileAuditFilterTests {
     "GET, sleep/runs, sleep.runs",
     "GET, freshness, dependency.list",
     "GET, dependencies/targets, dependency.targets",
+    "GET, dependencies/suggestions, dependency.suggestions",
+    "POST, dependencies, dependency.link",
+    "POST, dependencies/dismissals, dependency.dismiss",
     "POST, dependencies/d1/review, dependency.review",
     "GET, memories/m1/dependencies, dependency.read",
     "POST, memories/m1/dependencies, dependency.create"

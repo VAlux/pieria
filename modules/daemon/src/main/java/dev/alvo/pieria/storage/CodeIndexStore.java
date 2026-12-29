@@ -6,6 +6,7 @@ import dev.alvo.pieria.domain.code.CodeModule;
 import dev.alvo.pieria.domain.code.CodeSymbol;
 import dev.alvo.pieria.domain.code.EdgeConfidence;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -80,10 +81,18 @@ public interface CodeIndexStore {
   }
 
   /**
-   * Records the end of a complete scan of {@code repository}: {@code read} are the paths it indexed and {@code gone}
+   * The repository id of the checkout at {@code root}. A folder not seen before continues the last scanned checkout with the
+   * same {@code remote} whose folder is {@code gone}, links included. Without one it is a new repository.
+   */
+  default String openCheckout(String profileId, String root, String remote, Predicate<String> gone) {
+    return "";
+  }
+
+  /**
+   * Records the end of a complete scan of {@code repository}, begun at {@code started}: {@code read} are the paths it indexed and {@code gone}
    * confirms that a path does not exist there.
    */
-  default void observeScan(String profileId, String repository, Set<String> read, Predicate<String> gone) {
+  default void observeScan(String profileId, String repository, Instant started, Set<String> read, Predicate<String> gone) {
   }
 
   /**

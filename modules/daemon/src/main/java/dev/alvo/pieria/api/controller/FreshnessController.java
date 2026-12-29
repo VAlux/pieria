@@ -1,9 +1,11 @@
 package dev.alvo.pieria.api.controller;
 
 import dev.alvo.pieria.api.conversion.DependencyResponseConverter;
+import dev.alvo.pieria.api.request.DependencyBulkRequest;
 import dev.alvo.pieria.api.request.DependencyCreateRequest;
 import dev.alvo.pieria.api.request.DependencyReviewRequest;
 import dev.alvo.pieria.api.response.DependencyResponse;
+import dev.alvo.pieria.domain.freshness.Dependency;
 import dev.alvo.pieria.domain.memory.SourceFilter;
 import dev.alvo.pieria.freshness.FreshnessService;
 import jakarta.validation.Valid;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -71,6 +74,26 @@ public class FreshnessController {
                                             @RequestParam(required = false) List<String> excludeSources) {
     return new DependencyResponse.Targets(service.targets(name, q, memory, SourceFilter.of(includeSources, excludeSources))
       .stream().map(DependencyResponseConverter::target).toList());
+  }
+
+  /** Links worth making across the space: code that its own memories name. */
+  @GetMapping("/dependencies/suggestions")
+  public DependencyResponse.Suggestions suggestions(@PathVariable String name, @RequestParam(defaultValue = "50") int limit,
+                                                    @RequestParam(required = false) String cursor) {
+    return DependencyResponseConverter.convert(service.suggestions(name, cursor, limit));
+  }
+
+  /** Accepts suggestions. Each item has its own outcome, so one that changed meanwhile doesn't fail the others. */
+  @PostMapping("/dependencies")
+  public DependencyResponse.Outcomes attachAll(@PathVariable String name, @Valid @RequestBody DependencyBulkRequest request) {
+    return new DependencyResponse.Outcomes(service.attachAll(name, DependencyResponseConverter.requests(request)).stream()
+      .map(Dependency.Outcome::wire).toList());
+  }
+
+  @PostMapping("/dependencies/dismissals")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void dismiss(@PathVariable String name, @Valid @RequestBody DependencyBulkRequest request) {
+    service.dismiss(name, DependencyResponseConverter.requests(request));
   }
 
   /** 200 with the link as it is now, or 204 when it was detached. */

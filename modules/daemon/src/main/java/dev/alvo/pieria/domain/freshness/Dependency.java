@@ -152,6 +152,26 @@ public record Dependency(String id, String profileId, Claim claim, Target target
     }
   }
 
+  /**
+   * A link worth making between a memory and code its text names. {@code fingerprint} is what the target holds, which must
+   * still be so when a person accepts.
+   */
+  public record Suggestion(String memoryId, String revisionId, String content, Target target, String fingerprint) {
+  }
+
+  /** One suggestion that a person accepts or dismisses, as it was shown. */
+  public record Request(String revisionId, Target target, String fingerprint) {
+  }
+
+  public enum Outcome {
+    /** {@code STALE}: the memory or the target changed since it was shown, so nothing was linked. */
+    LINKED, EXISTS, STALE;
+
+    public String wire() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+  }
+
   /** A link, and whether the call that returned it created it. */
   public record Attached(Dependency dependency, boolean created) {
   }

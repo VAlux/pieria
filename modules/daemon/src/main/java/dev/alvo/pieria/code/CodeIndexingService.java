@@ -31,6 +31,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -259,24 +260,26 @@ public class CodeIndexingService {
   /**
    * Indexes a whole checkout. {@code files} are all the source files discovered under {@code root}, so this also tells
    * dependencies which files are gone. Each root is its own repository: a second checkout of the same code never counts as a
-   * change to the first.
+   * change to the first. Only when a root is gone does a new one with the same {@code remote} (null: none) continue it.
    */
-  public CodeIndexSummary indexRepository(String profileName, Path root, List<SourceFile> files, boolean reindex,
-                                          IngestProgressListener progress) {
-    String repository = repositoryId(root);
+  public CodeIndexSummary indexRepository(String profileName, Path root, String remote, List<SourceFile> files,
+                                          boolean reindex, IngestProgressListener progress) {
+    Instant started = Instant.now();
+    String profileId = store.getOrCreateProfile(profileName).id();
+    String repository = codeStore.openCheckout(profileId, realPath(root), remote == null ? null : Hash.hash128(remote),
+      known -> Files.notExists(Path.of(known)));
     Set<String> read = new HashSet<>();
     CodeIndexSummary summary = index(profileName, null, files, reindex, progress, repository, read);
     // An empty listing is more likely an unmounted folder than a deleted project.
     if (!read.isEmpty()) {
-      String profileId = store.getOrCreateProfile(profileName).id();
-      codeStore.observeScan(profileId, repository, read, path -> Files.notExists(root.resolve(path)));
+      codeStore.observeScan(profileId, repository, started, read, path -> Files.notExists(root.resolve(path)));
     }
     return summary;
   }
 
-  private static String repositoryId(Path root) {
+  private static String realPath(Path root) {
     try {
-      return Hash.hash128(root.toRealPath().toString());
+      return root.toRealPath().toString();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

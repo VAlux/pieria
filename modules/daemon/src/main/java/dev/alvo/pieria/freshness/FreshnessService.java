@@ -3,12 +3,16 @@ package dev.alvo.pieria.freshness;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.freshness.Dependency;
 import dev.alvo.pieria.domain.freshness.Dependency.Action;
+import dev.alvo.pieria.domain.freshness.Dependency.Outcome;
+import dev.alvo.pieria.domain.freshness.Dependency.Request;
 import dev.alvo.pieria.domain.freshness.Dependency.State;
+import dev.alvo.pieria.domain.freshness.Dependency.Suggestion;
 import dev.alvo.pieria.domain.freshness.Dependency.Target;
 import dev.alvo.pieria.domain.memory.SourceFilter;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
@@ -24,6 +28,7 @@ public class FreshnessService {
 
   public static final int MAX_LIMIT = 200;
   private static final int TARGETS = 10;
+  private static final int BATCH = 500;
 
   private final MemoryStore store;
 
@@ -37,9 +42,7 @@ public class FreshnessService {
 
   public Listing list(String profile, List<String> states, String cursor, int limit, String asOf, String knownAsOf,
                       SourceFilter filter) {
-    if (limit < 1 || limit > MAX_LIMIT) {
-      throw new IllegalArgumentException("limit must be between 1 and " + MAX_LIMIT);
-    }
+    requireLimit(limit);
     Set<State> wanted = EnumSet.noneOf(State.class);
     states.forEach(state -> wanted.add(State.fromWire(state)));
     long before = position(cursor);
@@ -83,6 +86,51 @@ public class FreshnessService {
     }
     return store.atSourceFilter(filter, () -> search ? store.dependencyTargets(profileId, text, TARGETS)
       : store.suggestedDependencyTargets(profileId, memoryId, TARGETS));
+  }
+
+  /** {@code nextCursor} is null on the last page. */
+  public record Suggestions(List<Suggestion> items, String nextCursor) {
+  }
+
+  /**
+   * Code that the space's own memories name, newest memory first. It is worked out from the text on each call and links
+   * nothing. A memory's suggestions stay on one page, so a page may hold a few more than {@code limit}.
+   */
+  public Suggestions suggestions(String profile, String cursor, int limit) {
+    requireLimit(limit);
+    long before = position(cursor);
+    String profileId = profileId(profile);
+    var index = store.dependencyIndex(profileId);
+    var matcher = new DependencyMatcher(index.files(), index.symbols());
+    List<Suggestion> items = new ArrayList<>();
+    while (true) {
+      var batch = store.dependencyCandidates(profileId, before, BATCH);
+      if (batch.isEmpty()) {
+        return new Suggestions(items, null);
+      }
+      for (var memory : batch) {
+        if (items.size() >= limit) {
+          return new Suggestions(items, Long.toString(before));
+        }
+        items.addAll(store.undecidedDependencies(profileId, memory, matcher.match(memory.content())));
+        before = memory.position();
+      }
+    }
+  }
+
+  /** One outcome per request, in order. */
+  public List<Outcome> attachAll(String profile, List<Request> requests) {
+    return store.attachDependencies(profileId(profile), requests);
+  }
+
+  public void dismiss(String profile, List<Request> requests) {
+    store.dismissDependencies(profileId(profile), requests);
+  }
+
+  private static void requireLimit(int limit) {
+    if (limit < 1 || limit > MAX_LIMIT) {
+      throw new IllegalArgumentException("limit must be between 1 and " + MAX_LIMIT);
+    }
   }
 
   private String profileId(String name) {

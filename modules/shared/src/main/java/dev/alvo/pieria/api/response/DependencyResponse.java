@@ -37,4 +37,16 @@ public record DependencyResponse(String id, String profile, String memoryId, Str
 
   public record Targets(List<Target> targets) {
   }
+
+  /** @param fingerprint what the target holds, to send back when accepting */
+  public record Suggestion(String memoryId, String revisionId, String memory, Target target, String fingerprint) {
+  }
+
+  /** {@code nextCursor} is null on the last page. No total is given. */
+  public record Suggestions(List<Suggestion> suggestions, @JsonInclude String nextCursor) {
+  }
+
+  /** {@code linked}, {@code exists} or {@code stale} for each item, in order. */
+  public record Outcomes(List<String> outcomes) {
+  }
 }

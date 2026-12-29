@@ -94,6 +94,10 @@ class FreshnessTests {
   }
 
   private void scan(Path at, String... skipped) throws Exception {
+    scanAs(at, "example.com/a/b", skipped);
+  }
+
+  private void scanAs(Path at, String remote, String... skipped) throws Exception {
     List<SourceFile> files = new ArrayList<>();
     try (var paths = Files.walk(at)) {
       for (Path file : paths.filter(Files::isRegularFile).sorted().toList()) {
@@ -101,7 +105,7 @@ class FreshnessTests {
         if (!List.of(skipped).contains(path)) files.add(new SourceFile(path, "java", null, Files.readString(file)));
       }
     }
-    indexing.indexRepository("work", at, files, false, IngestProgressListener.noop());
+    indexing.indexRepository("work", at, remote, files, false, IngestProgressListener.noop());
   }
 
   private Target target(Kind kind, String text) {
@@ -266,13 +270,54 @@ class FreshnessTests {
 
     Files.delete(root.resolve("a.java"));
     indexing.index("work", null, List.of(new SourceFile("b.java", "java", null, "b() 1\n")));
-    indexing.indexRepository("work", root, List.of(), false, IngestProgressListener.noop());
+    indexing.indexRepository("work", root, null, List.of(), false, IngestProgressListener.noop());
     expect(memory, State.CURRENT, Reason.UNCHANGED);
 
     // The same path in another checkout is another file.
     Path other = Files.createDirectory(temp.resolve("other"));
     Files.writeString(other.resolve("a.java"), "a() different\n");
     scan(other);
+    expect(memory, State.CURRENT, Reason.UNCHANGED);
+  }
+
+  @Test void aMovedCheckoutKeepsItsLinks() throws Exception {
+    write("a.java", "a() 1\n");
+    write("b.java", "b() 1\n");
+    scan();
+    String a = fx.own("On a"), b = fx.own("On b");
+    link(a, target(Kind.CODE_FILE, "a.java"));
+    link(b, target(Kind.CODE_FILE, "b.java"));
+    Path moved = temp.resolve("moved");
+    Files.move(root, moved);
+    Files.writeString(moved.resolve("a.java"), "a() 2\n");
+    Files.delete(moved.resolve("b.java"));
+    scan(moved);
+    expect(a, State.NEEDS_REVIEW, Reason.CHANGED);
+    expect(b, State.SOURCE_MISSING, Reason.MISSING);
+
+    // Something else in the old folder is another repository, even after another scan of the moved one.
+    write("a.java", "a() unrelated\n");
+    scanAs(root, "example.com/other");
+    Files.writeString(moved.resolve("a.java"), "a() 1\n");
+    scan(moved);
+    expect(a, State.CURRENT, Reason.UNCHANGED);
+    scanAs(root, "example.com/other");
+    expect(a, State.CURRENT, Reason.UNCHANGED);
+  }
+
+  @Test void onlyTheSameRemoteTakesOverAFolderThatIsGone() throws Exception {
+    write("a.java", "a() 1\n");
+    scan();
+    String memory = fx.own("On a");
+    link(memory, target(Kind.CODE_FILE, "a.java"));
+    Path moved = temp.resolve("moved");
+    Files.move(root, moved);
+    Files.writeString(moved.resolve("a.java"), "a() 2\n");
+    scanAs(moved, "example.com/other");
+    expect(memory, State.CURRENT, Reason.UNCHANGED);
+    Path unnamed = temp.resolve("unnamed");
+    Files.move(moved, unnamed);
+    scanAs(unnamed, null);
     expect(memory, State.CURRENT, Reason.UNCHANGED);
   }
 
@@ -305,7 +350,7 @@ class FreshnessTests {
     assertThat(service.targets("work", "ACME", null, SourceFilter.OWN_ONLY)).isEmpty();
     harvest.deleteSource("jira-a");
     assertThat(service.ofMemory("work", memory, null, null, SourceFilter.NONE)).isEmpty();
-    assertThat(rows("dependencies", "dependency_versions", "dependency_targets", "dependency_observations")).isZero();
+    assertThat(rows("dependencies", "dependency_versions", "dependency_targets", "dependency_observations", "dependency_dismissals", "code_checkouts")).isZero();
   }
 
   private int rows(String... tables) {
@@ -454,6 +499,6 @@ class FreshnessTests {
     item("ACME-1", "v1");
     link(fx.own("Decision"), target(Kind.HARVEST_ITEM, "ACME-1"));
     fx.store.deleteProfile(fx.profile);
-    assertThat(rows("dependencies", "dependency_versions", "dependency_targets", "dependency_observations")).isZero();
+    assertThat(rows("dependencies", "dependency_versions", "dependency_targets", "dependency_observations", "dependency_dismissals", "code_checkouts")).isZero();
   }
 }

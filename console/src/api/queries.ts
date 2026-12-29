@@ -42,6 +42,7 @@ export const qk = {
   freshness: (p: string, cursor?: string) => ['profile', p, 'freshness', cursor ?? null] as const,
   dependencies: (p: string, id: string, at: unknown) => ['profile', p, 'memory', id, 'dependencies', at] as const,
   dependencyTargets: (p: string, params: unknown) => ['profile', p, 'dependency-targets', params] as const,
+  dependencySuggestions: (p: string) => ['profile', p, 'dependency-suggestions'] as const,
   wikiStatus: (p: string) => ['profile', p, 'wiki', 'status'] as const,
   wikiOverview: (p: string) => ['profile', p, 'wiki', 'overview'] as const,
   wikiPage: (p: string, id: string) => ['profile', p, 'wiki', 'page', id] as const,

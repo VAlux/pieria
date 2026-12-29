@@ -92,7 +92,7 @@ class RecallFreshnessTests {
   private void scan(String body) {
     List<SourceFile> files = List.of("A.java", "B.java", "C.java", "D.java", "E.java").stream()
       .map(name -> new SourceFile(name, "java", null, name + " " + body)).toList();
-    indexing.indexRepository("work", root, files, false, IngestProgressListener.noop());
+    indexing.indexRepository("work", root, null, files, false, IngestProgressListener.noop());
   }
 
   private void link(String memory, String file) {

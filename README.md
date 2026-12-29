@@ -634,6 +634,8 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | GET / POST | `/v1/profiles/{name}/memories/{id}/dependencies` | What a memory depends on; link it to something. |
 | GET    | `/v1/profiles/{name}/dependencies/targets` | Find or suggest what a memory could depend on. |
 | POST   | `/v1/profiles/{name}/dependencies/{id}/review` | Confirm, relink or detach a dependency. |
+| GET    | `/v1/profiles/{name}/dependencies/suggestions` | Links worth making: code that the space's memories name. |
+| POST   | `/v1/profiles/{name}/dependencies`, `/dependencies/dismissals` | Accept or dismiss suggested links in bulk. |
 | PUT    | `/v1/profiles/{name}/memories/{id}/attention` | Correct importance, date, pin or dismissal. |
 | GET    | `/v1/profiles/{name}/assessment/status` | Assessment queue depth, failures and last assessment. |
 | POST   | `/v1/profiles/{name}/assessment/reassess` | Re-queue the profile and its sub-profiles for assessment, as a task. |

@@ -23,7 +23,7 @@
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .kind { flex: none; font-size: 11.5px; color: var(--text-muted); }
 .label { min-width: 0; color: var(--text-2); overflow-wrap: anywhere; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .excerpt { margin: 0; font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; }
 .results { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
 .result {
@@ -39,3 +39,5 @@
 }
 .result:hover { background: var(--surface-2); }
 .result[aria-pressed='true'] { border-color: var(--accent-border); background: var(--row-selected); }
+.suggestion { align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--divider); }
+.suggestionText { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }

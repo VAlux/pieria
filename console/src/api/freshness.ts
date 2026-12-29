@@ -65,3 +65,36 @@ export function reviewDependency(shown: Dependency, action: 'confirm' | 'relink'
     json: { action, expectedVersionId: shown.versionId, expectedObservationId: shown.observationId, target }
   });
 }
+
+/** A link worth making between a memory and code its text names. */
+export interface Suggestion {
+  memoryId: string;
+  revisionId: string;
+  memory: string;
+  target: DependencyTarget;
+  /** What the target holds; accepting names it, so nobody accepts an unseen change. */
+  fingerprint: string;
+}
+
+export function listSuggestions(profile: string, cursor?: string, signal?: AbortSignal): Promise<{ suggestions: Suggestion[]; nextCursor: string | null }> {
+  return request(profilePath(profile, `/dependencies/suggestions${query({ cursor })}`), { signal });
+}
+
+const BULK = 200;
+const batches = (suggestions: Suggestion[]) => Array.from({ length: Math.ceil(suggestions.length / BULK) }, (_, i) => ({
+  items: suggestions.slice(i * BULK, (i + 1) * BULK).map(s => ({ revisionId: s.revisionId, target: s.target.ref, fingerprint: s.fingerprint }))
+}));
+
+/** One outcome per suggestion, in order; a stale one changed since it was shown and was not linked. */
+export async function acceptSuggestions(profile: string, suggestions: Suggestion[]): Promise<{ outcomes: ('linked' | 'exists' | 'stale')[] }> {
+  const outcomes: ('linked' | 'exists' | 'stale')[] = [];
+  for (const json of batches(suggestions)) {
+    outcomes.push(...(await request<{ outcomes: typeof outcomes }>(profilePath(profile, '/dependencies'), { method: 'POST', json })).outcomes);
+  }
+  return { outcomes };
+}
+
+/** Each stays away until its memory is corrected. */
+export async function dismissSuggestions(profile: string, suggestions: Suggestion[]): Promise<void> {
+  for (const json of batches(suggestions)) await request(profilePath(profile, '/dependencies/dismissals'), { method: 'POST', json });
+}

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Dependency, DependencyTarget } from '../../api/freshness';
+import type { Dependency, DependencyTarget, Suggestion } from '../../api/freshness';
 import type { Memory } from '../../api/types';
 import { mockApi, renderAt, reply } from '../../test/render';
 import { FreshnessDrawer, MemoryDependencies } from './Dependencies';
+import { SuggestionsDrawer } from './SuggestionsDrawer';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -95,5 +96,52 @@ describe('FreshnessDrawer', () => {
     expect(await screen.findByRole('link', { name: 'We retry twice' })).toHaveAttribute('href', '/p/child/memories/m1');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Remove link' }));
     expect(await screen.findByText('Nothing to review any more.')).toBeInTheDocument();
+  });
+});
+
+describe('SuggestionsDrawer', () => {
+  const SUGGESTIONS = '/v1/profiles/work/dependencies/suggestions';
+  const suggestion = (n: number): Suggestion => ({ memoryId: `m${n}`, revisionId: `r${n}`, memory: `Decision ${n}`, target: target(`t${n}`, `src/F${n}.java`), fingerprint: `file:${n}` });
+  const open = () => renderAt('/p/:profile', '/p/work', <SuggestionsDrawer profile="work" onClose={() => undefined} />);
+
+  it('acceptsEverythingLoadedAndReportsWhatWasStale', async () => {
+    const calls = mockApi({
+      [SUGGESTIONS]: (url: URL) => (url.searchParams.get('cursor') ? { suggestions: [suggestion(3)], nextCursor: null } : { suggestions: [suggestion(1), suggestion(2)], nextCursor: 'c' }),
+      '/v1/profiles/work/dependencies': { outcomes: ['linked', 'stale', 'linked'] }
+    });
+    open();
+    const user = userEvent.setup();
+    expect(await screen.findByRole('button', { name: 'Accept' })).toBeDisabled();
+    await user.click(await screen.findByRole('button', { name: 'Show more' }));
+    await screen.findByText('Decision 3');
+    await user.click(screen.getByRole('checkbox', { name: 'Select all 3' }));
+    await user.click(screen.getByRole('button', { name: 'Accept 3' }));
+
+    expect(await screen.findByText('2 links accepted')).toBeInTheDocument();
+    expect(screen.getByText(/1 changed since it was shown/)).toBeInTheDocument();
+    expect(sent(calls)).toEqual([{ items: [1, 2, 3].map(n => ({ revisionId: `r${n}`, target: `t${n}`, fingerprint: `file:${n}` })) }]);
+  });
+
+  it('sendsNoMoreThanTheDaemonTakesAtOnce', async () => {
+    const calls = mockApi({
+      [SUGGESTIONS]: { suggestions: Array.from({ length: 201 }, (_, n) => suggestion(n)), nextCursor: null },
+      '/v1/profiles/work/dependencies': (_url: URL, init?: RequestInit) => ({ outcomes: JSON.parse(String(init!.body)).items.map(() => 'linked') })
+    });
+    open();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all 201' }));
+    await user.click(screen.getByRole('button', { name: 'Accept 201' }));
+    expect(await screen.findByText('201 links accepted')).toBeInTheDocument();
+    expect(sent(calls).map(body => body.items.length)).toEqual([200, 1]);
+  });
+
+  it('dismissesOnlyWhatIsSelected', async () => {
+    const calls = mockApi({ [SUGGESTIONS]: { suggestions: [suggestion(1), suggestion(2)], nextCursor: null }, '/v1/profiles/work/dependencies/dismissals': {} });
+    open();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('checkbox', { name: /Decision 2/ }));
+    await user.click(screen.getByRole('button', { name: 'Dismiss 1' }));
+    await waitFor(() => expect(calls.filter(c => c.url.pathname === SUGGESTIONS)).toHaveLength(2));
+    expect(sent(calls)[0].items.map((i: { revisionId: string }) => i.revisionId)).toEqual(['r2']);
   });
 });

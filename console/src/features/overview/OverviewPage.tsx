@@ -20,6 +20,7 @@ import { DisabledHint, useToast } from '../../ui/overlay';
 import { clientLabel, statusBadge } from '../activity/labels';
 import { ConflictDrawer } from '../conflicts/ConflictDrawer';
 import { FreshnessDrawer } from '../freshness/Dependencies';
+import { SuggestionsDrawer } from '../freshness/SuggestionsDrawer';
 import { useProfile } from '../shell/context';
 import styles from './overview.module.css';
 
@@ -200,6 +201,7 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
   const [comparing, setComparing] = useState(false);
   const conflicts = useQuery({ queryKey: qk.conflicts(profile, { state: 'open' }), queryFn: ({ signal }) => listConflicts(profile, { state: 'open' }, signal), retry: false });
   const [reviewing, setReviewing] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const freshness = useQuery({ queryKey: qk.freshness(profile), queryFn: ({ signal }) => listFreshness(profile, {}, signal), retry: false });
   const clusters = useQuery({ queryKey: qk.clusters(profile, 'any'), queryFn: ({ signal }) => listClusters(profile, undefined, signal), retry: false });
 
@@ -300,6 +302,8 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
           <LinkButton size="sm" to={`${profileUrl(profile, 'graph')}?view=clusters`}>Open in graph</LinkButton>
         </div>
       )}
+      {memoryCount > 0 && <div><Button size="sm" variant="ghost" aria-haspopup="dialog" onClick={() => setSuggesting(true)}>Suggested links</Button></div>}
+      {suggesting && <SuggestionsDrawer profile={profile} onClose={() => setSuggesting(false)} />}
     </Card>
   );
 }

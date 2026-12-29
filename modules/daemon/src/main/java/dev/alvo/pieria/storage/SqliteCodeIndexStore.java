@@ -9,6 +9,7 @@ import dev.alvo.pieria.domain.code.CodeSymbol;
 import dev.alvo.pieria.domain.code.CodeSymbolKind;
 import dev.alvo.pieria.domain.code.EdgeConfidence;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.tools.Hash;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.UUID;
 
 /**
  * Embedded SQLite backend for {@link CodeIndexStore}, hand-written SQL against the V5 schema via
@@ -295,7 +297,33 @@ public class SqliteCodeIndexStore implements CodeIndexStore {
 
   @Override
   @Transactional
-  public void observeScan(String profileId, String repository, Set<String> read, Predicate<String> gone) {
+  public String openCheckout(String profileId, String root, String remote, Predicate<String> gone) {
+    record Checkout(String repository, String root) {
+    }
+    Optional<String> known = jdbc.sql("SELECT repository FROM code_checkouts WHERE profile_id = ? AND root = ?")
+      .params(profileId, root).query(String.class).optional();
+    if (known.isEmpty() && remote != null) {
+      known = jdbc.sql("SELECT repository, root FROM code_checkouts WHERE profile_id = ? AND remote = ? ORDER BY scanned_at DESC")
+        .params(profileId, remote).query((rs, _) -> new Checkout(rs.getString(1), rs.getString(2))).list().stream()
+        .filter(checkout -> gone.test(checkout.root())).map(Checkout::repository).findFirst();
+    }
+    // An id made from a folder stays with the checkout that left it, so whatever is there next needs another one.
+    String repository = known.orElseGet(() -> {
+      String id = Hash.hash128(root);
+      return jdbc.sql("SELECT EXISTS (SELECT 1 FROM code_checkouts WHERE profile_id = ? AND repository = ?)")
+        .params(profileId, id).query(Boolean.class).single() ? UUID.randomUUID().toString() : id;
+    });
+    jdbc.sql("INSERT INTO code_checkouts(profile_id, repository, root, remote) VALUES (?, ?, ?, ?)"
+        + " ON CONFLICT(profile_id, repository) DO UPDATE SET root = excluded.root, remote = COALESCE(excluded.remote, remote)")
+      .params(profileId, repository, root, remote).update();
+    return repository;
+  }
+
+  @Override
+  @Transactional
+  public void observeScan(String profileId, String repository, Instant started, Set<String> read, Predicate<String> gone) {
+    jdbc.sql("UPDATE code_checkouts SET scanned_at = ? WHERE profile_id = ? AND repository = ?")
+      .params(TemporalSnapshot.timestamp(started), profileId, repository).update();
     new SqliteDependencyStore(jdbc).repositoryScanned(profileId, repository, read, gone);
   }
 

@@ -103,6 +103,9 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
       : rest.endsWith("/reopen") ? "conflict.reopen" : "conflict.read";
     if (rest.equals("freshness")) return "dependency.list";
     if (rest.equals("dependencies/targets")) return "dependency.targets";
+    if (rest.equals("dependencies/suggestions")) return "dependency.suggestions";
+    if (rest.equals("dependencies/dismissals")) return "dependency.dismiss";
+    if (rest.equals("dependencies")) return "dependency.link";
     if (rest.startsWith("dependencies/")) return "dependency.review";
     if (rest.startsWith("memories/") && rest.endsWith("/dependencies")) {
       return method.equals("POST") ? "dependency.create" : "dependency.read";

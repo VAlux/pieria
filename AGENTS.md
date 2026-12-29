@@ -198,7 +198,8 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   assertion. `SqliteDependencyStore` holds the links and append-only observations and computes the state on
   each read, so there is no worker and nothing to go stale. The writers that already see content report it:
   the code index, `HarvestStore`, `SqliteDocumentStore`. Only proof establishes absence: a scan that read
-  files and found the path gone, a deleted item, a complete document read. Being listed (`seen`) never
+  files and found the path gone, a deleted item, a complete document read. A checkout is its folder; a new folder
+  continues it only with the same git remote and the old one gone (`code_checkouts`), so two live clones never mix. Being listed (`seen`) never
   confirms that an item is unchanged. A review names the link version and observation it was shown, else 409.
   A context claim is delivered with its warning or not at all, and rank never moves. Forgetting purges links
   and targets at every cutoff. With no link, output must stay byte-identical. See
@@ -225,7 +226,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | POST / GET | `/sleep/async`, `/sleep`, `/sleep/runs` | Start an on-demand sleep, read its status, list run history |
 | GET | `/now` | What matters now in four groups, as of an instant, over the profile and its children |
 | POST / GET | `/conflicts`, `/conflicts/{id}`, `/conflicts/{id}/explain`, `/conflicts/{id}/reopen` | Report, list, read, explain and reopen a conflict between two assertion revisions; see `docs/roadmap/shipped/unresolved-conflicts.md` |
-| GET / POST | `/freshness`, `/memories/{id}/dependencies`, `/dependencies/targets`, `/dependencies/{id}/review` | List links whose target changed, read and add a memory's links, find targets, and confirm, relink or detach; see `docs/roadmap/shipped/knowledge-freshness.md` |
+| GET / POST | `/freshness`, `/memories/{id}/dependencies`, `/dependencies/targets`, `/dependencies/{id}/review`, `/dependencies/suggestions`, `/dependencies`, `/dependencies/dismissals` | List links whose target changed, read and add a memory's links, find targets, confirm, relink or detach, and list, accept or dismiss suggested links; see `docs/roadmap/shipped/knowledge-freshness.md` |
 | PUT | `/memories/{id}/attention` | Correct importance, date, pin or dismissal; the person's value always wins |
 | GET / POST | `/assessment/status`, `/assessment/reassess` | Assessment queue progress; re-queue the space as a task |
 | POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/roadmap/shipped/drop-in-documents.md` |

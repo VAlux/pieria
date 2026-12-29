@@ -53,7 +53,7 @@ public class SourceCodeOnboardingSource implements OnboardingSource<SourceSpec.S
     DiscoveryConfig discovery = spec.discovery() != null ? spec.discovery() : DiscoveryConfig.defaults();
     List<SourceFile> files = CodeDiscovery.create(root, discovery).discover();
 
-    CodeIndexSummary summary = indexing.indexRepository(profile, root, files, spec.reindex(), progress);
+    CodeIndexSummary summary = indexing.indexRepository(profile, root, RepositoryIdentity.remote(root).orElse(null), files, spec.reindex(), progress);
 
     boolean summarize = spec.summarize() != null ? spec.summarize() : summarizationProperties.enabled();
     return finishProgress -> {

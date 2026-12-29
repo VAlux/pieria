@@ -325,6 +325,59 @@ public final class SqliteDependencyStore {
     return targets.stream().filter(target -> admits(reader, target)).map(target -> target.labelled(label(target))).toList();
   }
 
+  // ---- suggesting links across a space ----
+
+  List<MemoryStore.DependencyCandidate> candidates(String profile, long before, int limit) {
+    // One revision per memory: a fact stated twice has two that hold.
+    return jdbc.sql("""
+        SELECT m.id, r.id, m.content, MAX(r.rowid) AS position
+        FROM memories m CROSS JOIN assertion_revisions r ON r.memory_id = m.id
+        CROSS JOIN validity_segments s ON s.revision_id = r.id AND %s
+        WHERE m.profile_id = ? AND m.forgotten = 0 AND m.type IN ('fact','instruction','event') AND m.origin_source_id IS NULL
+          AND COALESCE(m.topic_key, '') NOT LIKE 'code:%%' AND COALESCE(m.topic_key, '') NOT LIKE 'trace:%%'
+          AND COALESCE(json_extract(m.payload, '$.source'), '') NOT IN ('trace', 'code')
+        GROUP BY m.id HAVING position < ? ORDER BY position DESC LIMIT ?
+        """.formatted(SqliteTemporalStore.segment("s", latest(Instant.now()))))
+      .params(profile, before, limit).query((rs, _) -> new MemoryStore.DependencyCandidate(rs.getString(1), rs.getString(2),
+        rs.getString(3), rs.getLong(4))).list();
+  }
+
+  /** Leaves out files that the last complete scan of their checkout did not read; their rows stay behind. */
+  MemoryStore.DependencyIndex index(String profile) {
+    String read = " FROM code_files f LEFT JOIN code_checkouts c ON c.profile_id = f.profile_id AND c.repository = f.repository %s"
+      + " WHERE f.profile_id = ? AND f.repository IS NOT NULL AND (c.scanned_at IS NULL OR f.checked_at >= c.scanned_at)";
+    return new MemoryStore.DependencyIndex(
+      jdbc.sql("SELECT f.repository, f.repo_rel_path" + read.formatted("")).param(profile)
+        .query((rs, _) -> new Target(Kind.CODE_FILE, rs.getString(1), rs.getString(2), "", null)).list(),
+      jdbc.sql("SELECT f.repository, f.repo_rel_path, s.kind, s.qualified_name, s.signature"
+          + read.formatted("JOIN code_symbols s ON s.file_id = f.id AND s.kind <> 'module'")).param(profile)
+        .query((rs, _) -> {
+          String name = base(rs.getString(4));
+          return new Target(Kind.CODE_SYMBOL, rs.getString(1), rs.getString(2),
+            new Symbol(rs.getString(3), name, Objects.toString(rs.getString(5), "")).json(), withoutParameters(name));
+        }).list());
+  }
+
+  /** A decision holds for the memory: restating it adds a revision, while correcting it makes another memory. */
+  List<Dependency.Suggestion> undecided(String profile, MemoryStore.DependencyCandidate memory, List<Target> targets) {
+    if (targets.isEmpty()) {
+      return List.of();
+    }
+    Set<String> decided = Set.copyOf(jdbc.sql("""
+        SELECT x.target_id FROM assertion_revisions r JOIN dependency_dismissals x ON x.revision_id = r.id WHERE r.memory_id = ?1
+        UNION SELECT v.target_id FROM assertion_revisions r JOIN dependencies d ON d.revision_id = r.id
+          JOIN dependency_versions v ON v.dependency_id = d.id WHERE r.memory_id = ?1""")
+      .param(memory.memoryId()).query(String.class).list());
+    return targets.stream().filter(target -> !decided.contains(targetId(profile, target)))
+      .flatMap(target -> fingerprint(profile, target).map(fingerprint -> new Dependency.Suggestion(memory.memoryId(),
+        memory.revisionId(), memory.content(), target.labelled(label(target)), fingerprint)).stream()).toList();
+  }
+
+  /** Empty when there is nothing a person could accept. */
+  private Optional<String> fingerprint(String profile, Target target) {
+    return Optional.ofNullable(now(profile, target)).filter(seen -> seen.status == Status.PRESENT).map(Seen::fingerprint);
+  }
+
   // ---- a person's actions; each must run inside a write transaction that already holds the writer lock ----
 
   Dependency.Attached attach(String profile, String memory, String revision, Target target) {
@@ -343,6 +396,35 @@ public final class SqliteDependencyStore {
       .params(id, profile, revision, stamp.get().sequence()).update();
     version(id, Action.ATTACH, targetId, accepted, stamp);
     return new Dependency.Attached(find(profile, id, stamp).orElseThrow(), true);
+  }
+
+  List<Dependency.Outcome> attachAll(String profile, List<Dependency.Request> requests) {
+    return requests.stream().map(request -> attach(profile, request)).toList();
+  }
+
+  private Dependency.Outcome attach(String profile, Dependency.Request request) {
+    Optional<String> memory = memoryOf(profile, request.revisionId());
+    if (memory.isEmpty() || !fingerprint(profile, request.target()).equals(Optional.of(request.fingerprint()))) {
+      return Dependency.Outcome.STALE;
+    }
+    try {
+      return attach(profile, memory.get(), request.revisionId(), request.target()).created() ? Dependency.Outcome.LINKED
+        : Dependency.Outcome.EXISTS;
+    } catch (ConflictException e) {
+      // Refused before anything was written: the revision no longer holds.
+      return Dependency.Outcome.STALE;
+    }
+  }
+
+  void dismiss(String profile, List<Dependency.Request> requests) {
+    requests.stream().filter(request -> memoryOf(profile, request.revisionId()).isPresent()).forEach(request ->
+      jdbc.sql("INSERT OR IGNORE INTO dependency_dismissals(revision_id, target_id, profile_id) VALUES (?, ?, ?)")
+        .params(request.revisionId(), targetId(profile, request.target()), profile).update());
+  }
+
+  private Optional<String> memoryOf(String profile, String revision) {
+    return jdbc.sql("SELECT m.id FROM assertion_revisions r JOIN memories m ON m.id = r.memory_id WHERE r.id = ? AND m.profile_id = ?"
+      + " AND m.forgotten = 0").params(revision, profile).query(String.class).optional();
   }
 
   /** Empty after a detach. */
@@ -428,8 +510,7 @@ public final class SqliteDependencyStore {
       return fingerprint;
     }
     String id = targetId(profile, target);
-    // While a target is tracked, its last observation is newer than the index: a scan leaves a deleted file's rows behind.
-    Seen seen = tracked("t.id = ?", id).isEmpty() ? look(profile, target) : observed(id).orElseGet(() -> look(profile, target));
+    Seen seen = now(profile, target);
     if (seen == null) {
       throw unknownTarget();
     }
@@ -441,6 +522,15 @@ public final class SqliteDependencyStore {
       observe(id, seen, stamp, confirmedAt(target));
     }
     return seen.fingerprint;
+  }
+
+  /**
+   * What a target holds now, or null when nothing is there. While it is tracked, its last observation is newer than the
+   * index: a scan leaves a deleted file's rows behind.
+   */
+  private Seen now(String profile, Target target) {
+    String id = targetId(profile, target);
+    return tracked("t.id = ?", id).isEmpty() ? look(profile, target) : observed(id).orElseGet(() -> look(profile, target));
   }
 
   /** When the content the daemon holds was last known to be the current one. Linking to it does not look again. */
@@ -536,6 +626,10 @@ public final class SqliteDependencyStore {
     return ORDINAL.matcher(qualifiedName).replaceFirst("");
   }
 
+  private static String withoutParameters(String name) {
+    return PARAMETER_COUNT.matcher(name).replaceFirst("");
+  }
+
   private Seen lookAtCode(String profile, Target target) {
     record Row(String id, String hash, boolean complete) {
     }
@@ -563,8 +657,8 @@ public final class SqliteDependencyStore {
     }
     if (matches.isEmpty()) {
       // The same name with another signature: changed when there is one, unclear when an overload could be any of them.
-      String name = PARAMETER_COUNT.matcher(wanted.name).replaceFirst("");
-      matches = symbols.stream().filter(s -> PARAMETER_COUNT.matcher(s.name).replaceFirst("").equals(name)).toList();
+      String name = withoutParameters(wanted.name);
+      matches = symbols.stream().filter(s -> withoutParameters(s.name).equals(name)).toList();
     }
     if (matches.isEmpty()) {
       boolean parsed = jdbc.sql("SELECT EXISTS (SELECT 1 FROM code_symbols WHERE profile_id = ? AND file_id = ?)")
@@ -643,6 +737,8 @@ public final class SqliteDependencyStore {
 
   /** Forgetting a memory removes the links it had and those that rested on any wording of its assertions. */
   void forget(String memory) {
+    jdbc.sql("DELETE FROM dependency_dismissals WHERE revision_id IN (SELECT id FROM assertion_revisions WHERE memory_id = ?)")
+      .param(memory).update();
     delete(jdbc.sql("SELECT d.id FROM dependencies d JOIN assertion_revisions r ON r.id = d.revision_id WHERE r.memory_id = ?")
       .param(memory).query(String.class).list());
     purgeTargets(jdbc.sql("SELECT t.id FROM dependency_targets t WHERE t.kind = 'assertion' AND t.container IN"
@@ -650,6 +746,7 @@ public final class SqliteDependencyStore {
   }
 
   void deleteProfile(String profile) {
+    jdbc.sql("DELETE FROM dependency_dismissals WHERE profile_id = ?").param(profile).update();
     delete(jdbc.sql("SELECT id FROM dependencies WHERE profile_id = ?").param(profile).query(String.class).list());
   }
 

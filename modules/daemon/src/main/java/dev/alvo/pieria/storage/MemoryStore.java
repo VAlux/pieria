@@ -1123,6 +1123,38 @@ public interface MemoryStore {
     return List.of();
   }
 
+  /** A memory whose text may name code. {@code position} orders pages, newest first. */
+  record DependencyCandidate(String memoryId, String revisionId, String content, long position) {
+  }
+
+  /** The code that can be linked now; a symbol is labelled with its qualified name, without a parameter count. */
+  record DependencyIndex(List<Dependency.Target> files, List<Dependency.Target> symbols) {
+  }
+
+  /** The person's own current facts, instructions and events before {@code before}. */
+  default List<DependencyCandidate> dependencyCandidates(String profileId, long before, int limit) {
+    return List.of();
+  }
+
+  default DependencyIndex dependencyIndex(String profileId) {
+    return new DependencyIndex(List.of(), List.of());
+  }
+
+  /** {@code targets} as suggestions for {@code memory}, without those a person linked, detached or dismissed before. */
+  default List<Dependency.Suggestion> undecidedDependencies(String profileId, DependencyCandidate memory, List<Dependency.Target> targets) {
+    return List.of();
+  }
+
+  /** Links each request on its own, in order, so one that is stale does not stop the others. */
+  default List<Dependency.Outcome> attachDependencies(String profileId, List<Dependency.Request> requests) {
+    throw new UnsupportedOperationException("attachDependencies(...) not implemented");
+  }
+
+  /** Stops suggesting each request's target for its memory, until the memory is corrected. */
+  default void dismissDependencies(String profileId, List<Dependency.Request> requests) {
+    throw new UnsupportedOperationException("dismissDependencies(...) not implemented");
+  }
+
   /**
    * Outcome of {@link #store(String, Memory)}: the stored memory, the id of any memory it
    * superseded (or {@code null}), whether a vectorization outbox row was enqueued, and whether this

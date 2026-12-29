@@ -573,6 +573,35 @@ public class SqliteMemoryStore implements MemoryStore {
     return new SqliteDependencyStore(jdbc).suggest(profileId, memoryId, limit, dependencyReader());
   }
 
+  @Override
+  public List<DependencyCandidate> dependencyCandidates(String profileId, long before, int limit) {
+    return new SqliteDependencyStore(jdbc).candidates(profileId, before, limit);
+  }
+
+  @Override
+  public DependencyIndex dependencyIndex(String profileId) {
+    return new SqliteDependencyStore(jdbc).index(profileId);
+  }
+
+  @Override
+  public List<Dependency.Suggestion> undecidedDependencies(String profileId, DependencyCandidate memory, List<Dependency.Target> targets) {
+    return new SqliteDependencyStore(jdbc).undecided(profileId, memory, targets);
+  }
+
+  @Override
+  @Transactional
+  public List<Dependency.Outcome> attachDependencies(String profileId, List<Dependency.Request> requests) {
+    lockWriter();
+    return new SqliteDependencyStore(jdbc).attachAll(profileId, requests);
+  }
+
+  @Override
+  @Transactional
+  public void dismissDependencies(String profileId, List<Dependency.Request> requests) {
+    lockWriter();
+    new SqliteDependencyStore(jdbc).dismiss(profileId, requests);
+  }
+
   /** A dispute side under the bound source filter; the dispute store adds the temporal rule itself. */
   private static String disputeSide(String alias) {
     return "1" + sourceClause(alias);
@@ -900,6 +929,7 @@ public class SqliteMemoryStore implements MemoryStore {
     jdbc.sql("DELETE FROM code_edges WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM code_symbols WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM code_files WHERE profile_id = ?").param(profileId).update();
+    jdbc.sql("DELETE FROM code_checkouts WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM code_modules WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM memories WHERE profile_id = ?").param(profileId).update();
     jdbc.sql("DELETE FROM messages WHERE profile_id = ?").param(profileId).update();

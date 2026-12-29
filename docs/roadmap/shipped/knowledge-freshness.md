@@ -19,7 +19,10 @@ look. Without a link, an agent repeats it with full confidence.
 
 - **A change never touches the claim.** It isn't revised, forgotten, superseded or ranked differently.
 - **Only a person makes, accepts, moves or removes a link.** Pieria suggests targets from the memory's own
-  citation, source item and file names in its text, and links none of them. No agent tool can review.
+  citation, source item and the code its text names, and links none of them. No agent tool can review.
+- **A suggestion prefers silence.** Across a space, a name that fits two files or methods suggests nothing.
+- **A checkout that moved is still the same one.** A new folder continues an old one only when both have the same git
+  remote and the old folder is gone. Two folders that both exist never affect each other.
 - **A link belongs to one assertion revision.** A correction ends it, and the replacement doesn't inherit it.
 - **State is computed when it is read,** from recorded observations. There is no queue or worker, so an old
   green badge can't survive a restart or an interrupted run.
@@ -36,7 +39,7 @@ look. Without a link, an agent repeats it with full confidence.
 
 | Target | What is compared |
 |---|---|
-| Code file | Content hash, per checkout folder |
+| Code file | Content hash, per checkout |
 | Code symbol | Signature and body; the whole file when the body has no fingerprint |
 | Source item | Hash of its last fully extracted version |
 | Document part | Hash of the part's text |
@@ -53,20 +56,26 @@ look. Without a link, an agent repeats it with full confidence.
   and adds them, `/dependencies/targets` searches or suggests, and `/dependencies/{id}/review` takes
   `confirm`, `relink` or `detach`. A review names the link and target versions it was shown and gets a 409 if
   either has changed.
+- **`/dependencies/suggestions`** offers links for the person's own facts, instructions and events, newest memory
+  first. `POST /dependencies` accepts up to 200 and reports each as `linked`, `exists` or `stale`;
+  `/dependencies/dismissals` turns them down. A linked, detached or dismissed pair isn't offered again until the
+  memory is corrected.
 - **Context** marks an affected claim `needs review` and adds a line saying what changed and when it was
   checked. It names up to three and counts the rest. The warning is part of the claim's price: if both don't fit, the claim is left out. An
   [unseen delivery](session-delivery.md) sends a changed warning once.
 - **Recall** returns the changed links in `freshness`. The hook's text block prints the same lines as context
   under each memory, and `pieria profile recall` lists them.
 - **Console:** recall results are marked, memory details have a **Depends on** section, and the overview's "Needs attention" card opens
-  the review list. Past views are read-only.
+  the review list. The same card offers **Suggested links** to accept or dismiss in bulk. Past views are read-only.
 
 Forgetting either memory, a document or a source deletes the links to it with their history, at every cutoff.
 
 ## Limits
 
-- **A checkout is identified by its folder.** Another clone is another repository, and moving the folder ends
-  the observation of its files.
+- **Moving a folder that has no git remote** ends the observation of its files, because nothing ties the new folder
+  to the old one.
+- **A folder on a disk that isn't mounted looks gone.** Scanning another clone then takes over its links.
+- **Suggestions across a space cover code only.** One memory's own suggestions also cover its citation and source item.
 - **`POST /code` can't report absence,** because it sends files, not a complete scan.
 - **A rename with edits** shows as missing, with no suggestion.
 - **A deleted file stays in the code index,** so search can still offer it. The next scan reports it missing.
@@ -89,4 +98,5 @@ Forgetting either memory, a document or a source deletes the links to it with th
 
 ## Design
 
-- [Design 04](../../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md)
+- [Design 04](../../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md) and
+  [its second version](../../superpowers/specs/2026-12-29-04a-freshness-suggestions-design.md), adopted in part
