@@ -104,4 +104,17 @@ class GitFilesTests {
 
     assertThat(found).containsExactly("CHANGELOG.md", "README.md");
   }
+
+  @Test
+  void aFolderGitCannotOpenDoesNotSpoilTheListing(@TempDir Path proj) throws Exception {
+    initRepoWithUncommittedFiles(proj);
+    Path closed = Files.createDirectory(proj.resolve("closed"));
+    Files.setPosixFilePermissions(closed, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
+    try {
+      org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(closed), "permissions are not enforced here");
+      assertThat(GitFiles.list(proj).orElseThrow()).noneMatch(path -> path.contains("warning")).contains("README.md", "src/App.java");
+    } finally {
+      Files.setPosixFilePermissions(closed, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+    }
+  }
 }

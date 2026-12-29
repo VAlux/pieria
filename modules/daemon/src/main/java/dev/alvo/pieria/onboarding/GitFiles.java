@@ -38,7 +38,8 @@ final class GitFiles {
     try {
       Process process = new ProcessBuilder(command)
         .directory(projectDir.toFile())
-        .redirectErrorStream(true)
+        // A warning about a folder it cannot open would otherwise become part of the first path.
+        .redirectError(ProcessBuilder.Redirect.DISCARD)
         .start();
       byte[] out = process.getInputStream().readAllBytes();
       if (process.waitFor() != 0) {
