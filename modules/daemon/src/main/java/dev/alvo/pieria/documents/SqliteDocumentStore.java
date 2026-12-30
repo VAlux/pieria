@@ -1,7 +1,9 @@
 package dev.alvo.pieria.documents;
 
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.domain.source.SourceObservation;
 import dev.alvo.pieria.storage.SqliteDependencyStore;
+import dev.alvo.pieria.storage.SqliteSourceChangeStore;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -90,6 +92,14 @@ public class SqliteDocumentStore implements DocumentStore {
   }
 
   @Override
+  public void complete(Document d, SourceObservation observation) {
+    tx.executeWithoutResult(_ -> {
+      update(d);
+      new SqliteSourceChangeStore(jdbc).observe(observation);
+    });
+  }
+
+  @Override
   public void setSynthesis(String id, boolean synthesis) {
     jdbc.sql("UPDATE documents SET synthesis = ? WHERE id = ?").params(synthesis ? 1 : 0, id).update();
   }
@@ -156,6 +166,7 @@ public class SqliteDocumentStore implements DocumentStore {
   @Override
   public void delete(String id) {
     tx.executeWithoutResult(status -> {
+      findById(id).ifPresent(document -> new SqliteSourceChangeStore(jdbc).purge(document.sessionId()));
       jdbc.sql("DELETE FROM document_parts WHERE document_id = ?").param(id).update();
       jdbc.sql("DELETE FROM documents WHERE id = ?").param(id).update();
       new SqliteDependencyStore(jdbc).purge(id);

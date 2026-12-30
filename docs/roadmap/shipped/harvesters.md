@@ -43,6 +43,7 @@ had no schedule, no way to notice edits and deletions, and no idea how far to tr
 - **An edit keeps history, a deletion doesn't.** An edit ends what the new version no longer says.
   Something deleted at the source is forgotten.
 - **What the person corrected is theirs.** Neither an edit nor a deletion at the source removes it.
+  When the source says something else, the person [decides](source-change-review.md).
 - **A mass deletion is held back.** A sweep that would delete more than 20% of a source (at least two
   items), or all of it, waits for `source accept-sweep`. A revoked permission must not wipe a source.
 - **Not sandboxed, and said so.** Installing is an explicit act that shows the network hosts and pins

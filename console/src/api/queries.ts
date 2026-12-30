@@ -60,7 +60,8 @@ export const qk = {
   modelSlots: ['models', 'slots'] as const,
   sources: (p: string) => ['profile', p, 'sources'] as const,
   source: (p: string, id: string) => ['profile', p, 'sources', id] as const,
-  sourceRuns: (p: string, id: string) => ['profile', p, 'sources', id, 'runs'] as const
+  sourceRuns: (p: string, id: string) => ['profile', p, 'sources', id, 'runs'] as const,
+  sourceChanges: (p: string, what: unknown) => ['profile', p, 'source-changes', what] as const
 };
 
 export function useProfiles() {

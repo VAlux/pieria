@@ -1,5 +1,7 @@
 package dev.alvo.pieria.storage;
 
+import dev.alvo.pieria.api.request.SourceChangeRequest;
+import dev.alvo.pieria.api.response.SourceChangeResponse;
 import dev.alvo.pieria.model.slots.SlotRole;
 import dev.alvo.pieria.api.request.RevisionRequest;
 import dev.alvo.pieria.api.response.RevisionResponse;
@@ -1177,5 +1179,29 @@ public interface MemoryStore {
    * call inserted the memory row rather than reusing an idempotent existing row.
    */
   record StoreOutcome(Memory stored, String supersededId, boolean enqueuedVector, boolean inserted) {
+  }
+
+  /** Changes at the profile's outside sources: pending comparisons first, then newest. {@code cursor} comes from the last page. */
+  default SourceChangeResponse.Page sourceChanges(String profileId, String source, Collection<String> states, Boolean pending, Instant from,
+                                                  Instant to, String cursor, int limit) {
+    return new SourceChangeResponse.Page(List.of(), null);
+  }
+
+  default List<SourceChangeResponse.Counts> sourceChangeCounts(String profileId, Instant since) {
+    return List.of();
+  }
+
+  default SourceChangeResponse.Comparison sourceChange(String profileId, String id) {
+    throw new UnsupportedOperationException("sourceChange(...) not implemented");
+  }
+
+  /** Says what a decision would do, without writing. Fails when the comparison is not the one the person saw. */
+  default SourceChangeResponse.Preview previewSourceChange(String profileId, String id, SourceChangeRequest request) {
+    throw new UnsupportedOperationException("previewSourceChange(...) not implemented");
+  }
+
+  /** Carries out exactly what was previewed; repeating the same request returns the first result. */
+  default SourceChangeResponse.Applied applySourceChange(String profileId, String id, SourceChangeRequest request) {
+    throw new UnsupportedOperationException("applySourceChange(...) not implemented");
   }
 }

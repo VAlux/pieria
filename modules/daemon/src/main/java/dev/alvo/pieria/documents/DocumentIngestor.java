@@ -18,6 +18,7 @@ import dev.alvo.pieria.domain.memory.IngestCitations;
 import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.Message;
+import dev.alvo.pieria.domain.source.SourceObservation;
 import dev.alvo.pieria.harvest.SessionMemories;
 import dev.alvo.pieria.ingestion.ChunkLedgerMode;
 import dev.alvo.pieria.ingestion.GraphMode;
@@ -231,7 +232,13 @@ public class DocumentIngestor {
 
     int memoryCount = memories.activeMemoryIdsInSession(current.profileId(), current.sessionId()).size();
     current = current.withStatus(DocumentStatus.READY, null).withResult(memoryCount, Instant.now());
-    documents.update(current);
+    if (origin == null) {
+      documents.update(current);
+    } else {
+      documents.complete(current, SourceObservation.of(current.profileId(), origin.sourceId(), current.id(), current.sessionId(), false,
+        parts.stream().map(part -> new SourceObservation.Part(part.label(), Hash.hash128(part.text()))).toList(),
+        result.memories().stream().map(Memory::id).collect(Collectors.toSet())));
+    }
     return current;
   }
 

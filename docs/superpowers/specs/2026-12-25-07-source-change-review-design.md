@@ -4,6 +4,8 @@ Design proposal 07 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap
 
 Builds on [02](2026-12-25-02-unresolved-conflicts-design.md) and [04](2026-12-25-04-knowledge-freshness-design.md). Supports the [space overview](../../roadmap/m3-space-overview.md) and [personal connectors](../../roadmap/m5-personal-connectors.md).
 
+> **Implemented** on 2026-12-30; [source change review](../../roadmap/shipped/source-change-review.md) describes the result and where it differs.
+
 ## User outcome
 
 A person corrected a renewal date to June 30. A later supplier update says July 31. Show the

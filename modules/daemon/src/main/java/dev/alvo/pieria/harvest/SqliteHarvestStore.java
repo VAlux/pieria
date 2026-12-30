@@ -1,7 +1,9 @@
 package dev.alvo.pieria.harvest;
 
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.domain.source.SourceObservation;
 import dev.alvo.pieria.storage.SqliteDependencyStore;
+import dev.alvo.pieria.storage.SqliteSourceChangeStore;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -132,6 +134,7 @@ public class SqliteHarvestStore implements HarvestStore {
     jdbc.sql("DELETE FROM harvest_runs WHERE source_id = ?").param(sourceId).update();
     jdbc.sql("DELETE FROM harvest_sources WHERE id = ?").param(sourceId).update();
     new SqliteDependencyStore(jdbc).purge(sourceId);
+    new SqliteSourceChangeStore(jdbc).purgeSource(sourceId);
   }
 
   @Override
@@ -219,6 +222,14 @@ public class SqliteHarvestStore implements HarvestStore {
     }
   }
 
+  @Override
+  @Transactional
+  public void completeItem(HarvestItem item, SourceObservation observation) {
+    // Written first, so the reads that follow happen under the writer lock.
+    upsertItem(item);
+    new SqliteSourceChangeStore(jdbc).observe(observation);
+  }
+
   private void confirmed(HarvestItem item) {
     jdbc.sql("UPDATE harvest_items SET checked_at = ? WHERE source_id = ? AND external_id = ?")
       .params(TemporalSnapshot.timestamp(Instant.now()), item.sourceId(), item.externalId()).update();
@@ -262,6 +273,7 @@ public class SqliteHarvestStore implements HarvestStore {
   @Override
   @Transactional
   public void deleteItem(String sourceId, String externalId) {
+    findItem(sourceId, externalId).ifPresent(item -> new SqliteSourceChangeStore(jdbc).deleted(item.sessionId()));
     jdbc.sql("DELETE FROM harvest_item_memories WHERE source_id = ? AND external_id = ?").params(sourceId, externalId).update();
     jdbc.sql("DELETE FROM harvest_items WHERE source_id = ? AND external_id = ?").params(sourceId, externalId).update();
     new SqliteDependencyStore(jdbc).itemSeen(sourceId, externalId, null);

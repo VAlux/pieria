@@ -65,7 +65,7 @@ public final class MemoryCitations {
     citation.put(DOCUMENT_ID, citations.documentId());
     citation.put(FORMAT, citations.format());
     citation.put(TITLE, citations.title());
-    int part = partIndex(object.path(SOURCE_MESSAGE_INDEX), citations, chunk);
+    int part = messageIndex(object.path(SOURCE_MESSAGE_INDEX), citations.parts().size(), chunk);
     if (part >= 0) {
       IngestCitations.PartRef ref = citations.parts().get(part);
       citation.put(PART, part);
@@ -98,14 +98,20 @@ public final class MemoryCitations {
       text(citation, URL)));
   }
 
+  /** The message of {@code chunk} the extractor says the memory came from, or -1. The ingest has {@code count} messages. */
+  public static int sourceMessage(String payload, Chunk chunk, int count) {
+    ObjectNode object = readObject(payload);
+    return object == null ? -1 : messageIndex(object.path(SOURCE_MESSAGE_INDEX), count, chunk);
+  }
+
   /** The part {@code index} names, or -1 when it names none in {@code chunk}. */
-  private static int partIndex(JsonNode index, IngestCitations citations, Chunk chunk) {
+  private static int messageIndex(JsonNode index, int parts, Chunk chunk) {
     if (chunk == null) {
       return -1;
     }
     int i = messageIndex(index);
     boolean inChunk = i >= chunk.firstMessageIndex() && i <= chunk.lastMessageIndex();
-    return inChunk && i >= 0 && i < citations.parts().size() ? i : -1;
+    return inChunk && i >= 0 && i < parts ? i : -1;
   }
 
   private static int messageIndex(JsonNode index) {

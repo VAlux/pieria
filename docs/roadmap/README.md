@@ -141,6 +141,7 @@ older plans use phase numbers; this table says where each one went.
 | [Session delivery](shipped/session-delivery.md) | Context that leaves out what the agent's window already has | — |
 | [Context quality evaluation](shipped/context-evaluation.md) | A repeatable measure of the facts an agent receives within a budget | — |
 | [Trace remedies](shipped/trace-remedies.md) | The fix that worked for exactly this failure, with its reason | — |
+| [Source change review](shipped/source-change-review.md) | A source that changed what a person corrected, shown next to the correction | — |
 | [Developer features](shipped/developer-features.md) | Code index, code summaries and execution traces | 12, 13, 14 |
 | [Wiki](shipped/wiki.md) | An outline of real topics with cited articles | 15, 22 |
 | [Harvesters](shipped/harvesters.md) | Plugins for outside sources, and four of them | 16 |
@@ -179,8 +180,9 @@ in agreed priority order. Design 01, [token-budgeted context](shipped/recall-qua
 [unresolved conflicts](shipped/unresolved-conflicts.md), design 03,
 [session delivery](shipped/session-delivery.md), design 04,
 [knowledge freshness](shipped/knowledge-freshness.md), design 05,
-[context quality evaluation](shipped/context-evaluation.md), and design 06,
-[trace remedies](shipped/trace-remedies.md), have shipped. Designs 07–09 remain proposals.
+[context quality evaluation](shipped/context-evaluation.md), design 06,
+[trace remedies](shipped/trace-remedies.md), and design 07,
+[source change review](shipped/source-change-review.md), have shipped. Designs 08–09 remain proposals.
 A follow-up to design 03, [session delivery for MCP agents](../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md), is on hold.
 
 - **LoCoMo stays as a regression guard.** The [LoCoMo harness](../../modules/eval/README.md) checks
@@ -233,3 +235,4 @@ A follow-up to design 03, [session delivery for MCP agents](../superpowers/specs
 | 2026-12-26 | Conflicts a person reports are kept and shown, never resolved automatically | [Unresolved conflicts](shipped/unresolved-conflicts.md) |
 | 2026-12-28 | A person links a memory to what it rests on; a change asks for a review and never changes the memory | [Knowledge freshness](shipped/knowledge-freshness.md) |
 | 2026-12-30 | Java proves a remedy from its own calls, and it is offered only for the same failure | [Trace remedies](shipped/trace-remedies.md) |
+| 2026-12-30 | A source never replaces what a person corrected; both stay until the person decides | [Source change review](shipped/source-change-review.md) |

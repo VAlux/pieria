@@ -29,6 +29,7 @@ public final class MemoryOrigins {
   private static final String HARVESTER = "harvester";
   private static final String EXTERNAL_ID = "external_id";
   private static final String URL = "url";
+  private static final String FRAGMENT = "fragment";
   private static final String TRUST = "trust";
   private static final String DERIVED_FROM = "derivedFrom";
   private static final String DERIVED_SOURCE_ID = "sourceId";
@@ -134,6 +135,20 @@ public final class MemoryOrigins {
         : Optional.of(sources.stream().map(DerivedSource::renderLabel)
             .collect(Collectors.joining(", ", "derived from: ", "")));
     });
+  }
+
+  /** Records which part of the item the memory came from: a name that stays the same between versions of it. */
+  public static String withFragment(String payload, String fragment) {
+    ObjectNode object = readObject(payload);
+    if (!(object.path(ORIGIN) instanceof ObjectNode origin)) {
+      return payload;
+    }
+    origin.put(FRAGMENT, fragment);
+    return object.toString();
+  }
+
+  public static Optional<String> fragment(String payload) {
+    return Optional.ofNullable(text(readObject(payload).path(ORIGIN), FRAGMENT));
   }
 
   private static String text(JsonNode node, String field) {

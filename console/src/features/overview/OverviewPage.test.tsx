@@ -56,6 +56,20 @@ describe('OverviewPage', () => {
     expect(await screen.findByText('Ships in July')).toBeInTheDocument();
   });
 
+  it('listsSourceChangesThatWaitForADecision', async () => {
+    const calls = mockApi({
+      '/v1/profiles/empty/stats': stats(null),
+      '/v1/profiles/empty/source-changes': { changes: [], nextCursor: null },
+      '/v1/profiles/empty/source-changes/counts': [{ sourceId: 'jira', added: 0, changed: 0, disputed: 2, gone: 0, itemsDeleted: 0, pending: 2 }]
+    });
+    renderAt('/p/:profile', '/p/empty', <OverviewPage />);
+
+    expect(await screen.findByText('2 source changes to decide')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Decide' }));
+    expect(await screen.findByText('Nothing changed here.')).toBeInTheDocument();
+    expect(calls.find(c => c.url.pathname.endsWith('/source-changes'))!.url.searchParams.get('pending')).toBe('true');
+  });
+
   it('listsMemoriesWhoseSupportChanged', async () => {
     const dependency = {
       id: 'd1', profile: 'empty', memoryId: 'm1', revisionId: 'r1', memory: 'We retry twice', state: 'source_missing', reason: 'missing', granularity: 'file',

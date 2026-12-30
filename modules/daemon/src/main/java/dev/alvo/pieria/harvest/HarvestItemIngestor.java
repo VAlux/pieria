@@ -6,6 +6,7 @@ import dev.alvo.pieria.config.HarvestProperties;
 import dev.alvo.pieria.domain.memory.IngestOrigin;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.Message;
+import dev.alvo.pieria.domain.source.SourceObservation;
 import dev.alvo.pieria.harvester.protocol.HarvestRecord;
 import dev.alvo.pieria.ingestion.ChunkLedgerMode;
 import dev.alvo.pieria.ingestion.GraphMode;
@@ -53,7 +54,7 @@ public class HarvestItemIngestor {
   }
 
   /** {@code complete} is false when some model output could not be read, so the item must be retried. */
-  private record Extracted(int memoriesStored, boolean complete) {
+  private record Extracted(Set<String> produced, boolean complete) {
   }
 
   /** What an item's text and identity hash to, and how much of it there is. */
@@ -171,14 +172,15 @@ public class HarvestItemIngestor {
       : extract(source, profileName, item, stored, session, messages, fingerprint, progress);
 
     if (extracted.complete()) {
-      harvest.upsertItem(new HarvestItem(source.id(), item.id(), session, fingerprint.version(), fingerprint.prefix(),
-        fingerprint.turnCount(), runId));
+      harvest.completeItem(new HarvestItem(source.id(), item.id(), session, fingerprint.version(), fingerprint.prefix(),
+        fingerprint.turnCount(), runId), SourceObservation.of(source.profileId(), source.id(), item.id(), session,
+        source.mode() == SourceMode.RAW, parts(item), extracted.produced()));
     } else {
       log.warn("harvest source={} item={}: the model output could not be read; the cursor is held so the item is reported again",
         source.id(), item.id());
       harvest.markSeen(source.id(), List.of(item.id()), runId);
     }
-    return new ItemOutcome(true, extracted.memoriesStored(), fingerprint.chars(), session, extracted.complete());
+    return new ItemOutcome(true, extracted.produced().size(), fingerprint.chars(), session, extracted.complete());
   }
 
   private Extracted stageRaw(HarvestSource source, String profileName, HarvestRecord.Item item, HarvestItem stored, String session,
@@ -188,7 +190,7 @@ public class HarvestItemIngestor {
       retire(source, item.id(), Set.of(), fingerprint.changedAt());
     }
     ingestion.preStageMessages(profileName, session, messages);
-    return new Extracted(0, true);
+    return new Extracted(Set.of(), true);
   }
 
   private Extracted extract(HarvestSource source, String profileName, HarvestRecord.Item item, HarvestItem stored, String session,
@@ -206,7 +208,7 @@ public class HarvestItemIngestor {
     // A document is re-extracted whole. A thread keeps the chunk ledger, so its next new turn costs
     // only the chunks that turn touches.
     ChunkLedgerMode ledger = item instanceof HarvestRecord.Document ? ChunkLedgerMode.DISABLED : ChunkLedgerMode.ENABLED;
-    IngestOrigin origin = new IngestOrigin(source.id(), source.harvesterId(), item.id(), url(item));
+    IngestOrigin origin = new IngestOrigin(source.id(), source.harvesterId(), item.id(), url(item), fragments(item));
     IngestionResult result = ingestion.ingestDetailed(profileName, session, messages, null, GraphMode.DEFERRED, ledger,
       progress, origin, properties.extractionConcurrency());
 
@@ -218,7 +220,29 @@ public class HarvestItemIngestor {
     }
     keepUserCorrections(source.profileId(), before, correctedByUser, produced, fingerprint.changedAt());
     adoptSessionMemories(source, item.id(), session);
-    return new Extracted(produced.size(), complete);
+    return new Extracted(produced, complete);
+  }
+
+  /** What can change on its own: each turn of a thread. A document has no parts with a name of their own. */
+  private static List<SourceObservation.Part> parts(HarvestRecord.Item item) {
+    return switch (item) {
+      case HarvestRecord.Document document -> List.of(new SourceObservation.Part(null, Hash.hash128(document.text())));
+      case HarvestRecord.ConversationThread thread -> thread.turns().stream().map(turn -> new SourceObservation.Part(turn.id(),
+        Hash.hash128(turn.author(), turn.timestamp().toString(), turn.text()))).toList();
+    };
+  }
+
+  /** The turn behind each of {@link #messages}, in the same order. */
+  private static List<String> fragments(HarvestRecord.Item item) {
+    if (!(item instanceof HarvestRecord.ConversationThread thread)) {
+      return List.of();
+    }
+    List<String> names = new ArrayList<>(List.of(""));
+    for (HarvestRecord.Turn turn : thread.turns()) {
+      ContentIngestor.hardSplit(turn.text(), ContentIngestor.MAX_MESSAGE_CHARS).stream().filter(piece -> !piece.isBlank())
+        .forEach(_ -> names.add(turn.id()));
+    }
+    return names;
   }
 
   private static String url(HarvestRecord.Item item) {

@@ -1,6 +1,9 @@
 package dev.alvo.pieria.storage;
 
 import dev.alvo.pieria.api.request.RevisionRequest;
+import dev.alvo.pieria.api.request.SourceChangeRequest;
+import dev.alvo.pieria.api.response.SourceChangeResponse;
+import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.api.response.RevisionResponse;
 import dev.alvo.pieria.api.response.TemporalValidity;
@@ -548,6 +551,67 @@ public class SqliteMemoryStore implements MemoryStore {
     return new SqliteDependencyStore(jdbc).review(profileId, id, action, expectedVersionId, expectedObservationId, replacement);
   }
 
+  @Override
+  public SourceChangeResponse.Page sourceChanges(String profileId, String source, Collection<String> states, Boolean pending, Instant from,
+                                                 Instant to, String cursor, int limit) {
+    return new SqliteSourceChangeStore(jdbc).list(profileId, source, states, pending, from, to, cursor, limit);
+  }
+
+  @Override
+  public List<SourceChangeResponse.Counts> sourceChangeCounts(String profileId, Instant since) {
+    return new SqliteSourceChangeStore(jdbc).counts(profileId, since);
+  }
+
+  @Override
+  @Transactional
+  public SourceChangeResponse.Comparison sourceChange(String profileId, String id) {
+    return new SqliteSourceChangeStore(jdbc).compare(profileId, id);
+  }
+
+  @Override
+  @Transactional
+  public SourceChangeResponse.Preview previewSourceChange(String profileId, String id, SourceChangeRequest request) {
+    var decision = new SqliteSourceChangeStore(jdbc).decide(profileId, id, request);
+    List<String> effects = new ArrayList<>();
+    effects.add(switch (request.action()) {
+      case "keep" -> "Your correction stays as it is.";
+      case "revise" -> "Your correction becomes: " + decision.text();
+      default -> "Your correction and the source's statement both stay, marked as in conflict.";
+    });
+    if (!request.action().equals("flag")) {
+      effects.add(decision.ending().isEmpty() ? "Nothing the source says is changed."
+        : "What the source says about the same subject is ended, and stays in history.");
+    }
+    effects.add("You are asked again when the source says something new.");
+    return new SourceChangeResponse.Preview(request.action(), effects, decision.token());
+  }
+
+  @Override
+  @Transactional
+  public SourceChangeResponse.Applied applySourceChange(String profileId, String id, SourceChangeRequest request) {
+    lockWriter();
+    var changes = new SqliteSourceChangeStore(jdbc);
+    var earlier = changes.alreadyApplied(profileId, id, request);
+    if (earlier.isPresent()) return earlier.get();
+    var decision = changes.decide(profileId, id, request);
+    if (!decision.token().equals(request.previewToken())) {
+      throw new ConflictException("The preview no longer matches; preview the decision again");
+    }
+    var current = decision.comparison().current();
+    var result = switch (decision.action()) {
+      case "revise" -> {
+        String assertion = revisions(profileId, current.memoryId()).stream().filter(r -> r.revisionId().equals(current.revisionId()))
+          .findFirst().orElseThrow().assertionId();
+        var revised = revise(profileId, current.memoryId(), new RevisionRequest(assertion, current.revisionId(), decision.text(), null, null, null));
+        yield new SourceChangeResponse.Applied("revise", revised.memoryId(), revised.revisionId(), null);
+      }
+      case "flag" -> new SourceChangeResponse.Applied("flag", current.memoryId(), current.revisionId(),
+        openDispute(profileId, current.revisionId(), decision.counterpart().revisionId(), decision.text()).dispute().id());
+      default -> new SourceChangeResponse.Applied("keep", current.memoryId(), current.revisionId(), null);
+    };
+    return changes.finish(profileId, decision, result);
+  }
+
   /** The bound source filter over a dependency's claim and over what it rests on. */
   private static SqliteDependencyStore.Reader dependencyReader() {
     return new SqliteDependencyStore.Reader(alias -> "1" + sourceClause(alias),
@@ -937,6 +1001,7 @@ public class SqliteMemoryStore implements MemoryStore {
   public void deleteProfile(String profileId) {
     new SqliteDisputeStore(jdbc).deleteProfile(profileId);
     new SqliteDependencyStore(jdbc).deleteProfile(profileId);
+    new SqliteSourceChangeStore(jdbc).deleteProfile(profileId);
     new dev.alvo.pieria.cluster.SqliteClusterStore(jdbc,this).deleteProfile(profileId);
     new SqliteWikiStore(jdbc, this).deleteProfile(profileId);
     new SqliteSleepStore(jdbc).deleteProfile(profileId);
@@ -1943,6 +2008,7 @@ public class SqliteMemoryStore implements MemoryStore {
       deleteEmbedding(memoryId);
       new SqliteImportanceStore(jdbc).deleteForMemory(memoryId);
       new SqliteDependencyStore(jdbc).forget(memoryId);
+      new SqliteSourceChangeStore(jdbc).forget(memoryId);
       for (String synthesis : new SqliteDisputeStore(jdbc).forget(memoryId)) {
         forgetMemory(profileId, synthesis);
       }

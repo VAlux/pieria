@@ -1,0 +1,49 @@
+.list { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 0; border-top: 1px solid var(--divider); }
+.row:first-child { border-top: 0; }
+.source { font-family: var(--font-mono); font-size: 13px; color: var(--text-strong); overflow-wrap: anywhere; }
+.row .meta { flex: 1; }
+.meta { font-size: 12px; color: var(--text-muted); }
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.head h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.body { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; overflow-y: auto; }
+.hint { margin: 0; font-size: 12.5px; color: var(--text-muted); }
+
+.activity { display: flex; flex-direction: column; gap: 8px; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; }
+.item { min-width: 0; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.comparison {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--well);
+}
+.side h3 { margin: 0; font-size: 11.5px; font-weight: 500; color: var(--text-muted); }
+.statement p { margin: 0; font-size: 13.5px; color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.form label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--text-3); }
+.preview { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--text-2); }
+.preview ul { margin: 0; padding-left: 18px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }

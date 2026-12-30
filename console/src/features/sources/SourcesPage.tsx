@@ -6,6 +6,7 @@ import { LinkButton } from '../../ui/controls';
 import { Badge, Card, CardHeader, EmptyState, ErrorBanner, Page, PageHeader, SkeletonRows } from '../../ui/display';
 import { useProfile } from '../shell/context';
 import { harvesterFor, useHarvesters, useSources } from './queries';
+import { SourceChangesCard } from './SourceChanges';
 import { runSummary, statusLabel } from './status';
 import styles from './sources.module.css';
 
@@ -100,6 +101,7 @@ export function SourcesPage() {
           </ul>
         </Card>
       )}
+      <SourceChangesCard profile={profile} />
       {harvesters.isError && <ErrorBanner error={harvesters.error} />}
       {harvesters.data && <HarvesterList harvesters={harvesters.data} />}
     </Page>

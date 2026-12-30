@@ -92,6 +92,11 @@ final class SqliteTemporalStore {
         }
       }
     }
+    // It joins the correction's subject here, and completing the item moves it beside the correction for a person to compare.
+    if (target != null && originId != null && "correction".equals(source.conflict().relationship()) && isCorrection(target.assertionId())) {
+      target = null;
+      if (explicitFrom == null) from = stated != null ? stated : memory.createdAt();
+    }
     Transaction tx = transaction();
     jdbc.sql("INSERT INTO memory_assertions(id, profile_id, source_occurrence, fact_group) VALUES (?, ?, ?, ?)")
       .params(identity, profile, occurrence == null ? identity : occurrence, group).update();
@@ -139,6 +144,8 @@ final class SqliteTemporalStore {
     if (own.isEmpty() || own.stream().anyMatch(r -> r.factGroup().equals(target.factGroup()))) return false;
     String originId = jdbc.sql("SELECT origin_source_id FROM memories WHERE id = ?")
       .param(memory).query(String.class).optional().orElse(null);
+    // No item is being completed here, so nothing would ask the person: both statements stand.
+    if (originId != null && isCorrection(target.assertionId())) return false;
     Set<String> groups = new LinkedHashSet<>();
     for (RevisionResponse revision : own) groups.add(revision.factGroup());
     if (hasOtherOrigin(profile, target.factGroup(), originId)
@@ -187,6 +194,41 @@ final class SqliteTemporalStore {
         recorded_from, from_sequence, corrects, invalidated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       """).params(id, assertion, memory, timestamp(from), timestamp(to), timestamp(stated), timestamp(tx.at()),
         tx.sequence(), corrects, invalidated ? 1 : 0).update();
+  }
+
+  /** Makes {@code assertions} a subject of their own, so that they no longer compete with the rest of {@code from}. */
+  void move(String profile, List<String> assertions, String from, String to) {
+    Transaction tx = transaction();
+    for (String assertion : assertions) {
+      jdbc.sql("INSERT INTO assertion_group_moves(assertion_id, sequence, previous_group) VALUES (?, ?, ?)")
+        .params(assertion, tx.sequence(), from).update();
+      jdbc.sql("UPDATE memory_assertions SET fact_group = ? WHERE id = ?").params(to, assertion).update();
+    }
+    resolve(profile, from, tx);
+    resolve(profile, to, tx);
+  }
+
+  /** Invalidates the assertion's current revision, if it has one that still stands. */
+  void end(String profile, String assertion) {
+    record Open(String id, String memory, Instant from, Instant to, Instant stated, String payload, String group) {}
+    Open open = jdbc.sql("SELECT r.*, a.fact_group FROM assertion_revisions r JOIN memory_assertions a ON a.id = r.assertion_id "
+        + "WHERE a.id = ? AND a.profile_id = ? AND r.to_sequence IS NULL AND r.invalidated = 0")
+      .params(assertion, profile).query((rs, _) -> new Open(rs.getString("id"), rs.getString("memory_id"), instant(rs.getString("valid_from")),
+        instant(rs.getString("valid_to")), instant(rs.getString("stated_at")), rs.getString("source_payload"), rs.getString("fact_group")))
+      .optional().orElse(null);
+    if (open == null) return;
+    Transaction tx = transaction();
+    jdbc.sql("UPDATE assertion_revisions SET recorded_to = ?, to_sequence = ? WHERE id = ?")
+      .params(timestamp(tx.at()), tx.sequence(), open.id()).update();
+    String id = open.id() + "@ended:" + tx.sequence();
+    insertRevision(id, assertion, open.memory(), open.from(), open.to(), open.stated(), tx, open.id(), true);
+    jdbc.sql("UPDATE assertion_revisions SET source_payload = ? WHERE id = ?").params(open.payload(), id).update();
+    resolve(profile, open.group(), tx);
+  }
+
+  /** Whether a person rewrote this outside statement. Then no later statement of a source may take it back. */
+  private boolean isCorrection(String assertion) {
+    return jdbc.sql("SELECT " + SqliteSourceChangeStore.edited("?")).param(assertion).query(Boolean.class).single();
   }
 
   void resolve(String profile, String group, Transaction tx) {

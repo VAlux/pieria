@@ -1,5 +1,6 @@
 package dev.alvo.pieria.documents;
 
+import dev.alvo.pieria.domain.source.SourceObservation;
 import java.util.List;
 import java.util.Optional;
 
@@ -10,6 +11,9 @@ public interface DocumentStore {
   boolean insertIfAbsent(Document d);
 
   void update(Document d);
+
+  /** Stores a completely read outside document and what changed with it, together. */
+  void complete(Document d, SourceObservation observation);
 
   /** Sets only the switch, so a worker saving a stale copy of the row can never undo it. */
   void setSynthesis(String id, boolean synthesis);

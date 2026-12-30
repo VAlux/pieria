@@ -135,7 +135,7 @@ Endpoints added for the console (all under `/v1`):
 - Now (importance and urgency): `profiles/{name}/now` (four groups at one instant, paged by
   group), `profiles/{name}/conflicts` (list, create, read, `explain`, `reopen`),
   `profiles/{name}/freshness`, `memories/{id}/dependencies` (read, add), `dependencies/targets`,
-  `dependencies/{id}/review`, `dependencies/suggestions`, `dependencies` (accept in bulk) and `dependencies/dismissals`,
+  `source-changes` (list, `counts`, read, `preview`, `apply`), `dependencies/{id}/review`, `dependencies/suggestions`, `dependencies` (accept in bulk) and `dependencies/dismissals`,
   `PUT profiles/{name}/memories/{id}/attention`, `assessment/status` and `POST assessment/reassess` (an `assessment` task). The Now screen is the space's landing page
   (`/p/{profile}` and `/p/{profile}/now`); Overview moved to `/p/{profile}/overview`. The profile
   Config page gets the priorities note and the thresholds, and the global Config page a

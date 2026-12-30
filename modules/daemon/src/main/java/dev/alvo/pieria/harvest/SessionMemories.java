@@ -33,13 +33,14 @@ public final class SessionMemories {
 
   /**
    * Whether this memory only exists because the user corrected another one. A correction stores its
-   * text as a new memory in the same session, and every revision of that memory corrects an earlier one.
+   * text as a new memory in the same session, so the first revision of that memory corrects another one. The source
+   * may say the same later, which makes the words no less the user's.
    */
   public static boolean isUsersOwnText(MemoryStore store, String profileId, String memoryId) {
     List<RevisionResponse> own = store.revisions(profileId, memoryId).stream()
       .filter(revision -> revision.memoryId().equals(memoryId))
       .toList();
-    return !own.isEmpty() && own.stream().allMatch(revision -> revision.corrects() != null);
+    return !own.isEmpty() && own.getFirst().corrects() != null;
   }
 
   /** The revision currently recorded, not invalidated and with open validity. */

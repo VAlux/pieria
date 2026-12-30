@@ -3,6 +3,8 @@ package dev.alvo.pieria.domain.memory;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.ingestion.model.Classification;
 
+import java.util.List;
+
 /**
  * Identifies external-source content entering the ingest pipeline. A null origin means the content
  * is the user's own conversation.
@@ -11,10 +13,16 @@ import dev.alvo.pieria.ingestion.model.Classification;
  * @param harvester  the harvester type, e.g. {@code "jira"}
  * @param externalId the item's id at the source
  * @param url        link to the item; may be null
+ * @param fragments  for each message, the name of the part of the item it holds, or an empty string; empty when unknown
  */
-public record IngestOrigin(String sourceId, String harvester, String externalId, String url) {
+public record IngestOrigin(String sourceId, String harvester, String externalId, String url, List<String> fragments) {
+
+  public IngestOrigin(String sourceId, String harvester, String externalId, String url) {
+    this(sourceId, harvester, externalId, url, List.of());
+  }
 
   public IngestOrigin {
+    fragments = List.copyOf(fragments);
     if (sourceId == null || !sourceId.matches(MemoryOrigin.SOURCE_ID_REGEX)) {
       throw new IllegalArgumentException("invalid source id: " + sourceId);
     }

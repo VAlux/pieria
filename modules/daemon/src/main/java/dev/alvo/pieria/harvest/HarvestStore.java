@@ -1,5 +1,6 @@
 package dev.alvo.pieria.harvest;
 
+import dev.alvo.pieria.domain.source.SourceObservation;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -53,6 +54,9 @@ public interface HarvestStore {
   Optional<HarvestItem> findItem(String sourceId, String externalId);
 
   void upsertItem(HarvestItem item);
+
+  /** Stores a completely read version and what changed with it, together. */
+  void completeItem(HarvestItem item, SourceObservation observation);
 
   /**
    * Marks an item as seen with exactly the content already stored. {@link #markSeen} alone only says that it still exists.

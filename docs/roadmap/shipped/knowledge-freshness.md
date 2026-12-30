@@ -86,8 +86,6 @@ Forgetting either memory, a document or a source deletes the links to it with th
 ## Open work
 
 - Links in the NDJSON export and the CLI.
-- Reviewing changes from sources
-  ([design 07](../../superpowers/specs/2026-12-25-07-source-change-review-design.md)).
 
 ## Built in
 

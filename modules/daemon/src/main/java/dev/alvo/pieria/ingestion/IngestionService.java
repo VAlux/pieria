@@ -1051,6 +1051,10 @@ public class IngestionService {
       classification.payload() == null ? "{}" : classification.payload(), statedAt),
       usage.servedBy(Slot.SMALL));
     String originPayload = origin == null ? statedPayload : MemoryOrigins.withOrigin(statedPayload, origin);
+    int message = origin == null ? -1 : MemoryCitations.sourceMessage(statedPayload, sourceChunk, origin.fragments().size());
+    if (message >= 0 && !origin.fragments().get(message).isEmpty()) {
+      originPayload = MemoryOrigins.withFragment(originPayload, origin.fragments().get(message));
+    }
     String payload = MemoryOrigins.withoutDerivedFrom(MemoryCitations.withCitation(originPayload, citations, sourceChunk));
     Memory candidate = new Memory(
       null, sessionId, classification.type(), content, classification.topicKey(),

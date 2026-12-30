@@ -22,6 +22,7 @@ import { ConflictDrawer } from '../conflicts/ConflictDrawer';
 import { FreshnessDrawer } from '../freshness/Dependencies';
 import { SuggestionsDrawer } from '../freshness/SuggestionsDrawer';
 import { useProfile } from '../shell/context';
+import { SourceChangesDrawer, useSourceChangeCounts } from '../sources/SourceChanges';
 import styles from './overview.module.css';
 
 const MIX_TYPES = ['fact', 'event', 'instruction', 'task'] as const;
@@ -203,6 +204,8 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
   const [reviewing, setReviewing] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const freshness = useQuery({ queryKey: qk.freshness(profile), queryFn: ({ signal }) => listFreshness(profile, {}, signal), retry: false });
+  const [deciding, setDeciding] = useState(false);
+  const sourceCounts = useSourceChangeCounts(profile);
   const clusters = useQuery({ queryKey: qk.clusters(profile, 'any'), queryFn: ({ signal }) => listClusters(profile, undefined, signal), retry: false });
 
   const retry = useMutation({
@@ -225,10 +228,11 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
   const failed = failures.data?.events ?? [];
   const disputed = conflicts.data?.conflicts.length ?? 0;
   const affected = freshness.data?.dependencies.length ?? 0;
+  const undecided = (sourceCounts.data ?? []).reduce((n, c) => n + c.pending, 0);
   const w = wiki.data;
   const wikiNeeds = w && w.enabled && (w.current + w.stale === 0 || w.stale > 0);
   const noClusters = clusters.isSuccess && clusters.data.length === 0 && memoryCount > 0;
-  const count = failed.length + (wikiNeeds ? 1 : 0) + (noClusters ? 1 : 0) + (disputed > 0 ? 1 : 0) + (affected > 0 ? 1 : 0);
+  const count = failed.length + (wikiNeeds ? 1 : 0) + (noClusters ? 1 : 0) + (disputed > 0 ? 1 : 0) + (affected > 0 ? 1 : 0) + (undecided > 0 ? 1 : 0);
 
   return (
     <Card>
@@ -280,6 +284,18 @@ function NeedsAttention({ profile, factCount, memoryCount }: { profile: string; 
         </div>
       )}
       {reviewing && <FreshnessDrawer profile={profile} onClose={() => setReviewing(false)} />}
+
+      {undecided > 0 && (
+        <div className={`${styles.alert} ${styles.alertWarn}`}>
+          <Icon name="alert" size={18} strokeWidth={2} className={styles.alertIcon} />
+          <div className={styles.alertBody}>
+            <strong>{plural(undecided, 'source change')} to decide</strong>
+            <span>A source now says something else than your correction. Your correction stays until you decide.</span>
+          </div>
+          <Button size="sm" aria-haspopup="dialog" onClick={() => setDeciding(true)}>Decide</Button>
+        </div>
+      )}
+      {deciding && <SourceChangesDrawer profile={profile} pending onClose={() => setDeciding(false)} />}
 
       {wikiNeeds && w && (
         <div className={`${styles.alert} ${styles.alertWarn}`}>

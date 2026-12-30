@@ -641,6 +641,8 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | POST / GET | `/v1/profiles/{name}/conflicts` | Report two memories that disagree; list the open conflicts. |
 | GET    | `/v1/profiles/{name}/conflicts/{id}` | One conflict with its history. |
 | POST   | `/v1/profiles/{name}/conflicts/{id}/explain`, `/reopen` | Explain a conflict or open it again. |
+| GET    | `/v1/profiles/{name}/source-changes`, `/counts`, `/{id}` | What changed at the sources, counts per source, and one comparison with your correction. |
+| POST   | `/v1/profiles/{name}/source-changes/{id}/preview`, `/apply` | Preview and apply a decision: keep, revise or flag. |
 | GET    | `/v1/profiles/{name}/freshness` | Memories whose support changed or is missing. |
 | GET / POST | `/v1/profiles/{name}/memories/{id}/dependencies` | What a memory depends on; link it to something. |
 | GET    | `/v1/profiles/{name}/dependencies/targets` | Find or suggest what a memory could depend on. |
