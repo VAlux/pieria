@@ -209,6 +209,36 @@ class MemoryToolsTests {
     assertThat(lastQuery.get()).isNull();
   }
 
+  private String context(String arguments) {
+    return java.util.Arrays.stream(org.springframework.ai.tool.method.MethodToolCallbackProvider.builder()
+        .toolObjects(tools).build().getToolCallbacks())
+      .filter(t -> t.getToolDefinition().name().equals("context")).findFirst().orElseThrow().call(arguments);
+  }
+
+  @Test
+  void contextSendsWhatTheFailedCommandSaysButNotTheCommand() {
+    responseBody = "{\"text\":\"fix\"}";
+
+    assertThat(context("""
+      {"query":"why","command":"./gradlew :daemon:test --token=abcd1234","failure":"test.failed","module":"","stack":["java"]}"""))
+      .isEqualTo("fix");
+
+    assertThat(json.readTree(lastBody.get()).path("work")).isEqualTo(json.readTree("""
+      {"commandSignature":"gradlew-daemon-test","module":"daemon","stack":["gradle","java"],"failure":"test.failed"}"""));
+    assertThat(lastBody.get()).doesNotContain("abcd1234");
+  }
+
+  @Test
+  void contextWithoutACommandDescribesNoWork() {
+    responseBody = "{\"text\":\"\"}";
+    context("{\"query\":\"why\",\"command\":\"\",\"failure\":\"\",\"stack\":[]}");
+    assertThat(json.readTree(lastBody.get()).path("work").isObject()).isFalse();
+
+    lastPath.set(null);
+    assertThat(context("{\"query\":\"why\",\"failure\":\"test.failed\"}")).contains("Pass 'command' too");
+    assertThat(lastPath.get()).isNull();
+  }
+
   @Test
   void forgetForwardsDeleteWithId() {
     responseStatus = 204;

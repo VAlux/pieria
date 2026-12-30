@@ -4,6 +4,7 @@ import dev.alvo.pieria.api.request.TraceStatus;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryTimes;
 import dev.alvo.pieria.domain.memory.MemoryType;
+import dev.alvo.pieria.tools.CommandSignature;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -17,7 +18,7 @@ class TraceMemoryFactoryTests {
 
   private static TraceEvent event(TraceStatus status, Integer exitCode, String error, String output) {
     return new TraceEvent("tid", "s1", "Bash", "./gradlew test", output, status, exitCode, error,
-      AT, false, 0);
+      AT, false, 0, null);
   }
 
   @Test

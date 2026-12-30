@@ -17,7 +17,7 @@ record RenderedContext(String preamble, List<Claim> claims) {
   static final Pattern OPENED = Pattern.compile("memory_get\\(\"([^\"]+)\"\\)");
   private static final Pattern HEADING = Pattern.compile("^#{1,6}\\s.*");
 
-  /** @param label the bracketed text before the handle; {@code warnings} the lines printed under the claim */
+  /** @param label the bracketed text before the handle; {@code warnings} the lines printed under the claim, why a remedy applies among them */
   record Claim(String handle, String owner, String label, String body, List<String> warnings) {
     boolean disputed() {
       return flagged("disputed");
@@ -25,6 +25,11 @@ record RenderedContext(String preamble, List<Claim> claims) {
 
     boolean needsReview() {
       return flagged("needs review");
+    }
+
+    /** Offered for the caller's work, not found by search. */
+    boolean remedy() {
+      return flagged("remedy");
     }
 
     private boolean flagged(String flag) {
@@ -81,7 +86,7 @@ record RenderedContext(String preamble, List<Claim> claims) {
         continue;
       } else if (body == null) {
         preamble.append(preamble.isEmpty() ? "" : "\n").append(line);
-      } else if (line.startsWith("! ")) {
+      } else if (line.startsWith("! ") || line.startsWith("+ ")) {
         claims.getLast().warnings.add(line);
       } else {
         body.append('\n').append(line);

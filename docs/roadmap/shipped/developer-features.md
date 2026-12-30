@@ -65,7 +65,8 @@ command failed, why, and what fixed it.
 
 Index freshness, precise edges, parallel summaries and OpenCode traces are in
 [M0](../m0-direction-and-groundwork.md#carried-over-from-shipped-work). Designs
-[06](../../superpowers/specs/2026-12-25-06-trace-applicability-design.md) and
+[06](../../superpowers/specs/2026-12-25-06-trace-applicability-design.md), shipped as
+[trace remedies](trace-remedies.md), and
 [09](../../superpowers/specs/2026-12-25-09-file-context-design.md) build on this page.
 
 ## Built in

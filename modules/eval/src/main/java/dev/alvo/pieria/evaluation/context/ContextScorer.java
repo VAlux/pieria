@@ -87,6 +87,11 @@ final class ContextScorer {
         continue;
       }
       order.add(aliases.getFirst());
+      if (claim.remedy() && step.remedies().stream().noneMatch(aliases::contains)) {
+        failures.add("incompatible_remedy: " + aliases.getFirst());
+      } else if (claim.remedy() && claim.warnings().stream().noneMatch(line -> line.startsWith("+ Applies here: "))) {
+        failures.add("unexplained_remedy: " + aliases.getFirst());
+      }
       if (step.forbiddenRevisions().containsAll(aliases)) failures.add("wrong_revision: " + aliases.getFirst());
       List<Notice> due = step.notices().stream().filter(notice -> aliases.stream().anyMatch(notice::appliesTo)).toList();
       List<Notice> conflicts = due.stream().filter(Notice::conflict).toList();
@@ -104,6 +109,12 @@ final class ContextScorer {
         else failures.add("missing_notice: freshness on " + aliases.getFirst());
       } else if (claim.needsReview()) {
         failures.add("unexpected_notice: freshness on " + aliases.getFirst());
+      }
+    }
+
+    for (String remedy : step.remedies()) {
+      if (context.claims().stream().noneMatch(claim -> claim.remedy() && aliases(claim, seeds).contains(remedy))) {
+        failures.add("missing_remedy: " + remedy);
       }
     }
 

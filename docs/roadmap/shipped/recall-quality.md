@@ -68,7 +68,7 @@ Both calls count as activity, so [sleep](sleep.md) waits for them.
 
 ## Open work
 
-- Designs 06–09 of the [context series](../context-and-knowledge-quality.md).
+- Designs 07–09 of the [context series](../context-and-knowledge-quality.md).
 - Measuring the reranker, in the roadmap's
   [quality section](../README.md#cross-cutting-quality-and-evaluation).
 

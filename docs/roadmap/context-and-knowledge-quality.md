@@ -1,9 +1,9 @@
 # Context and knowledge quality
 
-The priority order was agreed on 2026-12-25. Designs 01–05 have shipped, in
+The priority order was agreed on 2026-12-25. Designs 01–06 have shipped, in
 [recall quality](shipped/recall-quality.md), [unresolved conflicts](shipped/unresolved-conflicts.md),
-[session delivery](shipped/session-delivery.md), [knowledge freshness](shipped/knowledge-freshness.md) and
-[context quality evaluation](shipped/context-evaluation.md). Designs 06–09 remain proposals for review.
+[session delivery](shipped/session-delivery.md), [knowledge freshness](shipped/knowledge-freshness.md),
+[context quality evaluation](shipped/context-evaluation.md) and [trace remedies](shipped/trace-remedies.md). Designs 07–09 remain proposals for review.
 Follow-up 03a is on hold, because a first measurement didn't show a clear saving
 and real usage hasn't been measured yet.
 
@@ -23,7 +23,7 @@ The [developer pack](m0-direction-and-groundwork.md) owns the trace and file int
 | 3a | [Session delivery for MCP agents](../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md) · On hold | An agent that calls the MCP tool gets the same benefit, starting with Claude Code. | 1, 3 |
 | 4 | [Knowledge freshness and dependencies](../superpowers/specs/2026-12-25-04-knowledge-freshness-design.md) · **Implemented** | People can identify decisions whose supporting material changed. | 1, 2 for rendering |
 | 5 | [Context quality evaluation](../superpowers/specs/2026-12-25-05-context-evaluation-design.md) · **Implemented** | We can compare what an agent actually received at equal cost. | 1–4 |
-| 6 | [Applicability of trace recipes](../superpowers/specs/2026-12-25-06-trace-applicability-design.md) | A known failure brings up the remedy that fits the current work. | 1, 4, 5 |
+| 6 | [Applicability of trace recipes](../superpowers/specs/2026-12-25-06-trace-applicability-design.md) · **Implemented** | A known failure brings up the remedy that fits the current work. | 1, 4, 5 |
 | 7 | [Reviewing changes from sources](../superpowers/specs/2026-12-25-07-source-change-review-design.md) | A person can reconcile changed evidence with their own corrections. | 2, 4 |
 | 8 | [Memory usage and effectiveness](../superpowers/specs/2026-12-25-08-memory-usage-design.md) | We can distinguish delivery, inspection, citation and reported use. | 1, 3, 5 |
 | 9 | [File-aware context for coding agents](../superpowers/specs/2026-12-25-09-file-context-design.md) | Agents can receive relevant decisions as the files in scope become known. | 1, 3–6, 8 for measurement |

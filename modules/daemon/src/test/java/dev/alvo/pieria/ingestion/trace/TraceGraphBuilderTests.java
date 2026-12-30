@@ -16,7 +16,7 @@ class TraceGraphBuilderTests {
 
   private static TraceEvent event(String tool, String args, TraceStatus status, String error) {
     return new TraceEvent("tid", "s1", tool, args, "", status, status == TraceStatus.FAILURE ? 1 : 0,
-      error, AT, false, 0);
+      error, AT, false, 0, null);
   }
 
   @Test

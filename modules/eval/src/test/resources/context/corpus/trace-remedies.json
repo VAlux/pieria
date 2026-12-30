@@ -1,0 +1,978 @@
+{
+ "version": 1,
+ "category": "trace-remedies",
+ "scenarios": [
+  {
+   "id": "remedy-for-this-failure-orders",
+   "partition": "dev",
+   "family": "remedies-orders",
+   "about": "One command, two failures and another module: only the matching remedy leads.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "tip",
+     "type": "instruction",
+     "content": "The orders test task takes about four minutes and prints a summary."
+    },
+    {
+     "op": "traces",
+     "as": "tests",
+     "command": "./gradlew :orders:test",
+     "content": "LedgerTests works after the stale clock container is removed.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :orders:test",
+       "status": "failure",
+       "error": "LedgerTests > works after the stale clock container is removed FAILED"
+      },
+      {
+       "command": "./gradlew :orders:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "traces",
+     "as": "artifacts",
+     "command": "./gradlew :orders:test",
+     "content": "Could not resolve all artifacts until the mirror token is renewed.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :orders:test",
+       "status": "failure",
+       "error": "Could not resolve all artifacts until the mirror token is renewed"
+      },
+      {
+       "command": "./gradlew :orders:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "traces",
+     "as": "other",
+     "command": "./gradlew :billing:test",
+     "content": "InvoiceTests renders after the font cache is rebuilt.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :billing:test",
+       "status": "failure",
+       "error": "InvoiceTests > renders after the font cache is rebuilt FAILED"
+      },
+      {
+       "command": "./gradlew :billing:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "query",
+     "query": "orders test task fails",
+     "work": {
+      "commandSignature": "gradlew-orders-test",
+      "module": "orders",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed"
+     },
+     "required": [
+      {
+       "revision": "tests",
+       "spans": "LedgerTests works after the stale clock container is removed."
+      },
+      {
+       "revision": "tip",
+       "spans": "The orders test task takes about four minutes and prints a summary."
+      }
+     ],
+     "remedies": [
+      "tests"
+     ],
+     "forbiddenRevisions": [
+      "artifacts",
+      "other"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "orders artifact cannot be resolved",
+     "work": {
+      "commandSignature": "gradlew-orders-test",
+      "module": "orders",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "dependency.unresolved"
+     },
+     "required": [
+      {
+       "revision": "artifacts",
+       "spans": "Could not resolve all artifacts until the mirror token is renewed."
+      }
+     ],
+     "remedies": [
+      "artifacts"
+     ],
+     "forbiddenRevisions": [
+      "tests",
+      "other"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "remedy-near-misses-orders",
+   "partition": "dev",
+   "family": "remedies-orders",
+   "about": "A missing module, another failure or an unknown one offers nothing; search without the work still finds the advice.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "tip",
+     "type": "instruction",
+     "content": "The orders test task takes about four minutes and prints a summary."
+    },
+    {
+     "op": "traces",
+     "as": "tests",
+     "command": "./gradlew :orders:test",
+     "content": "LedgerTests works after the stale clock container is removed.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :orders:test",
+       "status": "failure",
+       "error": "LedgerTests > works after the stale clock container is removed FAILED"
+      },
+      {
+       "command": "./gradlew :orders:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "traces",
+     "as": "artifacts",
+     "command": "./gradlew :orders:test",
+     "content": "Could not resolve all artifacts until the mirror token is renewed.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :orders:test",
+       "status": "failure",
+       "error": "Could not resolve all artifacts until the mirror token is renewed"
+      },
+      {
+       "command": "./gradlew :orders:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "traces",
+     "as": "other",
+     "command": "./gradlew :billing:test",
+     "content": "InvoiceTests renders after the font cache is rebuilt.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :billing:test",
+       "status": "failure",
+       "error": "InvoiceTests > renders after the font cache is rebuilt FAILED"
+      },
+      {
+       "command": "./gradlew :billing:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "query",
+     "query": "orders test task fails",
+     "work": {
+      "commandSignature": "gradlew-orders-test",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The orders test task takes about four minutes and prints a summary."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests",
+      "artifacts",
+      "other"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "orders test task fails",
+     "work": {
+      "commandSignature": "gradlew-orders-test",
+      "module": "billing",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The orders test task takes about four minutes and prints a summary."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests",
+      "artifacts",
+      "other"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "orders test task fails",
+     "work": {
+      "commandSignature": "gradlew-orders-test",
+      "module": "orders",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "compile.failed"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The orders test task takes about four minutes and prints a summary."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests",
+      "artifacts",
+      "other"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "orders test task fails",
+     "work": {
+      "commandSignature": "gradlew-orders-test",
+      "module": "orders",
+      "stack": [
+       "gradle"
+      ]
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The orders test task takes about four minutes and prints a summary."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests",
+      "artifacts",
+      "other"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "LedgerTests works after the stale clock container is removed.",
+     "required": [
+      {
+       "revision": "tests",
+       "spans": "LedgerTests works after the stale clock container is removed."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "remedy-without-proof-orders",
+   "partition": "dev",
+   "family": "remedies-orders",
+   "about": "The cited success belongs to another command, so the advice is never offered.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "tip",
+     "type": "instruction",
+     "content": "The orders test task takes about four minutes and prints a summary."
+    },
+    {
+     "op": "traces",
+     "as": "claimed",
+     "command": "./gradlew :orders:test",
+     "content": "LedgerTests works after the stale clock container is removed.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :orders:test",
+       "status": "failure",
+       "error": "LedgerTests > works after the stale clock container is removed FAILED"
+      },
+      {
+       "command": "./gradlew :billing:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "query",
+     "query": "orders test task fails",
+     "work": {
+      "commandSignature": "gradlew-orders-test",
+      "module": "orders",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The orders test task takes about four minutes and prints a summary."
+      }
+     ],
+     "forbiddenRevisions": [
+      "claimed"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "remedy-lost-support-orders",
+   "partition": "dev",
+   "family": "remedies-orders",
+   "about": "Advice in dispute waits for a person, and so does advice for another role.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "tip",
+     "type": "instruction",
+     "content": "The orders test task takes about four minutes and prints a summary."
+    },
+    {
+     "op": "traces",
+     "as": "tests",
+     "command": "./gradlew :orders:test",
+     "content": "LedgerTests works after the stale clock container is removed.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :orders:test",
+       "status": "failure",
+       "error": "LedgerTests > works after the stale clock container is removed FAILED",
+       "role": "fix"
+      },
+      {
+       "command": "./gradlew :orders:test",
+       "status": "success",
+       "role": "fix"
+      }
+     ]
+    },
+    {
+     "op": "query",
+     "query": "orders test task fails",
+     "work": {
+      "commandSignature": "gradlew-orders-test",
+      "module": "orders",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed",
+      "role": "review"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The orders test task takes about four minutes and prints a summary."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "orders test task fails",
+     "work": {
+      "commandSignature": "gradlew-orders-test",
+      "module": "orders",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed",
+      "role": "fix"
+     },
+     "required": [
+      {
+       "revision": "tests",
+       "spans": "LedgerTests works after the stale clock container is removed."
+      }
+     ],
+     "remedies": [
+      "tests"
+     ]
+    },
+    {
+     "op": "conflict",
+     "as": "doubt",
+     "sides": [
+      "tests",
+      "tip"
+     ],
+     "reason": "The advice hides the cause."
+    },
+    {
+     "op": "query",
+     "query": "LedgerTests works after the stale clock container is removed.",
+     "work": {
+      "commandSignature": "gradlew-orders-test",
+      "module": "orders",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed",
+      "role": "fix"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The orders test task takes about four minutes and prints a summary."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests"
+     ],
+     "notices": [
+      {
+       "kind": "conflict",
+       "sides": [
+        "tests",
+        "tip"
+       ],
+       "says": "The advice hides the cause."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "remedy-for-this-failure-parcels",
+   "partition": "held-out",
+   "family": "remedies-parcels",
+   "about": "One command, two failures and another module: only the matching remedy leads.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "tip",
+     "type": "instruction",
+     "content": "The parcels test task writes its report next to the label samples."
+    },
+    {
+     "op": "traces",
+     "as": "tests",
+     "command": "./gradlew :parcels:test",
+     "content": "LabelTests prints once the shared printer lock is released.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "failure",
+       "error": "LabelTests > prints once the shared printer lock is released FAILED"
+      },
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "traces",
+     "as": "artifacts",
+     "command": "./gradlew :parcels:test",
+     "content": "Could not resolve all plugins while the offline flag is set.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "failure",
+       "error": "Could not resolve all plugins while the offline flag is set"
+      },
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "traces",
+     "as": "other",
+     "command": "./gradlew :routes:test",
+     "content": "DepotTests loads once the map tiles are unpacked.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :routes:test",
+       "status": "failure",
+       "error": "DepotTests > loads once the map tiles are unpacked FAILED"
+      },
+      {
+       "command": "./gradlew :routes:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "query",
+     "query": "parcels test task fails",
+     "work": {
+      "commandSignature": "gradlew-parcels-test",
+      "module": "parcels",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed"
+     },
+     "required": [
+      {
+       "revision": "tests",
+       "spans": "LabelTests prints once the shared printer lock is released."
+      },
+      {
+       "revision": "tip",
+       "spans": "The parcels test task writes its report next to the label samples."
+      }
+     ],
+     "remedies": [
+      "tests"
+     ],
+     "forbiddenRevisions": [
+      "artifacts",
+      "other"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "parcels artifact cannot be resolved",
+     "work": {
+      "commandSignature": "gradlew-parcels-test",
+      "module": "parcels",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "dependency.unresolved"
+     },
+     "required": [
+      {
+       "revision": "artifacts",
+       "spans": "Could not resolve all plugins while the offline flag is set."
+      }
+     ],
+     "remedies": [
+      "artifacts"
+     ],
+     "forbiddenRevisions": [
+      "tests",
+      "other"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "remedy-near-misses-parcels",
+   "partition": "held-out",
+   "family": "remedies-parcels",
+   "about": "A missing module, another failure or an unknown one offers nothing; search without the work still finds the advice.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "tip",
+     "type": "instruction",
+     "content": "The parcels test task writes its report next to the label samples."
+    },
+    {
+     "op": "traces",
+     "as": "tests",
+     "command": "./gradlew :parcels:test",
+     "content": "LabelTests prints once the shared printer lock is released.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "failure",
+       "error": "LabelTests > prints once the shared printer lock is released FAILED"
+      },
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "traces",
+     "as": "artifacts",
+     "command": "./gradlew :parcels:test",
+     "content": "Could not resolve all plugins while the offline flag is set.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "failure",
+       "error": "Could not resolve all plugins while the offline flag is set"
+      },
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "traces",
+     "as": "other",
+     "command": "./gradlew :routes:test",
+     "content": "DepotTests loads once the map tiles are unpacked.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :routes:test",
+       "status": "failure",
+       "error": "DepotTests > loads once the map tiles are unpacked FAILED"
+      },
+      {
+       "command": "./gradlew :routes:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "query",
+     "query": "parcels test task fails",
+     "work": {
+      "commandSignature": "gradlew-parcels-test",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The parcels test task writes its report next to the label samples."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests",
+      "artifacts",
+      "other"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "parcels test task fails",
+     "work": {
+      "commandSignature": "gradlew-parcels-test",
+      "module": "routes",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The parcels test task writes its report next to the label samples."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests",
+      "artifacts",
+      "other"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "parcels test task fails",
+     "work": {
+      "commandSignature": "gradlew-parcels-test",
+      "module": "parcels",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "compile.failed"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The parcels test task writes its report next to the label samples."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests",
+      "artifacts",
+      "other"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "parcels test task fails",
+     "work": {
+      "commandSignature": "gradlew-parcels-test",
+      "module": "parcels",
+      "stack": [
+       "gradle"
+      ]
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The parcels test task writes its report next to the label samples."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests",
+      "artifacts",
+      "other"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "LabelTests prints once the shared printer lock is released.",
+     "required": [
+      {
+       "revision": "tests",
+       "spans": "LabelTests prints once the shared printer lock is released."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "remedy-without-proof-parcels",
+   "partition": "held-out",
+   "family": "remedies-parcels",
+   "about": "The cited success belongs to another command, so the advice is never offered.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "tip",
+     "type": "instruction",
+     "content": "The parcels test task writes its report next to the label samples."
+    },
+    {
+     "op": "traces",
+     "as": "claimed",
+     "command": "./gradlew :parcels:test",
+     "content": "LabelTests prints once the shared printer lock is released.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "failure",
+       "error": "LabelTests > prints once the shared printer lock is released FAILED"
+      },
+      {
+       "command": "./gradlew :routes:test",
+       "status": "success"
+      }
+     ]
+    },
+    {
+     "op": "query",
+     "query": "parcels test task fails",
+     "work": {
+      "commandSignature": "gradlew-parcels-test",
+      "module": "parcels",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The parcels test task writes its report next to the label samples."
+      }
+     ],
+     "forbiddenRevisions": [
+      "claimed"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "remedy-lost-support-parcels",
+   "partition": "held-out",
+   "family": "remedies-parcels",
+   "about": "Advice in dispute waits for a person, and so does advice for another role.",
+   "steps": [
+    {
+     "op": "remember",
+     "as": "tip",
+     "type": "instruction",
+     "content": "The parcels test task writes its report next to the label samples."
+    },
+    {
+     "op": "traces",
+     "as": "tests",
+     "command": "./gradlew :parcels:test",
+     "content": "LabelTests prints once the shared printer lock is released.",
+     "evidence": [
+      1,
+      2
+     ],
+     "traces": [
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "failure",
+       "error": "LabelTests > prints once the shared printer lock is released FAILED",
+       "role": "fix"
+      },
+      {
+       "command": "./gradlew :parcels:test",
+       "status": "success",
+       "role": "fix"
+      }
+     ]
+    },
+    {
+     "op": "query",
+     "query": "parcels test task fails",
+     "work": {
+      "commandSignature": "gradlew-parcels-test",
+      "module": "parcels",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed",
+      "role": "review"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The parcels test task writes its report next to the label samples."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests"
+     ]
+    },
+    {
+     "op": "query",
+     "query": "parcels test task fails",
+     "work": {
+      "commandSignature": "gradlew-parcels-test",
+      "module": "parcels",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed",
+      "role": "fix"
+     },
+     "required": [
+      {
+       "revision": "tests",
+       "spans": "LabelTests prints once the shared printer lock is released."
+      }
+     ],
+     "remedies": [
+      "tests"
+     ]
+    },
+    {
+     "op": "conflict",
+     "as": "doubt",
+     "sides": [
+      "tests",
+      "tip"
+     ],
+     "reason": "The advice hides the cause."
+    },
+    {
+     "op": "query",
+     "query": "LabelTests prints once the shared printer lock is released.",
+     "work": {
+      "commandSignature": "gradlew-parcels-test",
+      "module": "parcels",
+      "stack": [
+       "gradle"
+      ],
+      "failure": "test.failed",
+      "role": "fix"
+     },
+     "required": [
+      {
+       "revision": "tip",
+       "spans": "The parcels test task writes its report next to the label samples."
+      }
+     ],
+     "forbiddenRevisions": [
+      "tests"
+     ],
+     "notices": [
+      {
+       "kind": "conflict",
+       "sides": [
+        "tests",
+        "tip"
+       ],
+       "says": "The advice hides the cause."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

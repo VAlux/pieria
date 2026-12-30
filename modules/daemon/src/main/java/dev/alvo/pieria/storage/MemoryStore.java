@@ -1103,6 +1103,22 @@ public interface MemoryStore {
     throw new UnsupportedOperationException("reviewDependency(...) not implemented");
   }
 
+  /**
+   * The profile's own trace remedies for a command that hold at {@code snapshot} and pass the bound source filter, by id.
+   * A remedy is a recipe that states when it applies.
+   */
+  default List<Memory> remedies(String profileId, String commandSignature, TemporalSnapshot snapshot) {
+    return List.of();
+  }
+
+  /**
+   * Whether {@code failed} and {@code succeeded} are still outcomes of that command with those results: neither forgotten
+   * nor corrected, and both known at {@code snapshot}. An outcome that a later run replaced still counts, as history.
+   */
+  default boolean supportsRemedy(String profileId, String commandSignature, String failed, String succeeded, TemporalSnapshot snapshot) {
+    return false;
+  }
+
   /** The profile's own dependencies whose claim and target are both readable at {@code snapshot}, oldest first. */
   default List<Dependency> dependencies(String profileId, TemporalSnapshot snapshot) {
     return List.of();

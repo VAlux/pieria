@@ -3,7 +3,10 @@ package dev.alvo.pieria.ingestion.trace;
 import dev.alvo.pieria.api.request.TraceEventDto;
 import dev.alvo.pieria.api.request.TraceStatus;
 import dev.alvo.pieria.domain.ContentId;
+import dev.alvo.pieria.tools.CommandSignature;
 import dev.alvo.pieria.tools.Redaction;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -20,6 +23,7 @@ import java.time.Instant;
  *                              clock, which the service counts and logs. A trace with no timestamps
  *                              must not be silently indistinguishable from one that genuinely ran
  *                              at ingest time.
+ * @param role                  the role the caller declared for the work, or null
  */
 public record TraceEvent(
   String id,
@@ -32,8 +36,10 @@ public record TraceEvent(
   String error,
   Instant occurredAt,
   boolean occurredAtFromReceipt,
-  int redactionHits) {
+  int redactionHits,
+  String role) {
 
+  private static final ObjectMapper JSON = new ObjectMapper();
   private static final String NO_OUTPUT = "no output captured";
 
   /**
@@ -47,7 +53,7 @@ public record TraceEvent(
                                 Path repoRoot,
                                 Path userHome,
                                 Instant receiptTime) {
-    Redaction.Redacted args = Redaction.scrub(dto.args(), budget, repoRoot, userHome);
+    Redaction.Redacted args = Redaction.scrub(command(dto), budget, repoRoot, userHome);
     Redaction.Redacted output = Redaction.scrub(dto.output(), budget, repoRoot, userHome);
     Redaction.Redacted error = Redaction.scrub(dto.error(), budget, repoRoot, userHome);
 
@@ -70,7 +76,26 @@ public record TraceEvent(
       error.text(),
       occurredAt,
       fromReceipt,
-      args.hits() + output.hits() + error.hits());
+      args.hits() + output.hits() + error.hits(),
+      dto.role());
+  }
+
+  /**
+   * A shell call's arguments as the command itself. Harness hooks send the raw tool input, and its JSON around the
+   * command would give two runs of one command different signatures.
+   */
+  private static String command(TraceEventDto dto) {
+    String args = dto.args();
+    if (!"Bash".equals(dto.tool()) || args == null || !args.stripLeading().startsWith("{")) {
+      return args;
+    }
+    try {
+      JsonNode command = JSON.readTree(args).path("command");
+      return command.isString() ? command.asString() : args;
+    } catch (RuntimeException e) {
+      // Cut short by the capture limit, or a command that merely starts with a brace.
+      return args;
+    }
   }
 
   /**

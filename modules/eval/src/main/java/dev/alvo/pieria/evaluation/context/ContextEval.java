@@ -62,7 +62,9 @@ public final class ContextEval {
 
   static ContextReport run(ContextEvalConfig config) throws IOException {
     ContextCorpus corpus = ContextCorpus.read(config.corpus());
-    List<Scenario> scenarios = corpus.partition(config.split());
+    // What a real model learns from a trace batch can't be scored word for word, so those scenarios need the stub.
+    List<Scenario> scenarios = corpus.partition(config.split()).stream()
+      .filter(scenario -> config.models() == null || scenario.steps().stream().noneMatch(step -> step.op().equals("traces"))).toList();
     // Read before anything runs, so a wrong path fails at once.
     Path against = config.baseline() == null ? Incumbent.DEFAULT_PATH : config.baseline();
     Incumbent incumbent = config.freeze() ? null : Incumbent.read(against);
@@ -70,7 +72,7 @@ public final class ContextEval {
     ContextReport report;
     try (StubModelServer stub = new StubModelServer()) {
       try (LiveDaemon daemon = start(config, stub)) {
-        ContextRunner runner = new ContextRunner(daemon.baseUrl());
+        ContextRunner runner = new ContextRunner(daemon.baseUrl(), stub);
         List<Result> results = runner.run(scenarios, config.budgets());
         List<Latency> latencies = new ArrayList<>();
         if (config.latency() > 0) {
@@ -114,7 +116,7 @@ public final class ContextEval {
     List<Double> times = new ArrayList<>();
     for (int i = 0; i < config.cold(); i++) {
       try (LiveDaemon daemon = start(config, stub)) {
-        times.add(time(new ContextRunner(daemon.baseUrl()).prepare(scenario, budget, LATENCY_TIMEOUT)));
+        times.add(time(new ContextRunner(daemon.baseUrl(), stub).prepare(scenario, budget, LATENCY_TIMEOUT)));
       }
     }
     return latency("cold, " + budget + " tokens", times);

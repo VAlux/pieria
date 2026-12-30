@@ -52,7 +52,7 @@ class TraceCodeLinkerTests {
 
   private static TraceEvent event(String error) {
     return new TraceEvent("tid", "s1", "Bash", "./gradlew test", "", TraceStatus.FAILURE, 1,
-      error, AT, false, 0);
+      error, AT, false, 0, null);
   }
 
   @Test
@@ -150,7 +150,7 @@ class TraceCodeLinkerTests {
     RecordingStore store = new RecordingStore();
     String longWordChars = "a".repeat(4000);
     TraceEvent event = new TraceEvent("tid", "s1", "Bash", longWordChars, "", TraceStatus.FAILURE, 1,
-      "", AT, false, 0);
+      "", AT, false, 0, null);
 
     List<String> ids = new TraceCodeLinker(store, 10).link("p1", event);
 

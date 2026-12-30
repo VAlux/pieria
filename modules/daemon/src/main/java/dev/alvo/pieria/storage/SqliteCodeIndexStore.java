@@ -504,6 +504,13 @@ public class SqliteCodeIndexStore implements CodeIndexStore {
   }
 
   @Override
+  public String canonicalModule(String profileId, String name) {
+    List<String> paths = jdbc.sql("SELECT path FROM code_modules WHERE profile_id = ?1 AND (path = ?2 OR SUBSTR(path, -LENGTH(?2) - 1) = '/' || ?2)")
+      .params(profileId, name).query(String.class).list();
+    return paths.contains(name) || paths.size() != 1 ? name : paths.getFirst();
+  }
+
+  @Override
   public CodeIndexCounts counts(String profileId) {
     long files = count("SELECT COUNT(*) FROM code_files WHERE profile_id = ?", profileId);
     long symbols = count("SELECT COUNT(*) FROM code_symbols WHERE profile_id = ?", profileId);

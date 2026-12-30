@@ -155,7 +155,7 @@ public class TraceRecipeExtractor {
         boolean useCorrection = verdict.verdict() == VerificationVerdict.CORRECT
           && verdict.content() != null && !verdict.content().isBlank();
         String content = useCorrection ? verdict.content() : suspects.get(i).statement();
-        accepted.add(new TraceRecipe(suspects.get(i).command(), content));
+        accepted.add(new TraceRecipe(suspects.get(i).command(), content, suspects.get(i).evidence()));
       }
     }
 

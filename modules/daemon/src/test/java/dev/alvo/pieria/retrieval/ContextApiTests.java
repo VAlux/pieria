@@ -73,7 +73,7 @@ class ContextApiTests {
     var retrieval = new RetrievalService(store, model, new DeterministicQueryAnalyzer(),
       new NoOpCodeIndexStore(), EffectiveConfigResolver.withoutOverrides(props), TraceProperties.defaults());
     when(clock.instant()).thenReturn(Instant.EPOCH);
-    mvc = MockMvcBuilders.standaloneSetup(new ContextController(new ContextService(store, retrieval, clock)))
+    mvc = MockMvcBuilders.standaloneSetup(new ContextController(new ContextService(store, new NoOpCodeIndexStore(), retrieval, clock)))
       .setControllerAdvice(new GlobalExceptionHandler()).build();
   }
 

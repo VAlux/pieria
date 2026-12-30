@@ -19,8 +19,8 @@ import java.util.regex.Pattern;
 
 /**
  * A deterministic OpenAI-compatible provider on the loopback. An embedding is a hashed bag of word stems, so related
- * texts are near each other and the same text always gives the same vector. Chat answers with an empty list: context
- * makes no chat call, and nothing else in the suite may depend on one.
+ * texts are near each other and the same text always gives the same vector. Chat answers with an empty list, except that a
+ * trace batch gets the recipes set for it: context makes no chat call, and nothing else in the suite may depend on one.
  */
 final class StubModelServer implements AutoCloseable {
   /** Part of the frozen settings: change it whenever the vectors change. */
@@ -33,6 +33,7 @@ final class StubModelServer implements AutoCloseable {
   private final ObjectMapper json = new ObjectMapper();
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
   private final HttpServer server;
+  private volatile String recipes = "[]";
 
   StubModelServer() {
     try {
@@ -43,6 +44,11 @@ final class StubModelServer implements AutoCloseable {
     server.setExecutor(executor);
     server.createContext("/", this::answer);
     server.start();
+  }
+
+  /** What the model answers about the next trace batches, as JSON. */
+  void recipes(String answer) {
+    recipes = answer;
   }
 
   String baseUrl() {
@@ -57,7 +63,8 @@ final class StubModelServer implements AutoCloseable {
         case "/v1/embeddings" -> embeddings(request);
         case "/v1/chat/completions" -> Map.of("id", "stub", "object", "chat.completion", "created", 0, "model", model(request),
           "usage", usage(), "choices", List.of(Map.of("index", 0, "finish_reason", "stop",
-            "message", Map.of("role", "assistant", "content", "[]"))));
+            "message", Map.of("role", "assistant", "content",
+              request.path("messages").toString().contains("ordered log of tool calls") ? recipes : "[]"))));
         default -> null;
       };
       byte[] bytes = body == null ? new byte[0] : json.writeValueAsBytes(body);

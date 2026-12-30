@@ -10,6 +10,7 @@ import dev.alvo.pieria.domain.memory.Message;
 import dev.alvo.pieria.model.ModelGateway;
 import dev.alvo.pieria.storage.CodeIndexStore;
 import dev.alvo.pieria.storage.MemoryStore;
+import dev.alvo.pieria.tools.CommandSignature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -51,6 +53,7 @@ public class TraceIngestionService {
   private final TraceGraphBuilder graphBuilder;
   private final TraceCodeLinker codeLinker;
   private final TraceRecipeExtractor recipeExtractor;
+  private final TraceRemedies remedies;
 
   public TraceIngestionService(MemoryStore store,
                                CodeIndexStore codeIndexStore,
@@ -63,6 +66,7 @@ public class TraceIngestionService {
     this.graphBuilder = new TraceGraphBuilder(
       pieria.ingestion().maxGraphEntitiesPerMemory(), pieria.ingestion().maxGraphTriplesPerMemory());
     this.codeLinker = new TraceCodeLinker(codeIndexStore, properties.maxLinkedSymbols());
+    this.remedies = new TraceRemedies(codeIndexStore);
     this.recipeExtractor = new TraceRecipeExtractor(modelGateway, properties);
   }
 
@@ -108,12 +112,14 @@ public class TraceIngestionService {
     // 4. Deterministic outcome events, with their graph fragment and code links.
     List<Memory> stored = new ArrayList<>();
     Set<String> signatures = new LinkedHashSet<>();
+    Map<String, String> outcomeIds = new HashMap<>();
     for (TraceEvent event : filtered.kept()) {
       signatures.add(event.signature());
       List<String> symbolIds = codeLinker.link(profileId, event);
       Memory memory = TraceMemoryFactory.outcome(event, symbolIds);
       GraphFragment graph = graphBuilder.build(event);
       MemoryStore.StoreOutcome outcome = store.store(profileId, memory, graph);
+      outcomeIds.put(event.id(), outcome.stored().id());
       if (outcome.inserted()) {
         stored.add(outcome.stored());
       }
@@ -124,11 +130,12 @@ public class TraceIngestionService {
     TraceRecipeExtractor.Result recipes = recipeExtractor.extract(filtered.kept(), knownSignatures(
       profileId, signatures));
     for (TraceRecipe recipe : recipes.recipes()) {
-      Memory memory = TraceMemoryFactory.recipe(
-        recipe.statement(),
-        CommandSignature.of("Bash", recipe.command()),
-        filtered.kept().getLast().occurredAt(),
-        List.of());
+      Instant batchEnd = filtered.kept().getLast().occurredAt();
+      TraceRemedies.Assessed remedy = remedies.assess(profileId, recipe, filtered.kept(), outcomeIds);
+      Memory memory = remedy == null
+        ? TraceMemoryFactory.recipe(recipe.statement(), CommandSignature.of("Bash", recipe.command()), batchEnd, List.of())
+        : TraceMemoryFactory.remedy(profileId, recipe.statement(), remedy.applicability(),
+          remedy.success() == null ? batchEnd : remedy.success().occurredAt());
       MemoryStore.StoreOutcome outcome = store.store(profileId, memory, GraphFragment.empty());
       if (outcome.inserted()) {
         stored.add(outcome.stored());

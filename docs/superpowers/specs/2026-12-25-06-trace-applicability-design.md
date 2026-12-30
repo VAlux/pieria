@@ -4,6 +4,8 @@ Design proposal 06 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap
 
 Extends [execution traces](../../roadmap/shipped/developer-features.md), [01](2026-12-25-01-context-budget-design.md) and [04](2026-12-25-04-knowledge-freshness-design.md). Evaluated by [05](2026-12-25-05-context-evaluation-design.md).
 
+> **Implemented** on 2026-12-30; [trace remedies](../../roadmap/shipped/trace-remedies.md) describes the result and where it differs.
+
 ## User outcome
 
 A test failed in the daemon. A remedy for the same command and failure should appear before a

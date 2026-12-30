@@ -3,8 +3,10 @@ package dev.alvo.pieria.ingestion.trace;
 import dev.alvo.pieria.api.request.TraceStatus;
 import dev.alvo.pieria.config.TraceProperties;
 import dev.alvo.pieria.domain.memory.Memory;
+import dev.alvo.pieria.tools.CommandSignature;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -100,12 +102,17 @@ public class TraceRelevanceFilter {
     }
 
     // Rule 4: skip an outcome the store already records unchanged.
+    // Not when this batch already changed that outcome: a success after a failure here is news, even if the store still
+    // holds the same success from before.
     List<TraceEvent> kept = new ArrayList<>();
+    Set<String> changed = new HashSet<>();
     for (TraceEvent event : deduped) {
-      if (properties.skipUnchangedOutcomes() && isUnchanged(event, activeOutcomeLookup)) {
+      if (properties.skipUnchangedOutcomes() && !changed.contains(event.signature())
+        && isUnchanged(event, activeOutcomeLookup)) {
         dropped.merge("unchanged-outcome", 1, Integer::sum);
       } else {
         kept.add(event);
+        changed.add(event.signature());
       }
     }
     return new Result(List.copyOf(kept), Map.copyOf(dropped));

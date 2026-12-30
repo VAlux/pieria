@@ -35,11 +35,23 @@ final class ContextRenderer {
    */
   record Stale(String dependencyId, String key, String text) {}
 
-  /** {@code validity} says when the selected revisions hold. It is not printed, but a change of it makes the unit new. */
+  /**
+   * {@code validity} says when the selected revisions hold. It is not printed, but a change of it makes the unit new.
+   * {@code advice} says why a remedy applies to the caller's work and what supports it; null for all other evidence.
+   */
   record Unit(Reference ref, String body, String source, Citation citation, String reason, boolean partial,
-              List<Warning> warnings, List<Stale> stale, String validity) {
+              List<Warning> warnings, List<Stale> stale, String validity, String advice) {
+    Unit(Reference ref, String body, String source, Citation citation, String reason, boolean partial,
+         List<Warning> warnings, List<Stale> stale, String validity) {
+      this(ref, body, source, citation, reason, partial, warnings, stale, validity, null);
+    }
+
     Unit(Reference ref, String body, String source, Citation citation, String reason, boolean partial) {
       this(ref, body, source, citation, reason, partial, List.of(), List.of(), "");
+    }
+
+    Unit advised(String text) {
+      return new Unit(ref, body, source, citation, reason, partial, warnings, stale, validity, text);
     }
 
     /** The body with spacing that cannot matter removed. In Markdown and code, whitespace can change meaning. */
@@ -56,7 +68,7 @@ final class ContextRenderer {
         place = " · " + MemoryOrigin.oneLine(title + (citation.label() == null ? "" : " · " + citation.label()))
           .replace('[', '(').replace(']', ')');
       }
-      return "[" + owner + source + place + (partial ? " · partial" : "")
+      return "[" + owner + source + place + (advice == null ? "" : " · remedy") + (partial ? " · partial" : "")
         + (warnings.isEmpty() ? "" : " · disputed") + (stale.isEmpty() ? "" : " · needs review") + " · " + handle + "] " + body;
     }
   }
@@ -94,6 +106,7 @@ final class ContextRenderer {
   /** The claim, and under it each warning not yet in the text. A repeated one keeps only its label on the claim. */
   private static String deliver(Unit unit, String handle, Issued issued, Set<String> warned) {
     StringBuilder text = new StringBuilder(unit.render(handle));
+    if (unit.advice != null) text.append("\n+ ").append(unit.advice);
     for (Warning warning : unit.warnings) {
       if (warned.contains(warning.disputeId)) continue;
       text.append("\n! Unresolved conflict").append(warning.counterparts.size() == 1 ? " with " : " between ")

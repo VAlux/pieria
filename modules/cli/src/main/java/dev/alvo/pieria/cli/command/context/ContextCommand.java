@@ -68,6 +68,23 @@ public final class ContextCommand implements Callable<Integer> {
   @Option(names = "--subagent", description = "The subagent asking, for --delivery unseen.")
   String subagent;
 
+  @Option(names = "--command", paramLabel = "<command>",
+    description = "The command that failed. It is only read, never run. Offers a remedy learned for this failure.")
+  String command;
+
+  @Option(names = "--failure", paramLabel = "<class>",
+    description = "What went wrong, for --command: test.failed, compile.failed or dependency.unresolved.")
+  String failure;
+
+  @Option(names = "--module", description = "The module, for --command. Read from the command when it names one.")
+  String module;
+
+  @Option(names = "--stack", description = "A build tool or language in use, for --command. Repeatable; the command's own tools are added.")
+  List<String> stack;
+
+  @Option(names = "--role", description = "The role of the work, for --command, if your traces declare one.")
+  String role;
+
   @Option(names = "--json", description = "Print metadata, token counts and omitted handles as JSON.")
   boolean json;
 
@@ -82,6 +99,12 @@ public final class ContextCommand implements Callable<Integer> {
     }
     if (handle != null && (delivery != null || session != null || generation != null || subagent != null)) {
       throw new CommandLine.ParameterException(cli, "Expansion always opens the piece. Leave out the delivery options.");
+    }
+    if (command == null && (failure != null || module != null || stack != null || role != null)) {
+      throw new CommandLine.ParameterException(cli, "--failure, --module, --stack and --role need --command.");
+    }
+    if (handle != null && command != null) {
+      throw new CommandLine.ParameterException(cli, "Expansion opens one piece. Leave out --command.");
     }
     Delivery mode;
     try {
@@ -99,7 +122,8 @@ public final class ContextCommand implements Callable<Integer> {
     try {
       ContextResponse result = handle == null
         ? client.context(name, new ContextRequest(query, budget, asOf, knownAsOf, sources, excluded,
-          mode, session, generation, mode == Delivery.UNSEEN ? Worktree.id(project).orElse(null) : null, subagent))
+          mode, session, generation, mode == Delivery.UNSEEN ? Worktree.id(project).orElse(null) : null, subagent,
+          command == null ? null : ContextRequest.Work.of(command, module, stack, failure, role)))
         : client.expandContext(name, new ContextRequest.Expand(handle, budget));
       if (json) cli.getOut().println(client.toJson(result));
       else cli.getOut().print(result.text());

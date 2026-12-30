@@ -97,7 +97,7 @@ Not needed for this milestone's exit. The developer pack is where this work belo
 - **Traces from OpenCode,** once its per-tool event is verified. Codex shell commands stay `unknown`
   until it reports exit codes.
 - **Profile name checks in the daemon.** Only the clients check names today.
-- **Trace recipes and file context:** designs 06 and 09 of the
+- **File context:** design 09 of the
   [context series](context-and-knowledge-quality.md).
 
 ## Open questions

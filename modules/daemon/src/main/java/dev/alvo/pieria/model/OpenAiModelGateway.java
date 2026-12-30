@@ -29,6 +29,7 @@ import dev.alvo.pieria.model.slots.SlotSnapshot;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.usage.InferenceUsageSink;
 import dev.alvo.pieria.dispute.DisputeText;
+import dev.alvo.pieria.ingestion.trace.TraceRecipe;
 import dev.alvo.pieria.retrieval.model.GraphEvidence;
 import dev.alvo.pieria.retrieval.model.QueryAnalysis;
 import dev.alvo.pieria.retrieval.model.RecallCandidate;
@@ -45,6 +46,7 @@ import org.springframework.ai.embedding.EmbeddingResponseMetadata;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.HttpURLConnection;
@@ -1177,6 +1179,39 @@ public class OpenAiModelGateway implements ModelGateway {
       LOGGER.warn("rerank model call failed ({}); reporting no signal", e.toString());
       return List.of();
     }
+  }
+
+  @Override
+  public List<TraceRecipe> extractTraceRecipes(String traceLog) {
+    return parseTraceRecipes(callExtractionText(
+      PromptTemplateLoader.render("extract-trace-recipes", Map.of("traceLog", traceLog)), "extractTraceRecipes"));
+  }
+
+  /**
+   * One bad element costs only itself. Evidence that isn't a list of numbers becomes the number 0, which no call has:
+   * the statement then stays a remedy without support instead of passing for ordinary knowledge.
+   */
+  static List<TraceRecipe> parseTraceRecipes(String raw) {
+    String text = stripCodeFences(raw);
+    int start = text.indexOf('['), end = text.lastIndexOf(']');
+    if (start < 0 || end < start) {
+      return List.of();
+    }
+    List<TraceRecipe> recipes = new ArrayList<>();
+    for (JsonNode item : objectMapper.readTree(text.substring(start, end + 1))) {
+      JsonNode command = item.path("command"), statement = item.path("statement"), cited = item.path("evidence");
+      if (!command.isString() || !statement.isString()) {
+        continue;
+      }
+      List<Integer> evidence = new ArrayList<>();
+      if (cited.isArray()) {
+        cited.forEach(number -> evidence.add(number.isInt() ? number.intValue() : 0));
+      } else if (!cited.isMissingNode() && !cited.isNull()) {
+        evidence.add(0);
+      }
+      recipes.add(new TraceRecipe(command.asString(), statement.asString(), evidence));
+    }
+    return recipes;
   }
 
   @Override

@@ -29,7 +29,7 @@ public record ContextCorpus(int version, String digest, List<Scenario> scenarios
   static final String DEV = "dev";
   static final String HELD_OUT = "held-out";
   private static final Set<String> SEEDS = Set.of("space", "remember", "events", "revise", "forget", "conflict", "explain",
-    "reopen", "code", "link", "mark");
+    "reopen", "code", "link", "mark", "traces");
 
   record CorpusFile(int version, String category, List<Scenario> scenarios) {}
 
@@ -73,6 +73,12 @@ public record ContextCorpus(int version, String digest, List<Scenario> scenarios
     }
   }
 
+  /** One tool call. It ran a minute after the one before it, unless {@code minute} says when. */
+  public record Trace(String command, String status, String error, String role, Integer minute) {}
+
+  /** What the asker works on, in the words of the request. */
+  public record Work(String commandSignature, String module, List<String> stack, String failure, String role) {}
+
   /**
    * One operation, in order. Seed operations use the first group of fields, {@code query} and {@code expand} the second.
    *
@@ -85,6 +91,9 @@ public record ContextCorpus(int version, String digest, List<Scenario> scenarios
    * @param forbiddenRevisions revisions that must not be delivered at this instant
    * @param expect             {@code no_match}, {@code all_seen} or null for evidence
    * @param status             the expected HTTP status when it is not 200
+   * @param traces             for {@code traces}: the batch, from which the stub model learns {@code content} about
+   *                           {@code command}, citing the calls numbered {@code evidence}
+   * @param remedies           the remedies that must be offered for {@code work}. Any other one fails the run
    * @param boundary           also ask at exactly the size of the complete answer, and at one token less
    */
   public record Step(String op, String as, String space, String parent, String type,
@@ -94,12 +103,14 @@ public record ContextCorpus(int version, String digest, List<Scenario> scenarios
                      Integer count,
                      String query, String asOf, String knownAsOf, List<String> includeSources, List<String> excludeSources,
                      Session session, List<Required> required, List<Notice> notices, List<String> forbidden,
-                     List<String> forbiddenRevisions, String expect, Integer status, Integer budget, boolean boundary) {
+                     List<String> forbiddenRevisions, String expect, Integer status, Integer budget, boolean boundary,
+                     String command, List<Trace> traces, List<Integer> evidence, Work work, List<String> remedies) {
     public Step {
       required = required == null ? List.of() : required;
       notices = notices == null ? List.of() : notices;
       forbidden = forbidden == null ? List.of() : forbidden;
       forbiddenRevisions = forbiddenRevisions == null ? List.of() : forbiddenRevisions;
+      remedies = remedies == null ? List.of() : remedies;
       space = space == null ? "main" : space;
       status = status == null ? 200 : status;
     }
@@ -155,6 +166,7 @@ public record ContextCorpus(int version, String digest, List<Scenario> scenarios
       for (Step step : scenario.steps) {
         check(scenario, step.asks() || SEEDS.contains(step.op), "unknown operation " + step.op);
         List<String> used = new ArrayList<>(step.forbiddenRevisions);
+        used.addAll(step.remedies);
         step.required.forEach(fact -> {
           used.add(fact.revision);
           check(scenario, fact.spans != null && fact.spans.stream().noneMatch(String::isBlank) && !fact.spans.isEmpty(), "a required fact has no span");

@@ -47,6 +47,7 @@ import dev.alvo.pieria.domain.sleep.SleepStamp;
 import dev.alvo.pieria.domain.temporal.ConflictDecision;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
 import dev.alvo.pieria.ingestion.model.OutboxEntry;
+import dev.alvo.pieria.ingestion.trace.TraceMemoryFactory;
 import dev.alvo.pieria.model.usage.InferenceTier;
 import dev.alvo.pieria.model.slots.ServedBy;
 import dev.alvo.pieria.model.slots.SlotRole;
@@ -554,6 +555,28 @@ public class SqliteMemoryStore implements MemoryStore {
   }
 
   @Override
+  public List<Memory> remedies(String profileId, String commandSignature, TemporalSnapshot snapshot) {
+    String key = TraceMemoryFactory.RECIPE_KEY_PREFIX + commandSignature;
+    // ';' follows ':', so the range holds every key with conditions of exactly this command.
+    return jdbc.sql("SELECT id, session_id, type, content, topic_key, supersedes, superseded, payload, embed_text, created_at"
+        + " FROM memories WHERE profile_id = ? AND type = 'instruction' AND origin_source_id IS NULL AND topic_key >= ? AND topic_key < ?"
+        + " AND " + SqliteTemporalStore.visible("", snapshot) + sourceClause("") + " ORDER BY id")
+      .params(profileId, key + ":", key + ";").query((rs, _) -> mapMemory(rs)).list();
+  }
+
+  @Override
+  public boolean supportsRemedy(String profileId, String commandSignature, String failed, String succeeded, TemporalSnapshot snapshot) {
+    return jdbc.sql("""
+        SELECT COUNT(*) FROM memories m WHERE m.profile_id = ? AND m.type = 'event' AND m.topic_key = ? AND m.forgotten = 0
+          AND m.origin_source_id IS NULL AND ((m.id = ? AND json_extract(m.payload, '$.status') = 'failure')
+            OR (m.id = ? AND json_extract(m.payload, '$.status') = 'success'))
+          AND EXISTS (SELECT 1 FROM assertion_revisions r WHERE r.memory_id = m.id AND r.invalidated = 0 AND r.valid_from <= ? AND %s)
+        """.formatted(SqliteTemporalStore.known("r", snapshot)))
+      .params(profileId, TraceMemoryFactory.OUTCOME_KEY_PREFIX + commandSignature, failed, succeeded,
+        TemporalSnapshot.timestamp(snapshot.asOf())).query(Integer.class).single() == 2;
+  }
+
+  @Override
   public List<Dependency> dependencies(String profileId, TemporalSnapshot snapshot) {
     return new SqliteDependencyStore(jdbc).all(profileId, snapshot, dependencyReader());
   }
@@ -648,6 +671,10 @@ public class SqliteMemoryStore implements MemoryStore {
   @Override
   public List<RevisionResponse> conflictCandidates(String profileId, Memory incoming,
                                                    GraphFragment graph, int limit) {
+    // Two remedies that read alike may answer different failures, which the text doesn't show.
+    if (isRemedy(incoming.topicKey())) {
+      return List.of();
+    }
     int channelLimit = Math.max(1, limit / 3);
     // Scoped in each query so other sources can't use up the per-channel limits. Conversation
     // memories (a null origin) are one scope too: joining a harvested memory's fact group would let
@@ -684,7 +711,9 @@ public class SqliteMemoryStore implements MemoryStore {
           + "AND embedding IS NOT NULL ORDER BY vec_distance_L2(embedding, ?) LIMIT ?")
         .params(profileId, incoming.type().wire(), originId, encodeEmbedding(embedding), channelLimit).query(String.class).list());
     }
-    return ids.stream().flatMap(id -> revisions(profileId, id).stream())
+    return ids.stream().filter(id -> !isRemedy(jdbc.sql("SELECT topic_key FROM memories WHERE id = ?").param(id)
+        .query((rs, _) -> Objects.toString(rs.getString(1), "")).single()))
+      .flatMap(id -> revisions(profileId, id).stream())
       .filter(r -> r.recordedTo() == null && !r.invalidated()).distinct().limit(limit).toList();
   }
 
@@ -782,6 +811,12 @@ public class SqliteMemoryStore implements MemoryStore {
 
   private static boolean isCodeDerived(String topicKey) {
     return topicKey != null && topicKey.startsWith(CODE_TOPIC_NAMESPACE);
+  }
+
+  /** A recipe whose key holds its conditions as well as its command. Only a remedy with the same conditions replaces it. */
+  private static boolean isRemedy(String topicKey) {
+    return topicKey != null && topicKey.startsWith(TraceMemoryFactory.RECIPE_KEY_PREFIX)
+      && topicKey.indexOf(':', TraceMemoryFactory.RECIPE_KEY_PREFIX.length()) >= 0;
   }
 
   private static boolean isTraceOutcome(String topicKey) {
@@ -1536,7 +1571,7 @@ public class SqliteMemoryStore implements MemoryStore {
    * produces false positives, and the one that does not need it.
    */
   private String activeIdByNearDuplicateContent(String profileId, Memory memory, String id, String originId) {
-    if (nearDuplicateThreshold <= 0.0 || isCodeDerived(memory.topicKey())) {
+    if (nearDuplicateThreshold <= 0.0 || isCodeDerived(memory.topicKey()) || isRemedy(memory.topicKey())) {
       return null;
     }
     Set<String> incoming = TextSimilarity.shingles(memory.content());
@@ -1547,7 +1582,7 @@ public class SqliteMemoryStore implements MemoryStore {
     double bestScore = nearDuplicateThreshold;
     for (Memory candidate : findNearDuplicateCandidates(
       profileId, memory.type(), memory.content(), NEAR_DUPLICATE_CANDIDATES, originId)) {
-      if (candidate.id().equals(id) || isCodeDerived(candidate.topicKey())) {
+      if (candidate.id().equals(id) || isCodeDerived(candidate.topicKey()) || isRemedy(candidate.topicKey())) {
         continue;
       }
       double score = TextSimilarity.jaccard(incoming, TextSimilarity.shingles(candidate.content()));

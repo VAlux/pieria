@@ -1,9 +1,12 @@
 package dev.alvo.pieria.ingestion.trace;
 
 import dev.alvo.pieria.api.request.TraceStatus;
+import dev.alvo.pieria.domain.ContentId;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryTimes;
 import dev.alvo.pieria.domain.memory.MemoryType;
+import dev.alvo.pieria.domain.trace.TraceApplicability;
+import dev.alvo.pieria.tools.CommandSignature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -71,6 +74,18 @@ public final class TraceMemoryFactory {
     Memory memory = Memory.of(
       MemoryType.INSTRUCTION, statement, null, RECIPE_KEY_PREFIX + signature, payload.toString());
     return withEmbedText(memory, statement);
+  }
+
+  /**
+   * A remedy with its conditions. They are part of the key, so remedies for two failures coexist and a corrected one
+   * replaces its own; and of the id, so the same advice under other conditions stays a memory of its own.
+   */
+  public static Memory remedy(String profileId, String statement, TraceApplicability applicability, Instant statedAt) {
+    ObjectNode payload = basePayload(statedAt, List.of());
+    applicability.writeTo(payload);
+    String key = RECIPE_KEY_PREFIX + applicability.commandSignature() + ":" + applicability.scopeDigest();
+    return new Memory(ContentId.forRemedy(profileId, key, statement), null, MemoryType.INSTRUCTION, statement, key, null,
+      false, payload.toString(), statement, null);
   }
 
   /**

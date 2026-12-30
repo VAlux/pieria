@@ -37,6 +37,11 @@ public final class ContentId {
       nullToEmpty(content));
   }
 
+  /** Id for a trace remedy. Unlike {@link #forMemory} it covers the key, which holds the conditions it applies under. */
+  public static String forRemedy(String profileId, String topicKey, String content) {
+    return hash128("trace-remedy", nullToEmpty(profileId), nullToEmpty(topicKey), nullToEmpty(content));
+  }
+
   /**
    * Id for a raw trace event: hashes profile, session, tool, canonical args, status, and the
    * resolved event time. Re-shipping the same trace within a profile collapses to one row, while

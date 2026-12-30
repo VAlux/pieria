@@ -138,6 +138,11 @@ public interface CodeIndexStore {
    */
   boolean isCodeIndexPresent(String profileId);
 
+  /** The indexed path of the one module that {@code name} is or ends, or {@code name} itself when that isn't certain. */
+  default String canonicalModule(String profileId, String name) {
+    return name;
+  }
+
   /**
    * Aggregate counts for the status surface.
    */

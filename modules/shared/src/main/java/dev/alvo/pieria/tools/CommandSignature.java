@@ -1,6 +1,5 @@
-package dev.alvo.pieria.ingestion.trace;
+package dev.alvo.pieria.tools;
 
-import dev.alvo.pieria.tools.Hash;
 
 import java.util.ArrayList;
 import java.util.List;

@@ -4,6 +4,7 @@ import dev.alvo.pieria.api.request.TraceStatus;
 import dev.alvo.pieria.config.TraceProperties;
 import dev.alvo.pieria.domain.memory.Memory;
 import dev.alvo.pieria.domain.memory.MemoryType;
+import dev.alvo.pieria.tools.CommandSignature;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -20,7 +21,7 @@ class TraceRelevanceFilterTests {
 
   private static TraceEvent event(String tool, String args, TraceStatus status, String error) {
     return new TraceEvent("id-" + tool + args + status, "s1", tool, args, "", status,
-      status == TraceStatus.FAILURE ? 1 : 0, error, AT, false, 0);
+      status == TraceStatus.FAILURE ? 1 : 0, error, AT, false, 0, null);
   }
 
   private static TraceRelevanceFilter.Result run(TraceRelevanceFilter filter, TraceEvent... events) {

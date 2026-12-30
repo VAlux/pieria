@@ -502,7 +502,7 @@ Harnesses use these MCP tools:
 
 | MCP tool   | Purpose                                                              |
 |------------|----------------------------------------------------------------------|
-| `context` | Retrieve evidence within a token budget, with citations and handles for omitted details. |
+| `context` | Retrieve evidence within a token budget, with citations and handles for omitted details. Given the `command` that failed, it leads with a fix that worked for that failure. |
 | `memory_get` | Expand one context handle at the original snapshot. |
 | `recall`   | Run retrieval with optional `asOf` and `knownAsOf`; returns a synthesized answer, or raw evidence in the cheaper `mode` tiers. |
 | `remember` | Store a single memory explicitly (bypasses the model pipeline).      |
@@ -551,6 +551,17 @@ after compaction, and everything is offered again. A claim also returns when its
 conflict warning changes. The daemon keeps this history in memory only. The MCP tool always returns
 everything, because it cannot tell when a client's window was compacted.
 [Session delivery](docs/roadmap/shipped/session-delivery.md) describes the API.
+
+#### A fix that worked before
+
+Name the command that failed and how, and a remedy learned for exactly that failure leads the answer:
+
+```bash
+pieria context "Why does this fail?" --command "./gradlew :daemon:test" --failure test.failed
+```
+
+The command is read, never run. MCP `context` takes the same `command` and `failure`. The classes are `test.failed`, `compile.failed` and `dependency.unresolved`.
+[Trace remedies](docs/roadmap/shipped/trace-remedies.md) describes when a remedy applies.
 
 ### Command line
 

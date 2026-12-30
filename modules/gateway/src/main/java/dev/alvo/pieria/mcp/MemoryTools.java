@@ -62,7 +62,9 @@ public class MemoryTools {
    * window is compacted, and a tool result has no confirmation that it arrived.
    */
   @Tool(name = "context", resultConverter = PlainText.class,
-    description = "Get ranked evidence within a token budget. Use memory_get to expand a handle.")
+    description = """
+      Get ranked evidence within a token budget. Use memory_get to expand a handle. When a command just failed, \
+      pass it as 'command' with its 'failure' class: a fix that worked for exactly that failure then comes first.""")
   public String context(
     @ToolParam(description = "What evidence to retrieve") String query,
     @ToolParam(required = false, description = "o200k_base tokens, 1 to 16384, default 1500") Integer tokenBudget,
@@ -70,9 +72,21 @@ public class MemoryTools {
     @ToolParam(required = false, description = "World time, ISO timestamp with offset") String asOf,
     @ToolParam(required = false, description = "Knowledge cutoff, ISO timestamp with offset") String knownAsOf,
     @ToolParam(required = false, description = "Only these source IDs") List<String> includeSources,
-    @ToolParam(required = false, description = "Exclude these source IDs") List<String> excludeSources) {
-    return guarded(() -> client.context(profile(profile),
-      new ContextRequest(query, tokenBudget, asOf, knownAsOf, includeSources, excludeSources)).text());
+    @ToolParam(required = false, description = "Exclude these source IDs") List<String> excludeSources,
+    @ToolParam(required = false, description = "The shell command that failed, as it was run. It is only read, never run") String command,
+    @ToolParam(required = false, description = """
+      What went wrong, for command: test.failed, compile.failed or dependency.unresolved. Leave out if none fits""") String failure,
+    @ToolParam(required = false, description = "Module path, for command. Default: the module the command names") String module,
+    @ToolParam(required = false, description = "More build tools or languages in use, for command") List<String> stack,
+    @ToolParam(required = false, description = "Role of the work, for command, if traces declare one") String role) {
+    // A model often fills an optional text argument with an empty string.
+    String ran = blankToNull(command), failed = blankToNull(failure), in = blankToNull(module), as = blankToNull(role);
+    if (ran == null && (failed != null || in != null || as != null || stack != null && !stack.isEmpty())) {
+      return "failure, module, stack and role describe a command. Pass 'command' too, or leave them out.";
+    }
+    var work = ran == null ? null : ContextRequest.Work.of(ran, in, stack, failed, as);
+    return guarded(() -> client.context(profile(profile), new ContextRequest(query, tokenBudget, asOf, knownAsOf,
+      includeSources, excludeSources, null, null, null, null, null, work)).text());
   }
 
   @Tool(name = "memory_get", resultConverter = PlainText.class,
@@ -192,6 +206,10 @@ public class MemoryTools {
     @ToolParam(description = "Memory id to forget") String id,
     @ToolParam(required = false, description = "Profile name override") String profile) {
     return guarded(() -> { client.forget(profile(profile), id); return "204 No Content"; });
+  }
+
+  private static String blankToNull(String text) {
+    return text == null || text.isBlank() ? null : text;
   }
 
   private String profile(String override) {

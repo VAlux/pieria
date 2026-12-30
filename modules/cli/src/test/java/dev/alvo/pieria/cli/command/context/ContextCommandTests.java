@@ -42,6 +42,20 @@ class ContextCommandTests {
     }
   }
 
+  @Test
+  void describesTheWorkFromTheCommandAlone() {
+    try (var daemon = StubDaemon.start().stub("/context", 200, "{\"text\":\"\",\"tokens\":0,\"tokenBudget\":1,\"pieces\":[],\"omissions\":[]}")) {
+      var err = new StringWriter();
+      var cli = new CommandLine(new PieriaCli()).setOut(new PrintWriter(new StringWriter())).setErr(new PrintWriter(err));
+      assertThat(cli.execute("context", "--profile", "work", "--daemon-url", daemon.baseUrl(), "--command", "./gradlew :daemon:test",
+        "--failure", "test.failed", "--stack", "java", "why")).isZero();
+      assertThat(daemon.lastRequestTo("/context").body()).contains("\"commandSignature\":\"gradlew-daemon-test\"",
+        "\"module\":\"daemon\"", "\"stack\":[\"gradle\",\"java\"]", "\"failure\":\"test.failed\"");
+      assertThat(cli.execute("context", "--profile", "work", "--daemon-url", daemon.baseUrl(), "--failure", "test.failed", "why")).isEqualTo(2);
+      assertThat(err.toString()).contains("need --command");
+    }
+  }
+
   private static final String CLAIMED = """
     {"text":"[own · 1] Decision","tokens":5,"tokenBudget":42,"tokenizer":"o200k_base","pieces":[],"omissions":[],"deliveryId":"d1"}
     """;

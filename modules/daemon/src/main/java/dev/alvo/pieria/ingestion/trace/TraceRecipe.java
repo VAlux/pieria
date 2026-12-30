@@ -1,5 +1,7 @@
 package dev.alvo.pieria.ingestion.trace;
 
+import java.util.List;
+
 /**
  * One procedural statement the model derived from a trace sequence, together with the command it
  * is about.
@@ -11,6 +13,16 @@ package dev.alvo.pieria.ingestion.trace;
  *
  * @param command   the invocation the statement is about, e.g. {@code ./gradlew test}
  * @param statement the durable declarative sentence
+ * @param evidence  for a remedy, the log numbers of the failed call and of the later success. Only a claim until
+ *                  {@link TraceRemedies} has checked it; empty for ordinary knowledge
  */
-public record TraceRecipe(String command, String statement) {
+public record TraceRecipe(String command, String statement, List<Integer> evidence) {
+
+  public TraceRecipe {
+    evidence = evidence == null ? List.of() : List.copyOf(evidence);
+  }
+
+  public TraceRecipe(String command, String statement) {
+    this(command, statement, List.of());
+  }
 }

@@ -53,7 +53,7 @@ class TraceRecipeExtractorTests {
 
   private static TraceEvent event(String args, TraceStatus status, String error) {
     return new TraceEvent("id" + args + status, "s1", "Bash", args, "", status,
-      status == TraceStatus.FAILURE ? 1 : 0, error, AT, false, 0);
+      status == TraceStatus.FAILURE ? 1 : 0, error, AT, false, 0, null);
   }
 
   // The cost guard: a batch of routine successes on commands already seen yields no new recipe,

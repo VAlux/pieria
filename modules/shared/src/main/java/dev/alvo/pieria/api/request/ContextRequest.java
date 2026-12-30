@@ -3,6 +3,9 @@ package dev.alvo.pieria.api.request;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import dev.alvo.pieria.api.response.MemoryOrigin;
+import dev.alvo.pieria.tools.CommandScope;
+import dev.alvo.pieria.tools.CommandSignature;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -16,6 +19,7 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.TreeSet;
 
 /**
  * A bounded evidence request. The token budget applies to the complete rendered text.
@@ -26,6 +30,7 @@ import java.util.Locale;
  *                   whenever the window loses text, as on compaction
  * @param worktree   an opaque id of the checkout the caller works in, if it knows one
  * @param subagent   the subagent asking, if it is one
+ * @param work       the command, module and failure at hand; null leaves remedies to ordinary search
  */
 public record ContextRequest(
   @NotBlank String query,
@@ -38,16 +43,50 @@ public record ContextRequest(
   @Size(max = MAX_ID) String sessionId,
   @Size(max = MAX_ID) String generation,
   @Size(max = MAX_ID) String worktree,
-  @Size(max = MAX_ID) String subagent) {
+  @Size(max = MAX_ID) String subagent,
+  @Valid Work work) {
 
   public static final int DEFAULT_BUDGET = 1500;
   public static final int MAX_BUDGET = 16384;
+  static final String ROLE_REGEX = "[a-z][a-z0-9-]{0,31}";
   private static final int MAX_ID = 256;
+
+  /**
+   * What the caller is working on, so that a remedy for exactly this failure can lead the answer. A field left out never
+   * satisfies a remedy that depends on it.
+   *
+   * @param commandSignature the command, as {@code CommandSignature} writes it
+   * @param module           the module's repository-relative path
+   * @param stack            build tools and languages in use
+   * @param failure          the class of the failure, such as {@code test.failed}
+   */
+  public record Work(
+    @NotBlank @Size(max = 1024) @Pattern(regexp = "[a-z0-9_]+(-[a-z0-9_]+)*+") String commandSignature,
+    @Size(min = 1, max = MAX_ID) @Pattern(regexp = "(?!.*(^|/)\\.{0,2}(/|$))[\\w@+.-]+(/[\\w@+.-]+)*+") String module,
+    @Size(max = 16) List<@NotBlank @Pattern(regexp = "[a-z0-9][a-z0-9+#.-]{0,31}") String> stack,
+    @Pattern(regexp = "[a-z]+(\\.[a-z]+){0,3}") @Size(max = 64) String failure,
+    @Pattern(regexp = ROLE_REGEX) String role) {
+
+    /**
+     * What the arguments and the command's own words say. The command is only read, never run, and an unknown field
+     * stays out rather than being guessed.
+     *
+     * @param module the module, or null to use the one the command names
+     * @param stack  tools and languages to add to the ones the command runs, or null
+     */
+    public static Work of(String command, String module, List<String> stack, String failure, String role) {
+      CommandScope scope = CommandScope.of(command);
+      TreeSet<String> tools = new TreeSet<>(scope.stack());
+      if (stack != null) tools.addAll(stack);
+      return new Work(CommandSignature.of("Bash", command),
+        module == null ? scope.module() : CommandScope.modulePath(module), List.copyOf(tools), failure, role);
+    }
+  }
 
   /** A request that keeps no delivery history. */
   public ContextRequest(String query, Integer tokenBudget, String asOf, String knownAsOf,
                         List<String> includeSources, List<String> excludeSources) {
-    this(query, tokenBudget, asOf, knownAsOf, includeSources, excludeSources, null, null, null, null, null);
+    this(query, tokenBudget, asOf, knownAsOf, includeSources, excludeSources, null, null, null, null, null, null);
   }
 
   public ContextRequest {

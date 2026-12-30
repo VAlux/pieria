@@ -14,6 +14,7 @@ import dev.alvo.pieria.domain.memory.MemoryType;
 import dev.alvo.pieria.domain.memory.SourceFilter;
 import dev.alvo.pieria.domain.profile.ProfileScope;
 import dev.alvo.pieria.domain.temporal.TemporalSnapshot;
+import dev.alvo.pieria.domain.trace.TraceApplicability;
 import dev.alvo.pieria.freshness.DependencyText;
 import dev.alvo.pieria.retrieval.ContextDeliveries.Window;
 import dev.alvo.pieria.retrieval.ContextHandles.Reference;
@@ -23,6 +24,7 @@ import dev.alvo.pieria.retrieval.ContextRenderer.Packed;
 import dev.alvo.pieria.retrieval.ContextRenderer.Stale;
 import dev.alvo.pieria.retrieval.ContextRenderer.Unit;
 import dev.alvo.pieria.retrieval.ContextRenderer.Warning;
+import dev.alvo.pieria.storage.CodeIndexStore;
 import dev.alvo.pieria.storage.MemoryStore;
 import org.springframework.stereotype.Service;
 
@@ -33,17 +35,23 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 @Service
 public class ContextService {
+  /** Advice nobody asked for by name must stay short, however many remedies fit. */
+  private static final int MAX_REMEDIES = 2;
+
   private final MemoryStore store;
+  private final CodeIndexStore codeIndex;
   private final RetrievalService retrieval;
   private final ContextHandles handles;
   private final ContextRenderer renderer;
   private final ContextDeliveries deliveries;
 
-  public ContextService(MemoryStore store, RetrievalService retrieval, Clock clock) {
+  public ContextService(MemoryStore store, CodeIndexStore codeIndex, RetrievalService retrieval, Clock clock) {
     this.store = store;
+    this.codeIndex = codeIndex;
     this.retrieval = retrieval;
     this.handles = new ContextHandles(clock);
     this.renderer = new ContextRenderer(handles);
@@ -67,6 +75,10 @@ public class ContextService {
     var ids = evidence.result().candidates().stream().map(c -> c.memory().id()).toList();
     var disputes = store.atSourceFilter(filter, () -> store.openDisputes(ids, snapshot));
     var dependencies = store.atSourceFilter(filter, () -> store.dependenciesOf(ids, snapshot));
+    if (request.work() != null && evidence.scope() != null) {
+      units.addAll(remedies(new Scope(evidence.scope().primaryId(), evidence.scope().primaryId(), name, !evidence.scope().isSingle(),
+        snapshot, filter), request.work(), ids));
+    }
     for (var candidate : evidence.result().candidates()) {
       String owner = candidate.ownerProfile() == null ? name : candidate.ownerProfile();
       Scope scope = owners.computeIfAbsent(owner, key -> store.findProfile(key)
@@ -77,6 +89,8 @@ public class ContextService {
       var memory = candidate.memory();
       var validity = store.selectedValidity(memory.id(), snapshot);
       if (validity.isEmpty()) continue;
+      // With the work known, a remedy is either offered above or doesn't fit it, whichever channel found it.
+      if (request.work() != null && TraceApplicability.parse(validity.getFirst().sourcePayload()).isPresent()) continue;
       var parts = units(scope, memory, validity, candidate.source(), disputes, dependencies);
       if (parts.size() > 1 && !terms.isEmpty()) {
         // Compute each overlap once. Stable sorting keeps ties in source order.
@@ -93,6 +107,41 @@ public class ContextService {
       return unseen ? response.withDelivery(null, "no_match", null) : response;
     }
     return deliveries.deliver(window(request, client, filter, evidence.scope(), snapshot), units, pack);
+  }
+
+  /** The remedies for exactly this work, best first. One that is disputed, needs a review or lost its support is left out. */
+  private List<Unit> remedies(Scope scope, ContextRequest.Work asked, List<String> ranked) {
+    var snapshot = scope.snapshot();
+    UnaryOperator<String> canonical = module -> codeIndex.canonicalModule(scope.ownerId(), module);
+    var work = new TraceApplicability.Work(asked.commandSignature(), asked.module() == null ? null : canonical.apply(asked.module()),
+      asked.stack() == null ? List.of() : asked.stack(), asked.failure(), asked.role());
+    record Match(Memory memory, List<TemporalValidity> validity, List<String> conditions, TraceApplicability applicability) {}
+    List<Match> matches = new ArrayList<>();
+    for (Memory memory : store.atSourceFilter(scope.filter(), () -> store.remedies(scope.ownerId(), asked.commandSignature(), snapshot))) {
+      var validity = store.selectedValidity(memory.id(), snapshot);
+      if (validity.isEmpty()) continue;
+      TraceApplicability.parse(validity.getFirst().sourcePayload()).ifPresent(applicability -> {
+        var conditions = applicability.matched(work, canonical);
+        if (!conditions.isEmpty() && store.supportsRemedy(scope.ownerId(), asked.commandSignature(), applicability.evidence().get(0),
+          applicability.evidence().get(1), snapshot)) {
+          matches.add(new Match(memory, validity, conditions, applicability));
+        }
+      });
+    }
+    if (matches.isEmpty()) return List.of();
+    var ids = matches.stream().map(match -> match.memory.id()).toList();
+    var disputes = store.atSourceFilter(scope.filter(), () -> store.openDisputes(ids, snapshot));
+    var dependencies = store.atSourceFilter(scope.filter(), () -> store.dependenciesOf(ids, snapshot));
+    return matches.stream()
+      .filter(match -> warnings(scope, match.memory, disputes).isEmpty() && stale(match.memory, dependencies).isEmpty())
+      .sorted(Comparator.comparingInt((Match match) -> -match.conditions.size())
+        .thenComparingInt(match -> ranked.contains(match.memory.id()) ? ranked.indexOf(match.memory.id()) : Integer.MAX_VALUE)
+        .thenComparing(match -> match.memory.id()))
+      .limit(MAX_REMEDIES)
+      .flatMap(match -> units(scope, match.memory, match.validity, "remedy", List.of(), List.of()).stream()
+        .map(unit -> unit.advised("Applies here: " + String.join("; ", match.conditions) + ". It failed ("
+          + match.applicability.evidence().get(0) + "), then succeeded (" + match.applicability.evidence().get(1) + ").")))
+      .toList();
   }
 
   private static Window window(ContextRequest request, String client, SourceFilter filter, ProfileScope scope,

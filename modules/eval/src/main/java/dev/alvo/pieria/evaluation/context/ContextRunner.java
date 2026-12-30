@@ -46,15 +46,18 @@ final class ContextRunner {
   static final int MAX_BUDGET = 16384;
   private static final Duration TIMEOUT = Duration.ofSeconds(60);
   private static final String[] PADDING = "Noted briefly afterwards and filed without further comment beside earlier entries".split(" ");
+  private static final Pattern MEMORY_ID = Pattern.compile("\\b[0-9a-f]{32}\\b");
   private static final Pattern CONFLICT = Pattern.compile("^! Unresolved conflict (?:with|between) .*");
 
   private final String baseUrl;
+  private final StubModelServer model;
   private final ObjectMapper json = new ObjectMapper();
   private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
   private int plays;
 
-  ContextRunner(String baseUrl) {
+  ContextRunner(String baseUrl, StubModelServer model) {
     this.baseUrl = baseUrl;
+    this.model = model;
   }
 
   private record Reply(int status, String body, JsonNode json, double millis) {}
@@ -127,6 +130,7 @@ final class ContextRunner {
     private final Map<String, Window> windows = new HashMap<>();
     private final Map<String, String> openHandles = new LinkedHashMap<>();
     private boolean dirty;
+    private int batches;
 
     private record Stored(String space, String memoryId, String assertionId, String revisionId) {}
 
@@ -234,6 +238,7 @@ final class ContextRunner {
           must("POST", path(claim.space) + "/memories/" + claim.memoryId + "/dependencies",
             Map.of("revisionId", claim.revisionId, "target", target.path("ref").asText()));
         }
+        case "traces" -> traces(step);
         case "mark" -> {
           // Recorded times are the daemon's, so the instant must fall strictly between two writes.
           pause(5);
@@ -242,6 +247,35 @@ final class ContextRunner {
         }
         default -> throw new IllegalArgumentException("unknown operation " + step.op());
       }
+    }
+
+    private void traces(Step step) {
+      spaces.add(step.space());
+      List<Map<String, Object>> batch = new ArrayList<>();
+      int minute = batches++ * 60;
+      for (var trace : step.traces()) {
+        minute = trace.minute() == null ? minute + 1 : trace.minute();
+        batch.add(fields("tool", "Bash", "args", trace.command(), "status", trace.status(), "error", trace.error(), "role", trace.role(),
+          "endedAt", Instant.parse("2026-01-10T08:00:00Z").plusSeconds(60L * minute).toString()));
+      }
+      try {
+        model.recipes(json.writeValueAsString(List.of(fields("command", step.command(), "statement", step.text(), "evidence", step.evidence()))));
+      } catch (IOException e) {
+        throw new IllegalStateException(e);
+      }
+      must("POST", path(step.space()) + "/ingest", Map.of("sessionId", "corpus-" + batches, "traces", batch));
+      boolean learned = false;
+      for (JsonNode memory : must("GET", path(step.space()) + "/memories?includeSuperseded=true", null).path("memories")) {
+        String content = memory.path("content").asText(), id = memory.path("id").asText();
+        if (seeds.stream().anyMatch(seed -> seed.owner().equals(profile(step.space())) && seed.content().equals(content))) continue;
+        if (content.equals(step.text())) {
+          keep(step.as(), step.space(), content, id, must("GET", path(step.space()) + "/memories/" + id + "/revisions", null).get(0));
+          learned = true;
+        } else {
+          seeds.add(new Seed("outcome in " + step.as(), profile(step.space()), content));
+        }
+      }
+      if (!learned) throw new IllegalStateException("nothing was learned as " + step.as());
     }
 
     private void remember(Step step, String alias, String content) {
@@ -302,7 +336,7 @@ final class ContextRunner {
     private Map<String, Object> request(Step step, int tokenBudget, boolean unseen) {
       String known = step.knownAsOf() != null && step.knownAsOf().startsWith("@") ? marks.get(step.knownAsOf().substring(1)) : step.knownAsOf();
       Map<String, Object> body = fields("query", step.query(), "tokenBudget", tokenBudget, "asOf", step.asOf(), "knownAsOf", known,
-        "includeSources", step.includeSources(), "excludeSources", step.excludeSources());
+        "includeSources", step.includeSources(), "excludeSources", step.excludeSources(), "work", step.work());
       if (unseen) {
         body.put("delivery", "unseen");
         body.put("sessionId", step.session().id());
@@ -363,7 +397,7 @@ final class ContextRunner {
         if (!complete.claims().isEmpty()) packing = packing(step, complete, asked);
       }
       results.add(new Result(scenario.id(), scenario.category(), scenario.partition(), index, step.query(), Kind.BUDGET, asked,
-        answer.outcome(), step.status() == 200 && step.expect() == null, answer.tokens(), score, due, has, later, repeated,
+        answer.outcome(), step.status() == 200 && step.expect() == null, steadyTokens(answer), score, due, has, later, repeated,
         completeRepeat, packing, recallTokens, reply.millis, answer.text()));
       remember(answer);
 
@@ -425,8 +459,14 @@ final class ContextRunner {
     private Map<String, Object> recall(Step step) {
       Map<String, Object> body = request(step, 1, false);
       body.remove("tokenBudget");
+      body.remove("work");
       body.put("mode", "EVIDENCE");
       return body;
+    }
+
+    /** The answer's size with every memory id at one cost: the ids a remedy cites differ in every run, and so would the size. */
+    private static int steadyTokens(Answer answer) {
+      return answer.tokens() - Tokens.count(answer.text()) + Tokens.count(MEMORY_ID.matcher(answer.text()).replaceAll("0".repeat(32)));
     }
 
     private int repeatedTokens(RenderedContext context, Set<String> confirmed) {

@@ -1,4 +1,4 @@
-package dev.alvo.pieria.ingestion.trace;
+package dev.alvo.pieria.tools;
 
 import org.junit.jupiter.api.Test;
 
