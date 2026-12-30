@@ -72,7 +72,8 @@ public class EffectiveConfigResolver {
     return new ResolvedConfig(
       overlayIngestion(global.ingestion(), overrides.ingestion()),
       overlayRetrieval(global.retrieval(), overrides.retrieval()), global.wiki().overlay(overrides.wiki()),
-      global.sleep().overlay(overrides.sleep()), global.importance().overlay(overrides.importance()));
+      global.sleep().overlay(overrides.sleep()), global.importance().overlay(overrides.importance()),
+      overrides.usage() != null && Boolean.TRUE.equals(overrides.usage().enabled()));
   }
 
   private static PieriaProperties.Ingestion overlayIngestion(PieriaProperties.Ingestion g,
@@ -151,7 +152,7 @@ public class EffectiveConfigResolver {
    * The global configuration with no per-profile overrides applied.
    */
   public ResolvedConfig global() {
-    return new ResolvedConfig(properties.ingestion(), properties.retrieval(), wiki, sleep, importance);
+    return new ResolvedConfig(properties.ingestion(), properties.retrieval(), wiki, sleep, importance, false);
   }
 
   /**
@@ -162,7 +163,7 @@ public class EffectiveConfigResolver {
   }
 
   private ResolvedConfig load(String profileId) {
-    ResolvedConfig global = new ResolvedConfig(properties.ingestion(), properties.retrieval(), wiki, sleep, importance);
+    ResolvedConfig global = new ResolvedConfig(properties.ingestion(), properties.retrieval(), wiki, sleep, importance, false);
     if (store == null) {
       return global;
     }

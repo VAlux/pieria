@@ -61,7 +61,8 @@ export const qk = {
   sources: (p: string) => ['profile', p, 'sources'] as const,
   source: (p: string, id: string) => ['profile', p, 'sources', id] as const,
   sourceRuns: (p: string, id: string) => ['profile', p, 'sources', id, 'runs'] as const,
-  sourceChanges: (p: string, what: unknown) => ['profile', p, 'source-changes', what] as const
+  sourceChanges: (p: string, what: unknown) => ['profile', p, 'source-changes', what] as const,
+  usage: (p: string, days: number) => ['profile', p, 'usage', days] as const
 };
 
 export function useProfiles() {

@@ -1002,6 +1002,7 @@ public class SqliteMemoryStore implements MemoryStore {
     new SqliteDisputeStore(jdbc).deleteProfile(profileId);
     new SqliteDependencyStore(jdbc).deleteProfile(profileId);
     new SqliteSourceChangeStore(jdbc).deleteProfile(profileId);
+    new SqliteUsageStore(jdbc).stop(profileId);
     new dev.alvo.pieria.cluster.SqliteClusterStore(jdbc,this).deleteProfile(profileId);
     new SqliteWikiStore(jdbc, this).deleteProfile(profileId);
     new SqliteSleepStore(jdbc).deleteProfile(profileId);
@@ -2009,6 +2010,7 @@ public class SqliteMemoryStore implements MemoryStore {
       new SqliteImportanceStore(jdbc).deleteForMemory(memoryId);
       new SqliteDependencyStore(jdbc).forget(memoryId);
       new SqliteSourceChangeStore(jdbc).forget(memoryId);
+      new SqliteUsageStore(jdbc).forget(memoryId);
       for (String synthesis : new SqliteDisputeStore(jdbc).forget(memoryId)) {
         forgetMemory(profileId, synthesis);
       }

@@ -4,6 +4,8 @@ Design proposal 08 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap
 
 Uses [01](2026-12-25-01-context-budget-design.md), [03](2026-12-25-03-session-delivery-design.md) and [05](2026-12-25-05-context-evaluation-design.md). Complements [privacy controls](../../roadmap/m4-privacy-controls.md).
 
+> **Implemented** on 2026-12-30; [memory usage](../../roadmap/shipped/memory-usage.md) describes the result and where it differs.
+
 ## User outcome
 
 A person wants to know which memories agents actually used. A maintainer wants to know if a

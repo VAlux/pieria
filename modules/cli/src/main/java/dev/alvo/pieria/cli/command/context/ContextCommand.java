@@ -85,6 +85,14 @@ public final class ContextCommand implements Callable<Integer> {
   @Option(names = "--role", description = "The role of the work, for --command, if your traces declare one.")
   String role;
 
+  @Option(names = "--usage", description = "Take part in usage counting, if the profile has it on. Prints a receipt to standard error;"
+    + " later tell 'pieria usage report' which pieces you cited or acted on.")
+  boolean usage;
+
+  @Option(names = "--run", paramLabel = "<id>",
+    description = "For --usage: a random id for your current run, 8 to 64 letters, digits, - or _, so repeated questions count once.")
+  String run;
+
   @Option(names = "--json", description = "Print metadata, token counts and omitted handles as JSON.")
   boolean json;
 
@@ -106,6 +114,12 @@ public final class ContextCommand implements Callable<Integer> {
     if (handle != null && command != null) {
       throw new CommandLine.ParameterException(cli, "Expansion opens one piece. Leave out --command.");
     }
+    if (handle != null && usage) {
+      throw new CommandLine.ParameterException(cli, "Opening a piece is counted by itself. Leave out --usage.");
+    }
+    if (run != null && !usage) {
+      throw new CommandLine.ParameterException(cli, "--run needs --usage.");
+    }
     Delivery mode;
     try {
       mode = delivery == null ? null : Delivery.fromWire(delivery);
@@ -123,13 +137,17 @@ public final class ContextCommand implements Callable<Integer> {
       ContextResponse result = handle == null
         ? client.context(name, new ContextRequest(query, budget, asOf, knownAsOf, sources, excluded,
           mode, session, generation, mode == Delivery.UNSEEN ? Worktree.id(project).orElse(null) : null, subagent,
-          command == null ? null : ContextRequest.Work.of(command, module, stack, failure, role)))
+          command == null ? null : ContextRequest.Work.of(command, module, stack, failure, role),
+          usage ? new ContextRequest.Usage(run, List.of("mentioned", "applied")) : null))
         : client.expandContext(name, new ContextRequest.Expand(handle, budget));
       if (json) cli.getOut().println(client.toJson(result));
       else cli.getOut().print(result.text());
       cli.getOut().flush();
       boolean printed = !cli.getOut().checkError();
-      if (result.deliveryId() != null) settle(client, name, result.deliveryId(), printed);
+      boolean settled = result.deliveryId() != null && settle(client, name, result.deliveryId(), printed);
+      if (settled && printed && Boolean.TRUE.equals(result.measured()) && !json) {
+        cli.getErr().println("Usage receipt: " + result.deliveryId());
+      }
       if (result.deliveryStatus() != null && !json) cli.getErr().println(switch (result.deliveryStatus()) {
         case "all_seen" -> "Nothing new: this context window already received every match.";
         case "pending_delivery" -> "Another request is delivering these matches. Try again in "
@@ -144,11 +162,12 @@ public final class ContextCommand implements Callable<Integer> {
   }
 
   /** The text is already printed, so a lost receipt is no failure: the daemon offers the same evidence again. */
-  private static void settle(ProfileClient client, String profile, String deliveryId, boolean printed) {
+  private static boolean settle(ProfileClient client, String profile, String deliveryId, boolean printed) {
     try {
       client.settleContext(profile, deliveryId, printed);
+      return true;
     } catch (DaemonClientException ignored) {
-      // The claim lapses on its own.
+      return false; // The claim lapses on its own.
     }
   }
 }

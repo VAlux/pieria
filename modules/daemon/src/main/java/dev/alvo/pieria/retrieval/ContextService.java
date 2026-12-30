@@ -26,6 +26,8 @@ import dev.alvo.pieria.retrieval.ContextRenderer.Unit;
 import dev.alvo.pieria.retrieval.ContextRenderer.Warning;
 import dev.alvo.pieria.storage.CodeIndexStore;
 import dev.alvo.pieria.storage.MemoryStore;
+import dev.alvo.pieria.usage.UsageService;
+import dev.alvo.pieria.usage.UsageService.Piece;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -33,9 +35,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 
 @Service
 public class ContextService {
@@ -48,11 +52,14 @@ public class ContextService {
   private final ContextHandles handles;
   private final ContextRenderer renderer;
   private final ContextDeliveries deliveries;
+  private final UsageService usage;
 
-  public ContextService(MemoryStore store, CodeIndexStore codeIndex, RetrievalService retrieval, Clock clock) {
+  public ContextService(MemoryStore store, CodeIndexStore codeIndex, RetrievalService retrieval, UsageService usage,
+                        Clock clock) {
     this.store = store;
     this.codeIndex = codeIndex;
     this.retrieval = retrieval;
+    this.usage = usage;
     this.handles = new ContextHandles(clock);
     this.renderer = new ContextRenderer(handles);
     this.deliveries = new ContextDeliveries(clock);
@@ -100,13 +107,38 @@ public class ContextService {
       }
       units.addAll(parts);
     }
-    Function<List<Unit>, Packed> pack = chosen -> renderer.pack(chosen, temporal(snapshot, dependencies), request.tokenBudget());
+    Packed[] last = new Packed[1];
+    Function<List<Unit>, Packed> pack = chosen -> last[0] = renderer.pack(chosen, temporal(snapshot, dependencies), request.tokenBudget());
     // An unknown profile has no scope and no units, and nothing to remember.
     if (!unseen || evidence.scope() == null) {
       var response = pack.apply(units).response();
-      return unseen ? response.withDelivery(null, "no_match", null) : response;
+      if (unseen) return response.withDelivery(null, "no_match", null);
+      return request.usage() == null || evidence.scope() == null ? response : measured(request, client, evidence.scope(), units, last[0], response);
     }
-    return deliveries.deliver(window(request, client, filter, evidence.scope(), snapshot), units, pack);
+    var response = deliveries.deliver(window(request, client, filter, evidence.scope(), snapshot), units, pack);
+    return response.deliveryId() == null ? response : measured(request, client, evidence.scope(), units, last[0], response);
+  }
+
+  /**
+   * The answer with a receipt, if its use is counted. A window that confirms its deliveries is counted even when it never
+   * asked for one; its session then stands for its run.
+   */
+  private ContextResponse measured(ContextRequest request, String client, ProfileScope scope, List<Unit> all, Packed packed,
+                                   ContextResponse response) {
+    if (packed.units().isEmpty()) return response;
+    Map<String, Long> parts = all.stream().collect(Collectors.groupingBy(unit -> unit.ref().memoryId(),
+      Collectors.mapping(unit -> unit.ref().index(), Collectors.collectingAndThen(Collectors.toSet(), found -> (long) found.size()))));
+    List<Piece> pieces = new ArrayList<>();
+    for (int i = 0; i < packed.units().size(); i++) {
+      var ref = packed.units().get(i).ref();
+      pieces.add(new Piece(response.pieces().get(i).handle(), ref.scope().ownerId(), ref.memoryId(), ref.revisions(), ref.index(),
+        parts.get(ref.memoryId()).intValue()));
+    }
+    var asked = request.usage();
+    String run = asked != null && asked.run() != null ? asked.run() : blank(request.sessionId()) ? null : "session:" + request.sessionId();
+    String receipt = usage.track(scope.primaryId(), client, run, asked == null ? List.of() : asked.reports(), response.deliveryId(), pieces,
+      response.omissions().stream().map(ContextResponse.Omission::handle).toList());
+    return receipt == null || asked == null ? response : response.withReceipt(receipt);
   }
 
   /** The remedies for exactly this work, best first. One that is disputed, needs a review or lost its support is left out. */
@@ -153,7 +185,10 @@ public class ContextService {
 
   /** Records that a delivery reached its client, or that it did not. Anything that cannot be matched is ignored. */
   public void settle(String name, String client, String deliveryId, boolean delivered) {
-    store.findProfile(name).ifPresent(profile -> deliveries.settle(deliveryId, profile.id(), client, delivered));
+    store.findProfile(name).ifPresent(profile -> {
+      deliveries.settle(deliveryId, profile.id(), client, delivered);
+      usage.settle(deliveryId, profile.id(), client, delivered);
+    });
   }
 
   /** Forgets what {@code client}'s session received in this profile. */
@@ -161,7 +196,7 @@ public class ContextService {
     store.findProfile(name).ifPresent(profile -> deliveries.reset(profile.id(), client, sessionId));
   }
 
-  public ContextResponse expand(String name, ContextRequest.Expand request) {
+  public ContextResponse expand(String name, ContextRequest.Expand request, String client) {
     var root = store.findProfile(name).orElseThrow(ContextHandles::hidden);
     var ref = handles.resolve(request.handle(), root.id());
     var scope = ref.scope();
@@ -185,7 +220,10 @@ public class ContextService {
     List<Unit> adjacent = new ArrayList<>();
     if (index > 0) adjacent.add(neighbor(parts.get(index - 1), "previous"));
     if (index + 1 < parts.size()) adjacent.add(neighbor(parts.get(index + 1), "next"));
-    return renderer.expand(request.handle(), parts.get(index), adjacent, temporal(scope.snapshot(), dependencies), request.tokenBudget());
+    var response = renderer.expand(request.handle(), parts.get(index), adjacent, temporal(scope.snapshot(), dependencies), request.tokenBudget());
+    usage.opened(root.id(), client, new Piece(request.handle(), scope.ownerId(), memory.id(), ref.revisions(), index, parts.size()),
+      response.omissions().stream().map(ContextResponse.Omission::handle).toList());
+    return response;
   }
 
   private static boolean blank(String value) {

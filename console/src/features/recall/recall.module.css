@@ -120,7 +120,7 @@
 .pieceList { max-height: 44vh; overflow: auto; }
 .piece { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--divider); overflow-wrap: anywhere; }
 .pieceRow code { color: var(--accent); font-family: var(--font-mono); }
-.pieceRow button { margin-left: auto; }
+.pieceRow span { margin-right: auto; }
 .omissions { border-top: 1px solid var(--divider); font-size: 13px; color: var(--text-2); }
 .omissions summary { cursor: pointer; padding-top: 12px; font-weight: 600; }
 .omissions > .pieceList, .omissions > p { margin-top: 10px; }

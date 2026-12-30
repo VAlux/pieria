@@ -92,6 +92,22 @@ class ConfigSyncCommandTests {
   }
 
   @Test
+  void aFileCannotSwitchUsageCountingOnOrOff(@TempDir Path proj) throws IOException {
+    writeProjectConfig(proj, """
+      [pieria.usage]
+      enabled = true
+      """);
+    try (StubDaemon daemon = StubDaemon.start()) {
+      daemon.stub("/config", 200, "{\"usage\":{\"enabled\":false}}");
+      assertThat(run(command(proj, daemon.baseUrl())).code()).isZero();
+      assertThat(daemon.lastRequestTo("/config").body()).isEqualTo("{}");
+      daemon.stub("/config", 200, "{\"usage\":{\"enabled\":true}}");
+      assertThat(run(command(proj, daemon.baseUrl())).code()).isZero();
+      assertThat(daemon.lastRequestTo("/config").body()).isEqualTo("{\"usage\":{\"enabled\":true}}");
+    }
+  }
+
+  @Test
   void dryRunNeverContactsDaemon(@TempDir Path proj) throws IOException {
     writeProjectConfig(proj, """
       [pieria.ingestion]

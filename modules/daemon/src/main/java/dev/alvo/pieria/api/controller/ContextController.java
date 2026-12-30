@@ -57,13 +57,14 @@ public class ContextController {
   }
 
   /** The client and harness the caller declares for the audit log. Two harnesses may number their sessions alike. */
-  private static String client(HttpServletRequest http) {
+  static String client(HttpServletRequest http) {
     return http.getHeader(AuditHeaders.CLIENT) + "/" + http.getHeader(AuditHeaders.HARNESS);
   }
 
   @PostMapping("/expand")
-  public ContextResponse expand(@PathVariable String name, @Valid @RequestBody ContextRequest.Expand request) {
-    return service.expand(name, request);
+  public ContextResponse expand(@PathVariable String name, @Valid @RequestBody ContextRequest.Expand request,
+                                HttpServletRequest http) {
+    return service.expand(name, request, client(http));
   }
 
   @ExceptionHandler(ContextException.class)

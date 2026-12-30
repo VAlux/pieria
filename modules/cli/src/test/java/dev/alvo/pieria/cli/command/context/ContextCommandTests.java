@@ -121,4 +121,22 @@ class ContextCommandTests {
       assertThat(daemon.requests()).isEmpty();
     }
   }
+
+  @Test
+  void printsAReceiptOnlyForAMeasuredAnswer() {
+    var err = new StringWriter();
+    var cli = new CommandLine(new PieriaCli()).setOut(new PrintWriter(new StringWriter())).setErr(new PrintWriter(err));
+    try (var daemon = StubDaemon.start().stub("/context", 200, CLAIMED.replace("\"deliveryId\"", "\"measured\":true,\"deliveryId\""))) {
+      assertThat(cli.execute("context", "--profile", "work", "--daemon-url", daemon.baseUrl(), "--usage", "--run", "run-0001", "why")).isZero();
+      assertThat(daemon.lastRequestTo("/context").body()).contains("\"usage\":{\"run\":\"run-0001\",\"reports\":[\"mentioned\",\"applied\"]}");
+      assertThat(daemon.requests().getLast().path()).endsWith("/deliveries/d1/ack");
+      assertThat(err.toString().strip()).isEqualTo("Usage receipt: d1");
+    }
+    err.getBuffer().setLength(0);
+    try (var daemon = StubDaemon.start().stub("/context", 200, "{\"text\":\"\",\"tokens\":0,\"tokenBudget\":1,\"pieces\":[],\"omissions\":[]}")) {
+      assertThat(cli.execute("context", "--profile", "work", "--daemon-url", daemon.baseUrl(), "--usage", "why")).isZero();
+      assertThat(err.toString()).isEmpty();
+    }
+    assertThat(cli.execute("context", "--profile", "work", "--run", "run-0001", "why")).isEqualTo(2);
+  }
 }

@@ -206,7 +206,7 @@ final class ContextRenderer {
       if (i < MAX_OMISSIONS) omissions.add(new Omission(skip.item.handle, skip.item.tokens, skip.reason));
     }
     return new ContextResponse(text, count(text), budget, ContextUnits.TOKENIZER, temporal,
-      List.copyOf(pieces), List.copyOf(omissions), omitted.size() > MAX_OMISSIONS, null, null, null);
+      List.copyOf(pieces), List.copyOf(omissions), omitted.size() > MAX_OMISSIONS, null, null, null, null);
   }
 
   private static String withCount(String text, int omitted) {

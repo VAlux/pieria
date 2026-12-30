@@ -42,7 +42,8 @@ public class ProfileConfigController {
     "retrieval", kebabComponentNames(Retrieval.class),
     "wiki", kebabComponentNames(DaemonOverrides.Wiki.class),
     "sleep", kebabComponentNames(DaemonOverrides.Sleep.class),
-    "importance", kebabComponentNames(DaemonOverrides.Importance.class));
+    "importance", kebabComponentNames(DaemonOverrides.Importance.class),
+    "usage", kebabComponentNames(DaemonOverrides.Usage.class));
 
   private final ProfileConfigService configService;
 

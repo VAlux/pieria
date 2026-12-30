@@ -1,5 +1,6 @@
 package dev.alvo.pieria.retrieval;
 
+import dev.alvo.pieria.usage.UsageService;
 import dev.alvo.pieria.api.controller.ContextController;
 import dev.alvo.pieria.api.error.GlobalExceptionHandler;
 import dev.alvo.pieria.api.request.RecallMode;
@@ -73,7 +74,7 @@ class ContextApiTests {
     var retrieval = new RetrievalService(store, model, new DeterministicQueryAnalyzer(),
       new NoOpCodeIndexStore(), EffectiveConfigResolver.withoutOverrides(props), TraceProperties.defaults());
     when(clock.instant()).thenReturn(Instant.EPOCH);
-    mvc = MockMvcBuilders.standaloneSetup(new ContextController(new ContextService(store, new NoOpCodeIndexStore(), retrieval, clock)))
+    mvc = MockMvcBuilders.standaloneSetup(new ContextController(new ContextService(store, new NoOpCodeIndexStore(), retrieval, mock(UsageService.class), clock)))
       .setControllerAdvice(new GlobalExceptionHandler()).build();
   }
 

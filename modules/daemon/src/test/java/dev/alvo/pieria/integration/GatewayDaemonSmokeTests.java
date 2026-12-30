@@ -75,7 +75,7 @@ class GatewayDaemonSmokeTests {
     String handle = response.pieces().getFirst().handle();
     assertThat(tools.memoryGet(handle, 100, profile)).isEqualTo(response.text());
     assertThat(tools.context("zircon", 100, profile, null, null, null, null, null, null, null, null, null)).contains("zircon");
-    var unseen = new ContextRequest("zircon", 100, null, null, null, null, ContextRequest.Delivery.UNSEEN, "s", "w1", null, null, null);
+    var unseen = new ContextRequest("zircon", 100, null, null, null, null, ContextRequest.Delivery.UNSEEN, "s", "w1", null, null, null, null);
     var client = new ProfileClient(baseUrl);
     client.settleContext(profile, client.context(profile, unseen).deliveryId(), false);
     client.settleContext(profile, client.context(profile, unseen).deliveryId(), true);

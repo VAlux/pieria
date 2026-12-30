@@ -1,5 +1,6 @@
 package dev.alvo.pieria.retrieval;
 
+import dev.alvo.pieria.usage.UsageService;
 import dev.alvo.pieria.api.controller.ContextController;
 import dev.alvo.pieria.api.error.GlobalExceptionHandler;
 import dev.alvo.pieria.api.request.RecallMode;
@@ -41,6 +42,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -92,7 +94,7 @@ class RemedyTests {
     traces = new TraceIngestionService(store, code, model, TraceProperties.defaults(), props);
     var retrieval = new RetrievalService(store, model, new DeterministicQueryAnalyzer(), code,
       EffectiveConfigResolver.withoutOverrides(props), TraceProperties.defaults());
-    mvc = MockMvcBuilders.standaloneSetup(new ContextController(new ContextService(store, code, retrieval, Clock.systemUTC())))
+    mvc = MockMvcBuilders.standaloneSetup(new ContextController(new ContextService(store, code, retrieval, mock(UsageService.class), Clock.systemUTC())))
       .setControllerAdvice(new GlobalExceptionHandler()).build();
   }
 

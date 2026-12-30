@@ -563,6 +563,20 @@ pieria context "Why does this fail?" --command "./gradlew :daemon:test" --failur
 The command is read, never run. MCP `context` takes the same `command` and `failure`. The classes are `test.failed`, `compile.failed` and `dependency.unresolved`.
 [Trace remedies](docs/roadmap/shipped/trace-remedies.md) describes when a remedy applies.
 
+#### Which memories get used
+
+Counting is off until you switch it on for a profile, under **Profile config → Usage** in the console. An agent
+wrapper can then say what it did with an answer:
+
+```bash
+pieria context "Why did we choose SQLite?" --usage        # prints "Usage receipt: <id>" to standard error
+pieria usage report --receipt '<id>' --applied '<handle>' # this piece informed what I did
+pieria usage --days 30                                    # what was delivered, opened, cited and used
+```
+
+The counts stay on this machine for 30 days and hold no text. Switching counting off deletes them. Reports are
+voluntary and don't prove that a memory was right. [Memory usage](docs/roadmap/shipped/memory-usage.md) has the details.
+
 ### Command line
 
 ```bash
@@ -643,6 +657,8 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | POST   | `/v1/profiles/{name}/conflicts/{id}/explain`, `/reopen` | Explain a conflict or open it again. |
 | GET    | `/v1/profiles/{name}/source-changes`, `/counts`, `/{id}` | What changed at the sources, counts per source, and one comparison with your correction. |
 | POST   | `/v1/profiles/{name}/source-changes/{id}/preview`, `/apply` | Preview and apply a decision: keep, revise or flag. |
+| GET / DELETE | `/v1/profiles/{name}/usage` | How memories were used (`days`, 1 to 30), if the profile counts it; clear the data. |
+| POST   | `/v1/profiles/{name}/usage/events` | Report pieces of a confirmed answer as `mentioned` or `applied`. |
 | GET    | `/v1/profiles/{name}/freshness` | Memories whose support changed or is missing. |
 | GET / POST | `/v1/profiles/{name}/memories/{id}/dependencies` | What a memory depends on; link it to something. |
 | GET    | `/v1/profiles/{name}/dependencies/targets` | Find or suggest what a memory could depend on. |

@@ -1,5 +1,6 @@
 package dev.alvo.pieria.api.controller;
 
+import dev.alvo.pieria.usage.UsageService;
 import dev.alvo.pieria.importance.AttentionService;
 import dev.alvo.pieria.api.response.ExportLineResponse;
 import dev.alvo.pieria.api.response.MemoryResponse;
@@ -106,6 +107,6 @@ class ProfileControllerTranscriptAsyncTests {
     return new ProfileController(ingestion, mock(TraceIngestionService.class),
       mock(RetrievalService.class), mock(ProfileService.class),
       mock(ProfileStatsService.class), JsonMapper.builder().build(), tasks, memoryConverter,
-      exportConverter, parsers, mock(AttentionService.class));
+      exportConverter, parsers, mock(AttentionService.class), mock(UsageService.class));
   }
 }

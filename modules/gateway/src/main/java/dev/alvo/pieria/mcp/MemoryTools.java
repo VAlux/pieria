@@ -86,7 +86,7 @@ public class MemoryTools {
     }
     var work = ran == null ? null : ContextRequest.Work.of(ran, in, stack, failed, as);
     return guarded(() -> client.context(profile(profile), new ContextRequest(query, tokenBudget, asOf, knownAsOf,
-      includeSources, excludeSources, null, null, null, null, null, work)).text());
+      includeSources, excludeSources, null, null, null, null, null, work, null)).text());
   }
 
   @Tool(name = "memory_get", resultConverter = PlainText.class,

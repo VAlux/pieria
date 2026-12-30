@@ -1,5 +1,6 @@
 package dev.alvo.pieria.api.controller;
 
+import dev.alvo.pieria.usage.UsageService;
 import dev.alvo.pieria.importance.AttentionService;
 import dev.alvo.pieria.api.conversion.MemoryResponseConverter;
 import dev.alvo.pieria.api.request.RecallRequest;
@@ -61,7 +62,7 @@ class ProfileControllerRecallSleepTests {
       ProfileController controller = new ProfileController(mock(IngestionService.class),
         mock(TraceIngestionService.class), retrieval, profiles, mock(ProfileStatsService.class),
         JsonMapper.builder().build(), tasks, new MemoryResponseConverter(), mock(Converter.class),
-        new TranscriptParserRegistry(List.of()), mock(AttentionService.class));
+        new TranscriptParserRegistry(List.of()), mock(AttentionService.class), mock(UsageService.class));
       return controller.recall(profile, new RecallRequest("anything", null, null, null, null, null, null, null)).memories();
     } finally {
       tasks.shutdown();

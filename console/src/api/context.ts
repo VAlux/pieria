@@ -1,11 +1,16 @@
 import { profilePath, request } from './client';
 import type { Citation } from './documents';
 import type { RecallRequest, RecallResponse } from './recall';
+import type { UsageSignal } from './usage';
 
 export const DEFAULT_CONTEXT_BUDGET = 1500;
 export const MAX_CONTEXT_BUDGET = 16384;
 
-type ContextRequest = Pick<RecallRequest, 'query' | 'asOf' | 'knownAsOf'> & { tokenBudget: number };
+type ContextRequest = Pick<RecallRequest, 'query' | 'asOf' | 'knownAsOf'> & {
+  tokenBudget: number;
+  /** Asks for a receipt; a profile that does not count usage ignores it. */
+  usage?: { reports: UsageSignal[] };
+};
 
 export interface ContextPiece {
   handle: string;
@@ -24,6 +29,9 @@ export interface ContextResponse {
   pieces: ContextPiece[];
   omissions: { handle: string; tokens: number; reason: string }[];
   omissionsTruncated: boolean;
+  deliveryId?: string;
+  /** The use of its pieces can be reported with deliveryId. */
+  measured?: boolean;
 }
 
 export function getContext(profile: string, body: ContextRequest, signal: AbortSignal) {

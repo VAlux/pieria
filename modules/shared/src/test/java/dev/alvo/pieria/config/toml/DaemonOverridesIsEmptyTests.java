@@ -34,14 +34,14 @@ class DaemonOverridesIsEmptyTests {
   /** The exact regression this class exists to catch. */
   @Test
   void nearDuplicateThresholdAloneIsNotEmpty() {
-    DaemonOverrides overrides = new DaemonOverrides(null, retrievalWithOnly("nearDuplicateThreshold"), null, null, null);
+    DaemonOverrides overrides = new DaemonOverrides(null, retrievalWithOnly("nearDuplicateThreshold"), null, null, null, null);
 
     assertThat(overrides.isEmpty()).isFalse();
   }
 
   @Test
   void semanticDuplicateThresholdAloneIsNotEmpty() {
-    DaemonOverrides overrides = new DaemonOverrides(null, retrievalWithOnly("semanticDuplicateThreshold"), null, null, null);
+    DaemonOverrides overrides = new DaemonOverrides(null, retrievalWithOnly("semanticDuplicateThreshold"), null, null, null, null);
 
     assertThat(overrides.isEmpty()).isFalse();
   }
@@ -50,7 +50,7 @@ class DaemonOverridesIsEmptyTests {
   void everyIngestionComponentAloneIsNotEmpty() throws ReflectiveOperationException {
     for (RecordComponent component : Ingestion.class.getRecordComponents()) {
       Ingestion ingestion = construct(Ingestion.class, component.getName());
-      assertThat(new DaemonOverrides(ingestion, null, null, null, null).isEmpty())
+      assertThat(new DaemonOverrides(ingestion, null, null, null, null, null).isEmpty())
         .as("isEmpty() must be false when only Ingestion.%s is set — add it to the allNull(...) call",
           component.getName())
         .isFalse();
@@ -61,7 +61,7 @@ class DaemonOverridesIsEmptyTests {
   void everyRetrievalComponentAloneIsNotEmpty() throws ReflectiveOperationException {
     for (RecordComponent component : Retrieval.class.getRecordComponents()) {
       Retrieval retrieval = construct(Retrieval.class, component.getName());
-      assertThat(new DaemonOverrides(null, retrieval, null, null, null).isEmpty())
+      assertThat(new DaemonOverrides(null, retrieval, null, null, null, null).isEmpty())
         .as("isEmpty() must be false when only Retrieval.%s is set — add it to the allNull(...) call",
           component.getName())
         .isFalse();
@@ -72,7 +72,7 @@ class DaemonOverridesIsEmptyTests {
   void everySleepComponentAloneIsNotEmpty() throws ReflectiveOperationException {
     for (RecordComponent component : DaemonOverrides.Sleep.class.getRecordComponents()) {
       DaemonOverrides.Sleep sleep = construct(DaemonOverrides.Sleep.class, component.getName());
-      assertThat(new DaemonOverrides(null, null, null, sleep, null).isEmpty())
+      assertThat(new DaemonOverrides(null, null, null, sleep, null, null).isEmpty())
         .as("isEmpty() must be false when only Sleep.%s is set — add it to the allNull(...) call",
           component.getName())
         .isFalse();
@@ -83,7 +83,7 @@ class DaemonOverridesIsEmptyTests {
   void everyImportanceComponentAloneIsNotEmpty() throws ReflectiveOperationException {
     for (RecordComponent component : DaemonOverrides.Importance.class.getRecordComponents()) {
       DaemonOverrides.Importance importance = construct(DaemonOverrides.Importance.class, component.getName());
-      assertThat(new DaemonOverrides(null, null, null, null, importance).isEmpty())
+      assertThat(new DaemonOverrides(null, null, null, null, importance, null).isEmpty())
         .as("isEmpty() must be false when only Importance.%s is set — add it to the allNull(...) call",
           component.getName())
         .isFalse();

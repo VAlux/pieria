@@ -72,7 +72,7 @@ it('copies the exact measured text, keeps markup inert and links citations throu
   expect(pre?.childElementCount).toBe(0);
   const request = calls.find(c => c.url.pathname === path)!.init!;
   expect(request.method).toBe('POST');
-  expect(JSON.parse(String(request.body))).toEqual({ query: 'SQLite', tokenBudget: 1500, asOf: null, knownAsOf: null });
+  expect(JSON.parse(String(request.body))).toEqual({ query: 'SQLite', tokenBudget: 1500, asOf: null, knownAsOf: null, usage: { reports: ['applied'] } });
   fireEvent.click(screen.getByRole('button', { name: 'Copy context' }));
   expect(write).toHaveBeenCalledWith(context.text);
   expect(await screen.findByText('Context copied')).toBeVisible();
@@ -104,7 +104,8 @@ it('validates budgets for shortcuts too, passes temporal cutoffs and keeps ordin
   const requests = calls.filter(c => c.url.pathname === path);
   expect(requests).toHaveLength(1);
   expect(JSON.parse(String(requests[0].init?.body))).toEqual({
-    query: 'SQLite', tokenBudget: 800, asOf: new Date(world).toISOString(), knownAsOf: new Date(known).toISOString()
+    query: 'SQLite', tokenBudget: 800, asOf: new Date(world).toISOString(), knownAsOf: new Date(known).toISOString(),
+    usage: { reports: ['applied'] }
   });
   fireEvent.click(screen.getByRole('button', { name: 'Evidence' }));
   expect(screen.queryByText('Agent context')).toBeNull();
@@ -175,4 +176,25 @@ it('links to the original above the cap and explains denied clipboard access', a
   fireEvent.click(screen.getByRole('button', { name: 'Open included piece 1' }));
   expect(await screen.findByText('Open original memory')).toHaveAttribute('href', '/p/work/memories/m1');
   expect(screen.queryByText(/Open with/)).toBeNull();
+});
+
+it('confirms a measured answer once it is shown and lets the person mark a piece as used', async () => {
+  const calls = mockApi({
+    [path]: { ...context, deliveryId: 'd1', measured: true },
+    [`${path}/deliveries/d1/ack`]: {}, '/v1/profiles/p/usage/events': {}
+  });
+  askContext();
+  fireEvent.click(await screen.findByRole('button', { name: 'I used piece 1' }));
+  expect(await screen.findByText('Marked as used')).toBeVisible();
+  const posted = calls.filter(c => c.init?.method === 'POST').map(c => c.url.pathname);
+  expect(posted).toEqual([path, `${path}/deliveries/d1/ack`, '/v1/profiles/p/usage/events']);
+  expect(JSON.parse(String(calls.at(-1)!.init!.body))).toEqual({ receipt: 'd1', events: [{ handle: included, signal: 'applied' }] });
+});
+
+it('confirms and offers nothing when the profile does not count usage', async () => {
+  const calls = mockApi({ [path]: context });
+  askContext();
+  await screen.findByText('1,423 / 1,500 tokens');
+  expect(screen.queryByText('I used this')).toBeNull();
+  expect(calls.filter(c => c.url.pathname.includes('deliveries'))).toHaveLength(0);
 });

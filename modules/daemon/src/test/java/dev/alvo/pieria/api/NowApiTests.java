@@ -1,5 +1,6 @@
 package dev.alvo.pieria.api;
 
+import dev.alvo.pieria.usage.UsageService;
 import dev.alvo.pieria.api.controller.NowController;
 import dev.alvo.pieria.api.controller.ProfileController;
 import dev.alvo.pieria.api.conversion.ExportLineResponseConverter;
@@ -67,7 +68,7 @@ class NowApiTests {
     ProfileController profileController = new ProfileController(mock(IngestionService.class),
       mock(TraceIngestionService.class), mock(RetrievalService.class), profiles, mock(ProfileStatsService.class),
       MAPPER, tasks, new MemoryResponseConverter(), new ExportLineResponseConverter(),
-      new TranscriptParserRegistry(List.of()), fx.attention);
+      new TranscriptParserRegistry(List.of()), fx.attention, mock(UsageService.class));
     mvc = MockMvcBuilders
       .standaloneSetup(new NowController(fx.now, fx.attention, new NowResponseConverter()), profileController)
       .setControllerAdvice(new GlobalExceptionHandler())

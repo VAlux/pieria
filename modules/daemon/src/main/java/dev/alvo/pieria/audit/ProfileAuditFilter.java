@@ -105,6 +105,8 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
     if (rest.equals("source-changes/counts")) return "source-change.counts";
     if (rest.startsWith("source-changes/")) return rest.endsWith("/preview") ? "source-change.preview"
       : rest.endsWith("/apply") ? "source-change.apply" : "source-change.read";
+    if (rest.equals("usage")) return method.equals("DELETE") ? "usage.clear" : "usage.read";
+    if (rest.equals("usage/events")) return "usage.report";
     if (rest.equals("freshness")) return "dependency.list";
     if (rest.equals("dependencies/targets")) return "dependency.targets";
     if (rest.equals("dependencies/suggestions")) return "dependency.suggestions";
@@ -184,7 +186,7 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
         int params = segment.indexOf(';');
         String decoded = UriUtils.decode(params < 0 ? segment : segment.substring(0, params), StandardCharsets.UTF_8);
         // A conflict's text and a dependency's target are purged when what they name is forgotten, so audit must not keep a copy.
-        if (Set.of("sources", "source-changes", "conflicts", "freshness", "dependencies").contains(decoded)) {
+        if (Set.of("sources", "source-changes", "conflicts", "freshness", "dependencies", "usage").contains(decoded)) {
           return true;
         }
         if (!decoded.isEmpty()) {

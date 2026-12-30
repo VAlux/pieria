@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { ApiError } from '../../api/client';
 import { expandContext, MAX_CONTEXT_BUDGET, type ContextPiece, type ContextResponse } from '../../api/context';
 import { qk, useDocumentFormats } from '../../api/queries';
+import { confirmDelivery, reportUsage } from '../../api/usage';
 import { integer, plural, shortId } from '../../lib/format';
 import { profileUrl } from '../../lib/routes';
 import { Button } from '../../ui/controls';
@@ -55,6 +56,10 @@ function PieceDetails({ piece }: { piece: ContextPiece }) {
 export function ContextEvidence({ profile, result }: { profile: string; result: ContextResponse }) {
   const [handle, setHandle] = useState<string>();
   const { pieces, omissions, omissionsTruncated } = result;
+  const receipt = result.measured ? result.deliveryId : undefined;
+  const { mutate: confirm, isSuccess: confirmed } = useMutation({ mutationFn: (id: string) => confirmDelivery(profile, id) });
+  // The text is on screen now, which is what a confirmed delivery means.
+  useEffect(() => { if (receipt) confirm(receipt); }, [receipt, confirm]);
   if (!pieces.length && !omissions.length) return null;
 
   const row = (item: ContextPiece | ContextResponse['omissions'][number], index: number) => {
@@ -66,6 +71,7 @@ export function ContextEvidence({ profile, result }: { profile: string; result: 
           <span>{plural(item.tokens, 'token')}</span>
           <Button size="sm" aria-label={`Open ${included ? 'included' : 'omitted'} piece ${index + 1}`}
             onClick={() => setHandle(item.handle)}>Open</Button>
+          {included && receipt && confirmed && <UsedButton profile={profile} receipt={receipt} handle={item.handle} index={index} />}
         </div>
         {included ? <PieceDetails piece={item} /> : (
           <span className={styles.hint}>{item.reason === 'budget' ? 'Over budget' : item.reason === 'duplicate' ? 'Duplicate' : item.reason}</span>
@@ -88,6 +94,19 @@ export function ContextEvidence({ profile, result }: { profile: string; result: 
       <p className={styles.hint}>Open a piece to check nearby passages. Handles expire after 15 minutes.</p>
       {handle && <Expansion profile={profile} handle={handle} budget={result.tokenBudget} onClose={() => setHandle(undefined)} />}
     </Card>
+  );
+}
+
+function UsedButton({ profile, receipt, handle, index }: { profile: string; receipt: string; handle: string; index: number }) {
+  const toast = useToast();
+  const report = useMutation({
+    mutationFn: () => reportUsage(profile, receipt, handle, 'applied'),
+    onError: error => toast.show('Could not report this', error instanceof ApiError && error.status === 404
+      ? 'The answer is too old or the memory is gone. Ask again.' : error.message, 'error')
+  });
+  return (
+    <Button size="sm" disabled={report.isPending || report.isSuccess} aria-label={`I used piece ${index + 1}`}
+      onClick={() => report.mutate()}>{report.isSuccess ? 'Marked as used' : 'I used this'}</Button>
   );
 }
 

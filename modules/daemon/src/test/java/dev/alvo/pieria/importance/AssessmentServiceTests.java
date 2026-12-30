@@ -363,6 +363,6 @@ class AssessmentServiceTests {
 
   private static DaemonOverrides notes(String priorities, Integer deadlineDays) {
     return new DaemonOverrides(null, null, null, null,
-      new DaemonOverrides.Importance(priorities, deadlineDays, null, null, null));
+      new DaemonOverrides.Importance(priorities, deadlineDays, null, null, null), null);
   }
 }

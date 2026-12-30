@@ -503,7 +503,7 @@ public final class OnboardCommand implements Callable<Integer> {
       return;
     }
     try {
-      new ConfigClient(url, BuildInfo.clientIdentity()).put(resolvedProfile, config.pieria());
+      new ConfigClient(url, BuildInfo.clientIdentity()).sync(resolvedProfile, config.pieria());
       log.info("Pushed project config overrides to profile '{}'.", resolvedProfile);
     } catch (DaemonUnavailableException e) {
       log.error("Could not push config overrides (daemon unreachable); run 'pieria config sync' later.");

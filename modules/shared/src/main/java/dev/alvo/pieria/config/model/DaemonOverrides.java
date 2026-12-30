@@ -19,11 +19,15 @@ import dev.alvo.pieria.api.request.RecallMode;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wiki, Sleep sleep,
-                              Importance importance) {
+                              Importance importance, Usage usage) {
   /** No overrides: every field inherits the global value. */
   public static DaemonOverrides empty() {
-    return new DaemonOverrides(null, null, null, null, null);
+    return new DaemonOverrides(null, null, null, null, null, null);
   }
+
+  /** Whether the space counts what clients do with its memories. There is no global switch: each space decides. */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Usage(Boolean enabled) {}
 
   /**
    * The per-profile subset of importance and urgency tuning: the priorities note, the three day
@@ -115,7 +119,8 @@ public record DaemonOverrides(Ingestion ingestion, Retrieval retrieval, Wiki wik
       && (sleep == null || allNull(sleep.auto(), sleep.budget(), sleep.minIntervalHours(),
         sleep.minNewMemories(), sleep.clusters()))
       && (importance == null || allNull(importance.priorities(), importance.deadlineDays(),
-        importance.scheduledDays(), importance.overdueDays(), importance.zone()));
+        importance.scheduledDays(), importance.overdueDays(), importance.zone()))
+      && (usage == null || allNull(usage.enabled()));
   }
 
   private static boolean allNull(Object... values) {

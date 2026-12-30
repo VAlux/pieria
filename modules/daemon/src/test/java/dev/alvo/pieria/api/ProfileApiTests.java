@@ -55,6 +55,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
   TraceIngestionService.class})
 class ProfileApiTests {
 
+  @org.springframework.test.context.bean.override.mockito.MockitoBean
+  private dev.alvo.pieria.usage.UsageService usageService;
+
   @Autowired
   MockMvc mvc;
   @Autowired

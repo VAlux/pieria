@@ -217,6 +217,12 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   source. `edited()` is the one rule for what counts as a correction. There is one pending row per correction, and a person
   decides (keep, revise, flag) with a preview token checked again under the writer lock. Only ids and digests are stored; every
   delete path must purge them. See `docs/roadmap/shipped/source-change-review.md`.
+- **Usage is watched, never inferred, and never fed back**: `UsageService` counts only for a profile whose person set `usage.enabled`
+  (checked for the asking and the owning profile), and config files can't set it: `ConfigClient.sync` leaves it alone. `delivered` needs
+  a confirmed handoff, `mentioned` and `applied` need a report from a client that declared the signal, and a rate divides only by
+  those that did. Events are written on one background thread and dropped on failure, so nothing there may block, fail or change an
+  answer. Retrieval, prompts, exports and Now must never read `usage_events`. Rows hold ids only, and every new delete path must
+  purge them and the receipts. See `docs/roadmap/shipped/memory-usage.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
@@ -241,6 +247,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | POST / GET | `/conflicts`, `/conflicts/{id}`, `/conflicts/{id}/explain`, `/conflicts/{id}/reopen` | Report, list, read, explain and reopen a conflict between two assertion revisions; see `docs/roadmap/shipped/unresolved-conflicts.md` |
 | GET / POST | `/freshness`, `/memories/{id}/dependencies`, `/dependencies/targets`, `/dependencies/{id}/review`, `/dependencies/suggestions`, `/dependencies`, `/dependencies/dismissals` | List links whose target changed, read and add a memory's links, find targets, confirm, relink or detach, and list, accept or dismiss suggested links; see `docs/roadmap/shipped/knowledge-freshness.md` |
 | GET / POST | `/source-changes`, `/source-changes/counts`, `/source-changes/{id}`, `/source-changes/{id}/preview`, `/source-changes/{id}/apply` | What changed at outside sources, and a person's decision where it differs from their correction; see `docs/roadmap/shipped/source-change-review.md` |
+| GET / DELETE / POST | `/usage`, `/usage/events` | Read or clear how memories were used, and report pieces of a confirmed answer as `mentioned` or `applied`; only while the profile counts usage. See `docs/roadmap/shipped/memory-usage.md` |
 | PUT | `/memories/{id}/attention` | Correct importance, date, pin or dismissal; the person's value always wins |
 | GET / POST | `/assessment/status`, `/assessment/reassess` | Assessment queue progress; re-queue the space as a task |
 | POST / GET / DELETE | `/documents`, `/documents/link`, `/documents/text`, `/documents/{id}`, `/documents/{id}/original`, `/documents/{id}/retry` | Add, list, read, open the original, retry and forget dropped documents; see `docs/roadmap/shipped/drop-in-documents.md` |

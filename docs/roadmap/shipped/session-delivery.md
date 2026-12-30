@@ -45,7 +45,8 @@ details that would have been new.
   An answer with omissions but neither field has evidence left that doesn't fit the budget.
 - **`POST /context/deliveries/{id}/ack`** confirms the handoff and **`DELETE /context/deliveries/{id}`**
   gives the claims back. **`DELETE /context/sessions/{sessionId}`** clears the session. All three answer
-  204 whether or not anything matched, so a receipt reveals nothing about another caller.
+  204 whether or not anything matched, so a receipt reveals nothing about another caller. The first two also settle a
+  [usage](memory-usage.md) receipt.
 - **What counts as one window:** profile, client and harness (from the `X-Pieria-*` headers), worktree,
   session, subagent, generation, source filter, the set of profiles read, and any explicit time. The
   default "now" moves on inside one window.

@@ -1,10 +1,11 @@
 # Context and knowledge quality
 
-The priority order was agreed on 2026-12-25. Designs 01–07 have shipped, in
+The priority order was agreed on 2026-12-25. Designs 01–08 have shipped, in
 [recall quality](shipped/recall-quality.md), [unresolved conflicts](shipped/unresolved-conflicts.md),
 [session delivery](shipped/session-delivery.md), [knowledge freshness](shipped/knowledge-freshness.md),
-[context quality evaluation](shipped/context-evaluation.md), [trace remedies](shipped/trace-remedies.md)
-and [source change review](shipped/source-change-review.md). Designs 08–09 remain proposals for review.
+[context quality evaluation](shipped/context-evaluation.md), [trace remedies](shipped/trace-remedies.md),
+[source change review](shipped/source-change-review.md) and [memory usage](shipped/memory-usage.md).
+Design 09 remains a proposal for review.
 Follow-up 03a is on hold, because a first measurement didn't show a clear saving
 and real usage hasn't been measured yet.
 
@@ -26,7 +27,7 @@ The [developer pack](m0-direction-and-groundwork.md) owns the trace and file int
 | 5 | [Context quality evaluation](../superpowers/specs/2026-12-25-05-context-evaluation-design.md) · **Implemented** | We can compare what an agent actually received at equal cost. | 1–4 |
 | 6 | [Applicability of trace recipes](../superpowers/specs/2026-12-25-06-trace-applicability-design.md) · **Implemented** | A known failure brings up the remedy that fits the current work. | 1, 4, 5 |
 | 7 | [Reviewing changes from sources](../superpowers/specs/2026-12-25-07-source-change-review-design.md) · **Implemented** | A person can reconcile changed evidence with their own corrections. | 2, 4 |
-| 8 | [Memory usage and effectiveness](../superpowers/specs/2026-12-25-08-memory-usage-design.md) | We can distinguish delivery, inspection, citation and reported use. | 1, 3, 5 |
+| 8 | [Memory usage and effectiveness](../superpowers/specs/2026-12-25-08-memory-usage-design.md) · **Implemented** | We can distinguish delivery, inspection, citation and reported use. | 1, 3, 5 |
 | 9 | [File-aware context for coding agents](../superpowers/specs/2026-12-25-09-file-context-design.md) | Agents can receive relevant decisions as the files in scope become known. | 1, 3–6, 8 for measurement |
 
 Priority is the review order. It does not require enabling every integration. For example, a

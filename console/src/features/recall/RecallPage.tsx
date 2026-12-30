@@ -57,7 +57,7 @@ function RecallForm({ profile }: { profile: string }) {
 
   const ask = useMutation({
     mutationFn: async ({ query, signal }: { query: string; signal: AbortSignal }) => {
-      if (mode === 'context') return { context: await getContext(profile, { query, tokenBudget, ...at }, signal) };
+      if (mode === 'context') return { context: await getContext(profile, { query, tokenBudget, ...at, usage: { reports: ['applied'] } }, signal) };
       return { recall: await recall(profile, { query, mode, limit, ...at }, signal) };
     }
   });
@@ -166,7 +166,7 @@ function RecallForm({ profile }: { profile: string }) {
 
         <aside className={styles.side}>
           {mode === 'context'
-            ? context && <ContextEvidence profile={profile} result={context} />
+            ? context && <ContextEvidence key={context.deliveryId} profile={profile} result={context} />
             : <Trace result={ask.isPending ? undefined : result} profile={profile} limit={limit} />}
           <Card aria-label="Recent questions" className={styles.recent}>
             <CardHeader title="Recent questions" />

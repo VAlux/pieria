@@ -36,7 +36,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     const views: [string, string, IconName][] = [
       ['Now', '', 'now'], ['Overview', 'overview', 'overview'], ['Memories', 'memories', 'memories'], ['Documents', 'documents', 'document'], ['Wiki', 'wiki', 'wiki'],
       ['Entity graph', 'graph', 'graph'], ['Recall', 'recall', 'recall'], ['Activity', 'activity', 'activity'],
-      ['Background tasks', 'tasks', 'tasks'], ['Sources', 'sources', 'download'], ['Profiles', 'profiles', 'tree'],
+      ['Background tasks', 'tasks', 'tasks'], ['Sources', 'sources', 'download'], ['Usage', 'usage', 'table'], ['Profiles', 'profiles', 'tree'],
       ['Profile config', 'config', 'config'], ['Models', 'models', 'models'], ['Global config', 'settings', 'global']
     ];
     return [

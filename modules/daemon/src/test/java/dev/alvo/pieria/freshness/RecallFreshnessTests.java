@@ -1,5 +1,6 @@
 package dev.alvo.pieria.freshness;
 
+import dev.alvo.pieria.usage.UsageService;
 import dev.alvo.pieria.api.controller.ProfileController;
 import dev.alvo.pieria.api.conversion.MemoryResponseConverter;
 import dev.alvo.pieria.code.CodeIndexingService;
@@ -81,7 +82,7 @@ class RecallFreshnessTests {
     mvc = MockMvcBuilders.standaloneSetup(new ProfileController(mock(IngestionService.class),
       mock(TraceIngestionService.class), retrieval, mock(ProfileService.class), mock(ProfileStatsService.class), json, tasks,
       new MemoryResponseConverter(), mock(org.springframework.core.convert.converter.Converter.class),
-      new TranscriptParserRegistry(List.of()), mock(AttentionService.class))).build();
+      new TranscriptParserRegistry(List.of()), mock(AttentionService.class), mock(UsageService.class))).build();
   }
 
   @AfterEach void tearDown() {

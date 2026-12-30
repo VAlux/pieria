@@ -113,6 +113,7 @@ export function Sidebar() {
         <NavItem to={url('activity')} icon="activity" label="Activity" active={section === 'activity'} badge={badges.activity} />
         <NavItem to={url('tasks')} icon="tasks" label="Background tasks" active={section === 'tasks'} badge={badges.tasks} />
         <NavItem to={url('sources')} icon="download" label="Sources" active={section === 'sources'} badge={badges.sources} />
+        <NavItem to={url('usage')} icon="table" label="Usage" active={section === 'usage'} />
       </Group>
 
       <Group label="Settings">

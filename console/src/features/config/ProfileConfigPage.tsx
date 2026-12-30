@@ -22,6 +22,7 @@ const SECTIONS: { id: string; title: string; note?: string; open: boolean }[] = 
   { id: 'wiki', title: 'Wiki', open: true },
   { id: 'importance', title: 'Now & importance', open: true },
   { id: 'sleep', title: 'Sleep', open: true },
+  { id: 'usage', title: 'Usage', open: true },
   { id: 'graph', title: 'Graph traversal', open: false },
   { id: 'code-graph', title: 'Code graph', open: false },
   { id: 'rerank', title: 'Reranking', open: false },
@@ -182,6 +183,7 @@ export function ProfileConfigPage() {
           {dirty.includes('importance.priorities') && assessment.data && (
             <span>Saving re-assesses {integer(assessment.data.assessable)} memories in this space and its sub-spaces.</span>
           )}
+          {dirty.includes('usage.enabled') && saved['usage.enabled'] === true && <span>Applying deletes the usage counted so far.</span>}
           {apply.error && <span className={styles.fieldError}>{errorMessage(apply.error)}</span>}
           <span className={styles.grow} />
           <Button size="lg" onClick={() => setDraft(saved)}>Discard</Button>

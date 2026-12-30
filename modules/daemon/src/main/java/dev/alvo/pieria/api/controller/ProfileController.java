@@ -1,5 +1,8 @@
 package dev.alvo.pieria.api.controller;
 
+import dev.alvo.pieria.usage.UsageService;
+import dev.alvo.pieria.api.response.TemporalValidity;
+import jakarta.servlet.http.HttpServletRequest;
 import dev.alvo.pieria.api.request.IngestRequest;
 import dev.alvo.pieria.api.request.ProfileCreateRequest;
 import dev.alvo.pieria.api.request.ProfileUpdateRequest;
@@ -113,6 +116,7 @@ public class ProfileController {
   private final Converter<ExportRow, ExportLineResponse> exportLineConverter;
   private final TranscriptParserRegistry transcriptParsers;
   private final AttentionService attentionService;
+  private final UsageService usageService;
 
   public ProfileController(IngestionService ingestionService,
                            TraceIngestionService traceIngestionService,
@@ -124,7 +128,8 @@ public class ProfileController {
                            Converter<Memory, MemoryResponse> memoryResponseConverter,
                            Converter<ExportRow, ExportLineResponse> exportLineConverter,
                            TranscriptParserRegistry transcriptParsers,
-                           AttentionService attentionService) {
+                           AttentionService attentionService,
+                           UsageService usageService) {
     this.ingestionService = ingestionService;
     this.traceIngestionService = traceIngestionService;
     this.retrievalService = retrievalService;
@@ -136,6 +141,7 @@ public class ProfileController {
     this.exportLineConverter = exportLineConverter;
     this.transcriptParsers = transcriptParsers;
     this.attentionService = attentionService;
+    this.usageService = usageService;
   }
 
   /**
@@ -561,10 +567,12 @@ public class ProfileController {
   }
 
   @GetMapping("/memories/{id}")
-  public MemoryResponse memory(@PathVariable String name, @PathVariable String id) {
+  public MemoryResponse memory(@PathVariable String name, @PathVariable String id, HttpServletRequest http) {
     Memory memory = profileService.get(name, id);
+    var validity = profileService.validity(memory.id(), null);
+    usageService.viewed(name, ContextController.client(http), memory.id(), validity.stream().map(TemporalValidity::revisionId).toList());
     return withSleep(name, List.of(memoryResponseConverter.convert(memory)
-      .withValidity(profileService.validity(memory.id(), null))
+      .withValidity(validity)
       .withAssertions(profileService.revisions(name, memory.id())))).getFirst();
   }
 

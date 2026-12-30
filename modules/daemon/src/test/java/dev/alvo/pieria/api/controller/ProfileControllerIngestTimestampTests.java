@@ -1,5 +1,6 @@
 package dev.alvo.pieria.api.controller;
 
+import dev.alvo.pieria.usage.UsageService;
 import dev.alvo.pieria.importance.AttentionService;
 import dev.alvo.pieria.api.request.IngestRequest;
 import dev.alvo.pieria.api.request.IngestRequest.MessageDto;
@@ -95,6 +96,6 @@ class ProfileControllerIngestTimestampTests {
       mock(RetrievalService.class), mock(ProfileService.class),
       mock(ProfileStatsService.class), JsonMapper.builder().build(), tasks,
       mock(Converter.class), mock(Converter.class), new TranscriptParserRegistry(List.of()),
-      mock(AttentionService.class));
+      mock(AttentionService.class), mock(UsageService.class));
   }
 }

@@ -3,6 +3,7 @@ package dev.alvo.pieria.cli;
 import dev.alvo.pieria.cli.command.assess.AssessCommand;
 import dev.alvo.pieria.cli.command.config.ConfigCommand;
 import dev.alvo.pieria.cli.command.context.ContextCommand;
+import dev.alvo.pieria.cli.command.usage.UsageCommand;
 import dev.alvo.pieria.cli.command.cluster.ClusterCommand;
 import dev.alvo.pieria.cli.command.daemon.DaemonLogsCommand;
 import dev.alvo.pieria.cli.command.daemon.DaemonRestartCommand;
@@ -39,6 +40,7 @@ import picocli.CommandLine.Command;
     McpCommand.class,
     ProfileCommand.class,
     ContextCommand.class,
+    UsageCommand.class,
     ClusterCommand.class,
     OnboardCommand.class,
     SleepCommand.class,

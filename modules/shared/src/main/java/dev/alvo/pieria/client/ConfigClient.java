@@ -34,6 +34,17 @@ public final class ConfigClient {
       DaemonOverrides.class);
   }
 
+  /**
+   * Replaces the space's overrides with those of a config file. Whether the space counts usage stays as it is: that is the
+   * person's choice, and the file may have come with a checkout.
+   */
+  public DaemonOverrides sync(String profile, DaemonOverrides file) {
+    DaemonOverrides.Usage usage = get(profile).usage();
+    boolean counts = usage != null && Boolean.TRUE.equals(usage.enabled());
+    return put(profile, new DaemonOverrides(file.ingestion(), file.retrieval(), file.wiki(), file.sleep(), file.importance(),
+      counts ? usage : null));
+  }
+
   public String toJson(DaemonOverrides overrides) {
     return ConfigCodec.toJson(overrides);
   }

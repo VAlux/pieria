@@ -687,6 +687,15 @@
     "label": "Cluster after sleeping"
   },
   {
+    "key": "usage.enabled",
+    "scope": "profile",
+    "section": "usage",
+    "tier": "live",
+    "kind": "bool",
+    "label": "Count how memories are used",
+    "hint": "Kept on this machine for 30 days, without any text. Switching it off deletes what was counted."
+  },
+  {
     "key": "importance.priorities",
     "scope": "profile",
     "section": "importance",

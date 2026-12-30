@@ -73,7 +73,7 @@ public final class ConfigSyncCommand implements Callable<Integer> {
       return daemonDown(url);
     }
     try {
-      var effective = new ConfigClient(url, BuildInfo.clientIdentity()).put(resolvedProfile, config.pieria());
+      var effective = new ConfigClient(url, BuildInfo.clientIdentity()).sync(resolvedProfile, config.pieria());
       log.info("Synced config overrides to profile '{}'. Effective config:", resolvedProfile);
       log.info("{}", ConfigCodec.toJson(effective));
       return 0;

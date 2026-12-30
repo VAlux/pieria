@@ -82,7 +82,7 @@ public class ProfileConfigService {
         retrieval.rerankSnippetChars(),
         retrieval.rerankTimeoutMs(),
         retrieval.harvestedWeight()), resolved.wiki().overrides(), resolved.sleep().overrides(),
-      resolved.importance().overrides());
+      resolved.importance().overrides(), new DaemonOverrides.Usage(resolved.usage()));
   }
 
   /**

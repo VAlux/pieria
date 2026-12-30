@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import tools.jackson.core.JsonParser;
@@ -30,6 +31,7 @@ import java.util.TreeSet;
  *                   whenever the window loses text, as on compaction
  * @param worktree   an opaque id of the checkout the caller works in, if it knows one
  * @param subagent   the subagent asking, if it is one
+ * @param usage      asks for a receipt, if the space counts how its memories are used; null asks for none
  * @param work       the command, module and failure at hand; null leaves remedies to ordinary search
  */
 public record ContextRequest(
@@ -44,7 +46,8 @@ public record ContextRequest(
   @Size(max = MAX_ID) String generation,
   @Size(max = MAX_ID) String worktree,
   @Size(max = MAX_ID) String subagent,
-  @Valid Work work) {
+  @Valid Work work,
+  @Valid Usage usage) {
 
   public static final int DEFAULT_BUDGET = 1500;
   public static final int MAX_BUDGET = 16384;
@@ -83,10 +86,23 @@ public record ContextRequest(
     }
   }
 
+  /**
+   * A client that confirms the handoff and may report what it did with the pieces.
+   *
+   * @param run     an opaque random name for the caller's current run, so repeated deliveries count once
+   * @param reports which of {@code mentioned} and {@code applied} the client reports when they happen
+   */
+  public record Usage(@Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String run,
+                      @Size(max = 2) List<@NotNull @Pattern(regexp = "mentioned|applied") String> reports) {
+    public Usage {
+      reports = reports == null ? List.of() : reports;
+    }
+  }
+
   /** A request that keeps no delivery history. */
   public ContextRequest(String query, Integer tokenBudget, String asOf, String knownAsOf,
                         List<String> includeSources, List<String> excludeSources) {
-    this(query, tokenBudget, asOf, knownAsOf, includeSources, excludeSources, null, null, null, null, null, null);
+    this(query, tokenBudget, asOf, knownAsOf, includeSources, excludeSources, null, null, null, null, null, null, null);
   }
 
   public ContextRequest {

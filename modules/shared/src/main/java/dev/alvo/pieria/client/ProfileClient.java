@@ -1,5 +1,7 @@
 package dev.alvo.pieria.client;
 
+import dev.alvo.pieria.api.response.UsageResponse;
+import dev.alvo.pieria.api.request.UsageReportRequest;
 import dev.alvo.pieria.api.request.AuditListRequest;
 import dev.alvo.pieria.api.request.ContextRequest;
 import dev.alvo.pieria.api.request.IngestRequest;
@@ -102,6 +104,16 @@ public final class ProfileClient {
     String path = profile(name) + "/context/deliveries/" + DaemonTransport.segment(deliveryId);
     if (delivered) transport.postEmpty(path + "/ack", Duration.ofSeconds(5));
     else transport.delete(path, Duration.ofSeconds(5));
+  }
+
+  /** What clients did with the space's memories; {@code enabled} is false while the space does not count it. */
+  public UsageResponse usage(String name, int days) {
+    return transport.parse(transport.get(profile(name) + "/usage?days=" + days, Duration.ofSeconds(15)), UsageResponse.class);
+  }
+
+  /** Reports what was done with pieces of a settled context. Repeating a report changes nothing. */
+  public void reportUsage(String name, UsageReportRequest request) {
+    transport.post(profile(name) + "/usage/events", request, Duration.ofSeconds(5));
   }
 
   public ContextResponse expandContext(String name, ContextRequest.Expand request) {
