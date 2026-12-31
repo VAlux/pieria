@@ -4,6 +4,8 @@ Design proposal 09 of 9 · 2026-12-25 · [Series and shared rules](../../roadmap
 
 Optional developer integration using [01](2026-12-25-01-context-budget-design.md), [03](2026-12-25-03-session-delivery-design.md), [04](2026-12-25-04-knowledge-freshness-design.md) and [06](2026-12-25-06-trace-applicability-design.md). Measure with [05](2026-12-25-05-context-evaluation-design.md) and optional [08](2026-12-25-08-memory-usage-design.md).
 
+> **Implemented** on 2026-12-31; [file context](../../roadmap/shipped/file-context.md) describes the result and its limits.
+
 ## User outcome
 
 An agent starts working on `TemporalExtractor.java`. The relevant decision explains why a

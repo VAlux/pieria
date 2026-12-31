@@ -1,11 +1,13 @@
 package dev.alvo.pieria.cli.command.harness;
 
+import dev.alvo.pieria.cli.command.filecontext.FileContextDisableCommand;
 import dev.alvo.pieria.cli.log.Logger;
 import dev.alvo.pieria.cli.modules.harness.HarnessInstaller;
 import dev.alvo.pieria.cli.modules.harness.HarnessRegistry;
 import dev.alvo.pieria.cli.modules.harness.Scope;
 import dev.alvo.pieria.cli.modules.harness.WiringContext;
 import dev.alvo.pieria.cli.modules.harness.WiringContextFactory;
+import dev.alvo.pieria.cli.modules.hook.HarnessHookSpec;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -52,6 +54,10 @@ public final class HarnessUninstallCommand implements Callable<Integer> {
       dryRun ? " [dry-run]" : "");
     try {
       installer.uninstall(ctx);
+      if (!user && !dryRun && installer.id().equals(HarnessHookSpec.CLAUDE_CODE.id())
+        && FileContextDisableCommand.disable(ctx.projectDir(), log)) {
+        log.info("File context is off here too.");
+      }
     } catch (IOException e) {
       log.error("Failed to unwire {}: {}", installer.id(), e.getMessage());
       return 1;

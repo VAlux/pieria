@@ -18,9 +18,14 @@ public final class Worktree {
    * where the main one has a directory, so each gets its own id even though they share a repository.
    */
   public static Optional<String> id(Path dir) {
+    return root(dir).map(root -> Hash.hash128(root.toString()));
+  }
+
+  /** The real path of the Git worktree holding {@code dir}, or empty outside one. */
+  public static Optional<Path> root(Path dir) {
     try {
       for (Path at = dir.toRealPath(); at != null; at = at.getParent()) {
-        if (Files.exists(at.resolve(".git"))) return Optional.of(Hash.hash128(at.toString()));
+        if (Files.exists(at.resolve(".git"))) return Optional.of(at);
       }
     } catch (IOException e) {
       // An unreadable directory has no known worktree.

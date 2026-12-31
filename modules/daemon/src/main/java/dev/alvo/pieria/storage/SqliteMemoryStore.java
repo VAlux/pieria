@@ -13,6 +13,7 @@ import dev.alvo.pieria.domain.ContentId;
 import dev.alvo.pieria.domain.ExportRow;
 import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.freshness.Dependency;
+import dev.alvo.pieria.domain.freshness.FolderLink;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.error.NotFoundException;
 import dev.alvo.pieria.domain.graph.Edge;
@@ -641,6 +642,30 @@ public class SqliteMemoryStore implements MemoryStore {
   }
 
   @Override
+  public List<PathMatch> memoriesAtPaths(String profileId, String repository, Collection<String> paths, TemporalSnapshot snapshot, int limit) {
+    return new SqlitePathLinkStore(jdbc).matching(profileId, repository, paths, snapshot, alias -> "1" + sourceClause(alias), limit);
+  }
+
+  @Override
+  public List<FolderLink> folderLinks(String profileId, String memoryId, TemporalSnapshot snapshot) {
+    return new SqlitePathLinkStore(jdbc).ofMemory(profileId, memoryId, snapshot, alias -> "1" + sourceClause(alias));
+  }
+
+  @Override
+  @Transactional
+  public FolderLink.Attached attachFolder(String profileId, String memoryId, String revisionId, String repository, String path) {
+    lockWriter();
+    return new SqlitePathLinkStore(jdbc).attach(profileId, memoryId, revisionId, repository, path);
+  }
+
+  @Override
+  @Transactional
+  public void detachFolder(String profileId, String id) {
+    lockWriter();
+    new SqlitePathLinkStore(jdbc).detach(profileId, id);
+  }
+
+  @Override
   public List<Dependency> dependencies(String profileId, TemporalSnapshot snapshot) {
     return new SqliteDependencyStore(jdbc).all(profileId, snapshot, dependencyReader());
   }
@@ -1001,6 +1026,7 @@ public class SqliteMemoryStore implements MemoryStore {
   public void deleteProfile(String profileId) {
     new SqliteDisputeStore(jdbc).deleteProfile(profileId);
     new SqliteDependencyStore(jdbc).deleteProfile(profileId);
+    new SqlitePathLinkStore(jdbc).deleteProfile(profileId);
     new SqliteSourceChangeStore(jdbc).deleteProfile(profileId);
     new SqliteUsageStore(jdbc).stop(profileId);
     new dev.alvo.pieria.cluster.SqliteClusterStore(jdbc,this).deleteProfile(profileId);
@@ -2009,6 +2035,7 @@ public class SqliteMemoryStore implements MemoryStore {
       deleteEmbedding(memoryId);
       new SqliteImportanceStore(jdbc).deleteForMemory(memoryId);
       new SqliteDependencyStore(jdbc).forget(memoryId);
+      new SqlitePathLinkStore(jdbc).forget(memoryId);
       new SqliteSourceChangeStore(jdbc).forget(memoryId);
       new SqliteUsageStore(jdbc).forget(memoryId);
       for (String synthesis : new SqliteDisputeStore(jdbc).forget(memoryId)) {

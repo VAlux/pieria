@@ -10,6 +10,7 @@ import dev.alvo.pieria.domain.ExportRow;
 import dev.alvo.pieria.domain.error.ConflictException;
 import dev.alvo.pieria.domain.dispute.Dispute;
 import dev.alvo.pieria.domain.freshness.Dependency;
+import dev.alvo.pieria.domain.freshness.FolderLink;
 import dev.alvo.pieria.domain.graph.Edge;
 import dev.alvo.pieria.domain.graph.Entity;
 import dev.alvo.pieria.domain.graph.GraphCounts;
@@ -1119,6 +1120,35 @@ public interface MemoryStore {
    */
   default boolean supportsRemedy(String profileId, String commandSignature, String failed, String succeeded, TemporalSnapshot snapshot) {
     return false;
+  }
+
+  /** A memory a person tied to a place in the code. {@code depth} is {@link #FILE}, or how deep the nearest folder is. */
+  record PathMatch(String memoryId, int depth) {
+    public static final int FILE = Integer.MAX_VALUE;
+  }
+
+  /**
+   * The profile's own memories tied to any of {@code paths}, or to a folder that holds one, nearest place first and each
+   * once. Reads only indexed rows: no model and no file.
+   *
+   * @throws IllegalArgumentException when {@code repository} is null and the matches lie in several checkouts
+   */
+  default List<PathMatch> memoriesAtPaths(String profileId, String repository, Collection<String> paths, TemporalSnapshot snapshot, int limit) {
+    return List.of();
+  }
+
+  /** The folders {@code memoryId} is tied to at {@code snapshot}. */
+  default List<FolderLink> folderLinks(String profileId, String memoryId, TemporalSnapshot snapshot) {
+    return List.of();
+  }
+
+  /** Ties a revision that holds now to a folder with indexed files. {@code repository} null means the only checkout with it. */
+  default FolderLink.Attached attachFolder(String profileId, String memoryId, String revisionId, String repository, String path) {
+    throw new UnsupportedOperationException("attachFolder(...) not implemented");
+  }
+
+  default void detachFolder(String profileId, String id) {
+    throw new UnsupportedOperationException("detachFolder(...) not implemented");
   }
 
   /** The profile's own dependencies whose claim and target are both readable at {@code snapshot}, oldest first. */

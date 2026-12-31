@@ -26,6 +26,7 @@ import dev.alvo.pieria.retrieval.ContextRenderer.Unit;
 import dev.alvo.pieria.retrieval.ContextRenderer.Warning;
 import dev.alvo.pieria.storage.CodeIndexStore;
 import dev.alvo.pieria.storage.MemoryStore;
+import dev.alvo.pieria.storage.MemoryStore.PathMatch;
 import dev.alvo.pieria.usage.UsageService;
 import dev.alvo.pieria.usage.UsageService.Piece;
 import org.springframework.stereotype.Service;
@@ -40,11 +41,13 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 public class ContextService {
   /** Advice nobody asked for by name must stay short, however many remedies fit. */
   private static final int MAX_REMEDIES = 2;
+  private static final int MAX_LINKED = 32;
 
   private final MemoryStore store;
   private final CodeIndexStore codeIndex;
@@ -72,21 +75,34 @@ public class ContextService {
     if (unseen && (blank(request.sessionId()) || blank(request.generation()))) {
       throw new IllegalArgumentException("unseen delivery requires a sessionId and a generation");
     }
-    var filter = SourceFilter.of(request.includeSources(), request.excludeSources());
-    var evidence = retrieval.contextEvidence(name, request.query(), request.asOf(), request.knownAsOf(), filter,
-      (scope, at) -> unseen ? deliveries.held(window(request, client, filter, scope, at)) : 0);
+    List<String> paths = request.paths() == null ? List.of() : request.paths();
+    boolean file = ContextRequest.FILE_MODE.equals(request.mode());
+    requirePlaces(request, paths, file);
+    var filter = file ? SourceFilter.OWN_ONLY : SourceFilter.of(request.includeSources(), request.excludeSources());
+    var evidence = blank(request.query()) ? withoutSearch(name, request, file)
+      : retrieval.contextEvidence(name, request.query(), request.asOf(), request.knownAsOf(), filter,
+        (scope, at) -> unseen ? deliveries.held(window(request, client, filter, scope, at)) : 0);
     var snapshot = evidence.result().snapshot();
-    var terms = ContextUnits.terms(request.query());
+    var terms = ContextUnits.terms(request.query() == null ? "" : request.query());
     var owners = new HashMap<String, Scope>();
     List<Unit> units = new ArrayList<>();
-    var ids = evidence.result().candidates().stream().map(c -> c.memory().id()).toList();
+    var linked = paths.isEmpty() || evidence.scope() == null ? List.<PathMatch>of() : store.atSourceFilter(filter,
+      () -> store.memoriesAtPaths(evidence.scope().primaryId(), request.repositoryId(), paths, snapshot, MAX_LINKED));
+    var found = linked.stream().map(PathMatch::memoryId).collect(Collectors.toSet());
+    var ids = Stream.concat(linked.stream().map(PathMatch::memoryId), evidence.result().candidates().stream().map(c -> c.memory().id()))
+      .distinct().toList();
     var disputes = store.atSourceFilter(filter, () -> store.openDisputes(ids, snapshot));
     var dependencies = store.atSourceFilter(filter, () -> store.dependenciesOf(ids, snapshot));
-    if (request.work() != null && evidence.scope() != null) {
-      units.addAll(remedies(new Scope(evidence.scope().primaryId(), evidence.scope().primaryId(), name, !evidence.scope().isSingle(),
-        snapshot, filter), request.work(), ids));
+    if (evidence.scope() != null) {
+      var own = new Scope(evidence.scope().primaryId(), evidence.scope().primaryId(), name, !evidence.scope().isSingle(), snapshot, filter);
+      Function<Boolean, List<Unit>> at = exact -> linked.stream().filter(match -> (match.depth() == PathMatch.FILE) == exact)
+        .flatMap(match -> linked(own, match, request.work() != null, disputes, dependencies).stream()).toList();
+      units.addAll(at.apply(true));
+      if (request.work() != null) units.addAll(remedies(own, request.work(), ids));
+      units.addAll(at.apply(false));
     }
     for (var candidate : evidence.result().candidates()) {
+      if (found.contains(candidate.memory().id())) continue;
       String owner = candidate.ownerProfile() == null ? name : candidate.ownerProfile();
       Scope scope = owners.computeIfAbsent(owner, key -> store.findProfile(key)
         .filter(profile -> evidence.scope().contains(profile.id()))
@@ -117,6 +133,31 @@ public class ContextService {
     }
     var response = deliveries.deliver(window(request, client, filter, evidence.scope(), snapshot), units, pack);
     return response.deliveryId() == null ? response : measured(request, client, evidence.scope(), units, last[0], response);
+  }
+
+  private static void requirePlaces(ContextRequest request, List<String> paths, boolean file) {
+    if (blank(request.query()) && paths.isEmpty()) throw new IllegalArgumentException("a query or at least one path is required");
+    if (request.repositoryId() != null && paths.isEmpty()) throw new IllegalArgumentException("repositoryId says where paths are, and none is given");
+    if (file && (paths.isEmpty() || request.repositoryId() == null || !blank(request.query()) || request.includeSources() != null
+      || request.excludeSources() != null)) {
+      throw new IllegalArgumentException("file mode takes paths and a repositoryId, and no query or source filter");
+    }
+  }
+
+  /** A read at one snapshot in which only links can find anything, so nothing is embedded. File mode stays in the named profile. */
+  private RetrievalService.ScopedResult withoutSearch(String name, ContextRequest request, boolean file) {
+    var snapshot = store.temporalSnapshot(request.asOf(), request.knownAsOf());
+    var scope = store.findProfile(name).map(profile -> file ? ProfileScope.single(profile.id())
+      : new ProfileScope(profile.id(), store.profileSubtree(profile.id()))).orElse(null);
+    return new RetrievalService.ScopedResult(new RecallResult(null, List.of(), List.of(), List.of(), null, snapshot), scope);
+  }
+
+  /** What a person tied to the caller's paths, whole and in its own order. With the work known, a remedy must fit that instead. */
+  private List<Unit> linked(Scope scope, PathMatch match, boolean work, List<Dispute.Notice> disputes, List<Dependency> dependencies) {
+    var validity = store.selectedValidity(match.memoryId(), scope.snapshot());
+    if (validity.isEmpty() || work && TraceApplicability.parse(validity.getFirst().sourcePayload()).isPresent()) return List.of();
+    return store.findMemory(scope.ownerId(), match.memoryId()).map(memory -> units(scope, memory, validity,
+      match.depth() == PathMatch.FILE ? "linked_file" : "linked_folder", disputes, dependencies)).orElse(List.of());
   }
 
   /**

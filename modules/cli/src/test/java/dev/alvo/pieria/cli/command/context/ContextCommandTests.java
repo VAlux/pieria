@@ -139,4 +139,69 @@ class ContextCommandTests {
     }
     assertThat(cli.execute("context", "--profile", "work", "--run", "run-0001", "why")).isEqualTo(2);
   }
+
+  private static final String REPOSITORY = "0123456789abcdef0123456789abcdef";
+
+  private record Ran(int exit, String out, String err) {
+  }
+
+  private static Ran places(StubDaemon daemon, Path root, Path from, String... extra) {
+    daemon.stub("/context", 200, CLAIMED.replace(",\"deliveryId\":\"d1\"", "")).stub("/code/repositories", 200,
+      "{\"repositories\":[{\"repositoryId\":\"" + REPOSITORY + "\",\"root\":\"" + root + "\"}]}");
+    var args = new ArrayList<>(List.of("context", "--profile", "work", "--daemon-url", daemon.baseUrl(), "--project-dir", from.toString()));
+    args.addAll(List.of(extra));
+    StringWriter out = new StringWriter(), err = new StringWriter();
+    int exit = new CommandLine(new PieriaCli()).setOut(new PrintWriter(out)).setErr(new PrintWriter(err)).execute(args.toArray(String[]::new));
+    return new Ran(exit, out.toString(), err.toString());
+  }
+
+  @Test
+  void pathsAreSentAsTheCheckoutKnowsThem(@TempDir Path temp) throws IOException {
+    Path root = Files.createDirectory(temp.resolve("repo")).toRealPath();
+    Path nested = Files.createDirectories(root.resolve("app/my src"));
+    Path outside = Files.writeString(temp.resolve("secret.txt"), "");
+    Files.createSymbolicLink(nested.resolve("escape"), outside);
+    try (var daemon = StubDaemon.start()) {
+      assertThat(places(daemon, root, nested, "--path", "New.java", "--path", "..").exit()).isZero();
+      assertThat(daemon.lastRequestTo("/context").body())
+        .contains("\"paths\":[\"app/my src/New.java\",\"app\"]", "\"repositoryId\":\"" + REPOSITORY + "\"").doesNotContain("query", "mode");
+      assertThat(places(daemon, root, nested, "why", "--path", "New.java").exit()).isZero();
+      assertThat(daemon.lastRequestTo("/context").body()).contains("\"query\":\"why\"");
+      int before = daemon.requests().size();
+      for (String path : List.of("../../../secret.txt", "escape", outside.toString(), root.toString())) {
+        Ran ran = places(daemon, root, nested, "--path", path);
+        assertThat(ran.exit()).as(path).isEqualTo(2);
+        assertThat(ran.err()).contains("is not inside");
+      }
+      assertThat(daemon.requests().subList(before, daemon.requests().size())).noneMatch(r -> r.path().endsWith("/context"));
+      assertThat(places(daemon, root, nested, "--expand", "h", "--path", "x").exit()).isEqualTo(2);
+      assertThat(places(daemon, root, nested, "why", "--repository", REPOSITORY).exit()).isEqualTo(2);
+    }
+  }
+
+  @Test
+  void changedMeansTrackedFilesThatDifferFromTheLastCommit(@TempDir Path temp) throws Exception {
+    Path root = temp.toRealPath();
+    Files.writeString(root.resolve("a b.txt"), "one");
+    Files.writeString(root.resolve("same.txt"), "one");
+    git(root, "init", "-q");
+    git(root, "add", ".");
+    git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "x");
+    Files.writeString(root.resolve("untracked.txt"), "one");
+    try (var daemon = StubDaemon.start()) {
+      Ran clean = places(daemon, root, root, "--changed");
+      assertThat(clean.exit()).isZero();
+      assertThat(clean.err()).contains("No tracked file has changed");
+      assertThat(daemon.lastRequestTo("/context")).isNull();
+      Files.writeString(root.resolve("a b.txt"), "two");
+      assertThat(places(daemon, root, root, "--changed").exit()).isZero();
+      assertThat(daemon.lastRequestTo("/context").body()).contains("\"paths\":[\"a b.txt\"]").doesNotContain("two");
+    }
+  }
+
+  private static void git(Path root, String... args) throws Exception {
+    var command = new ArrayList<>(List.of("git", "-C", root.toString()));
+    command.addAll(List.of(args));
+    assertThat(new ProcessBuilder(command).inheritIO().start().waitFor()).isZero();
+  }
 }

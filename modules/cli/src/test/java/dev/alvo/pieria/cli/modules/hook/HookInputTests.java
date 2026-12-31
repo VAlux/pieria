@@ -66,7 +66,7 @@ class HookInputTests {
     assertThat(HookInput.readLenient(stream("[]"))).isEqualTo(HookInput.EMPTY);
     assertThat(HookInput.readLenient(stream(""))).isEqualTo(HookInput.EMPTY);
     assertThat(HookInput.readLenient(stream("{\"session_id\":\"s1\"}")))
-      .isEqualTo(new HookInput("s1", null, null, null, null, null, null, null));
+      .isEqualTo(new HookInput("s1", null, null, null, null, null, null, null, null, null));
   }
 
   @Test

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import dev.alvo.pieria.api.response.MemoryOrigin;
 import dev.alvo.pieria.tools.CommandScope;
 import dev.alvo.pieria.tools.CommandSignature;
+import dev.alvo.pieria.tools.RepoPath;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -25,6 +26,7 @@ import java.util.TreeSet;
 /**
  * A bounded evidence request. The token budget applies to the complete rendered text.
  *
+ * @param query      what to look for. It may be left out when {@code paths} are given
  * @param delivery   {@code unseen} leaves out what this context window already received; null means {@code all}
  * @param sessionId  the caller's session, required with {@code unseen}
  * @param generation the caller's id for the current context window, required with {@code unseen}. It must change
@@ -33,9 +35,12 @@ import java.util.TreeSet;
  * @param subagent   the subagent asking, if it is one
  * @param usage      asks for a receipt, if the space counts how its memories are used; null asks for none
  * @param work       the command, module and failure at hand; null leaves remedies to ordinary search
+ * @param repositoryId the checkout {@code paths} belong to; needed when several hold a match
+ * @param paths      repository-relative files or folders in scope. What a person tied to them comes first
+ * @param mode       {@code file} is for automatic calls: only {@code paths}, only the profile's own memories, no model
  */
 public record ContextRequest(
-  @NotBlank String query,
+  String query,
   @JsonDeserialize(using = Budget.class) @Min(1) @Max(MAX_BUDGET) Integer tokenBudget,
   String asOf,
   String knownAsOf,
@@ -47,10 +52,16 @@ public record ContextRequest(
   @Size(max = MAX_ID) String worktree,
   @Size(max = MAX_ID) String subagent,
   @Valid Work work,
-  @Valid Usage usage) {
+  @Valid Usage usage,
+  @Pattern(regexp = REPOSITORY_REGEX) String repositoryId,
+  @Size(max = MAX_PATHS) List<@NotBlank @Size(max = RepoPath.MAX_LENGTH) @Pattern(regexp = RepoPath.REGEX) String> paths,
+  @Pattern(regexp = FILE_MODE) String mode) {
 
   public static final int DEFAULT_BUDGET = 1500;
   public static final int MAX_BUDGET = 16384;
+  public static final int MAX_PATHS = 20;
+  public static final String FILE_MODE = "file";
+  static final String REPOSITORY_REGEX = "[0-9a-f-]{32,36}";
   static final String ROLE_REGEX = "[a-z][a-z0-9-]{0,31}";
   private static final int MAX_ID = 256;
 
@@ -102,7 +113,7 @@ public record ContextRequest(
   /** A request that keeps no delivery history. */
   public ContextRequest(String query, Integer tokenBudget, String asOf, String knownAsOf,
                         List<String> includeSources, List<String> excludeSources) {
-    this(query, tokenBudget, asOf, knownAsOf, includeSources, excludeSources, null, null, null, null, null, null, null);
+    this(query, tokenBudget, asOf, knownAsOf, includeSources, excludeSources, null, null, null, null, null, null, null, null, null, null);
   }
 
   public ContextRequest {

@@ -4,6 +4,7 @@ import dev.alvo.pieria.code.CodeParser.ParseResult;
 import dev.alvo.pieria.code.CodeParser.ParsedEdge;
 import dev.alvo.pieria.code.CodeParser.ParsedSymbol;
 import dev.alvo.pieria.domain.ContentId;
+import dev.alvo.pieria.domain.code.CodeCheckout;
 import dev.alvo.pieria.domain.code.CodeEdge;
 import dev.alvo.pieria.domain.code.CodeFile;
 import dev.alvo.pieria.domain.code.CodeModule;
@@ -212,6 +213,11 @@ public class CodeIndexingService {
       }
     }
     return lines;
+  }
+
+  /** The checkouts {@code profileName} scanned; none for a profile that does not exist. */
+  public List<CodeCheckout> checkouts(String profileName) {
+    return store.findProfile(profileName).map(profile -> codeStore.checkouts(profile.id())).orElse(List.of());
   }
 
   /**

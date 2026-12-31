@@ -31,7 +31,7 @@ session that says nothing repeats nothing. Coverage and cost have to be read tog
 
 ## What shipped
 
-- **Corpus:** 58 scenarios in six categories (code decisions, documents, schedules, competing sources, sessions, trace remedies),
+- **Corpus:** 63 scenarios in seven categories (code decisions, documents, schedules, competing sources, sessions, trace remedies, file context),
   each with development and held-out cases. A family of related scenarios stays in one partition.
 - **`./gradlew :eval:contextEval`:** a JSON report and a self-contained page with rates and their counts, lost
   facts with a reason, and changed answers before and after. `--latency` and `--cold` time requests separately;
@@ -43,7 +43,7 @@ session that says nothing repeats nothing. Coverage and cost have to be read tog
 
 ## First frozen result
 
-Before the trace remedies were added; their cases changed no earlier one.
+Before the trace remedies and file context were added; their cases changed no earlier one.
 
 Qualified recall, with the whole-memory prefix beside it. The prefix covers only questions outside sessions, so
 its denominator is smaller.

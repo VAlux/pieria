@@ -1,0 +1,280 @@
+{
+  "version": 1,
+  "category": "file-context",
+  "scenarios": [
+    {
+      "id": "paths-file-only",
+      "partition": "dev",
+      "about": "A decision tied to a file is found by the path alone; a similar one that is not tied stays out.",
+      "steps": [
+        {
+          "op": "code",
+          "path": "src/clock/Clock.java",
+          "content": "class Clock { }"
+        },
+        {
+          "op": "remember",
+          "as": "utc",
+          "content": "Every timestamp is written in UTC, because the exports are merged across offices."
+        },
+        {
+          "op": "remember",
+          "as": "locale",
+          "content": "Timestamps on the screen follow the reader's own locale."
+        },
+        {
+          "op": "link",
+          "memory": "utc",
+          "target": "src/clock/Clock.java"
+        },
+        {
+          "op": "query",
+          "paths": [
+            "src/clock/Clock.java"
+          ],
+          "required": [
+            {
+              "revision": "utc",
+              "spans": [
+                "written in UTC"
+              ]
+            }
+          ],
+          "forbiddenRevisions": [
+            "locale"
+          ]
+        },
+        {
+          "op": "query",
+          "paths": [
+            "src/clock/Calendar.java"
+          ],
+          "expect": "no_match"
+        }
+      ]
+    },
+    {
+      "id": "paths-nearest-folder",
+      "partition": "dev",
+      "about": "Folders apply to every file below them, and only by whole folder names.",
+      "steps": [
+        {
+          "op": "code",
+          "path": "billing/tax/Rates.java",
+          "content": "class Rates { }"
+        },
+        {
+          "op": "remember",
+          "as": "money",
+          "content": "Amounts in billing are integers in cents, never floating point."
+        },
+        {
+          "op": "remember",
+          "as": "rates",
+          "content": "Tax rates are read from the yearly table and are never typed into code."
+        },
+        {
+          "op": "folder",
+          "memory": "money",
+          "path": "billing"
+        },
+        {
+          "op": "folder",
+          "memory": "rates",
+          "path": "billing/tax"
+        },
+        {
+          "op": "query",
+          "paths": [
+            "billing/tax/New.java"
+          ],
+          "required": [
+            {
+              "revision": "money",
+              "spans": [
+                "integers in cents"
+              ]
+            },
+            {
+              "revision": "rates",
+              "spans": [
+                "yearly table"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "query",
+          "paths": [
+            "billing/taxes/New.java"
+          ],
+          "required": [
+            {
+              "revision": "money",
+              "spans": [
+                "integers in cents"
+              ]
+            }
+          ],
+          "forbiddenRevisions": [
+            "rates"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paths-with-question",
+      "partition": "dev",
+      "about": "Paths add what is tied to them to an ordinary question.",
+      "steps": [
+        {
+          "op": "code",
+          "path": "mail/Sender.java",
+          "content": "class Sender { }"
+        },
+        {
+          "op": "remember",
+          "as": "retry",
+          "content": "Outgoing mail is retried for two days before the sender is told."
+        },
+        {
+          "op": "remember",
+          "as": "plain",
+          "content": "Messages leave as plain text, because one large customer strips HTML."
+        },
+        {
+          "op": "link",
+          "memory": "plain",
+          "target": "mail/Sender.java"
+        },
+        {
+          "op": "query",
+          "query": "How long is outgoing mail retried?",
+          "paths": [
+            "mail/Sender.java"
+          ],
+          "required": [
+            {
+              "revision": "retry",
+              "spans": [
+                "two days"
+              ]
+            },
+            {
+              "revision": "plain",
+              "spans": [
+                "plain text"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paths-revised-decision",
+      "partition": "held-out",
+      "about": "A correction ends a link, and the earlier view keeps it.",
+      "steps": [
+        {
+          "op": "code",
+          "path": "store/Pool.java",
+          "content": "class Pool { }"
+        },
+        {
+          "op": "remember",
+          "as": "eight",
+          "content": "The pool keeps eight connections, one per worker."
+        },
+        {
+          "op": "link",
+          "memory": "eight",
+          "target": "store/Pool.java"
+        },
+        {
+          "op": "mark",
+          "as": "before"
+        },
+        {
+          "op": "revise",
+          "memory": "eight",
+          "content": "The pool keeps twelve connections since the workers were split.",
+          "as": "twelve"
+        },
+        {
+          "op": "query",
+          "paths": [
+            "store/Pool.java"
+          ],
+          "expect": "no_match"
+        },
+        {
+          "op": "query",
+          "paths": [
+            "store/Pool.java"
+          ],
+          "knownAsOf": "@before",
+          "required": [
+            {
+              "revision": "eight",
+              "spans": [
+                "eight connections"
+              ]
+            }
+          ],
+          "forbiddenRevisions": [
+            "twelve"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paths-changed-file",
+      "partition": "held-out",
+      "about": "A decision tied to a file that has changed since is offered with its warning.",
+      "steps": [
+        {
+          "op": "code",
+          "path": "auth/Token.java",
+          "content": "class Token { int hours = 1; }"
+        },
+        {
+          "op": "remember",
+          "as": "hour",
+          "content": "Tokens live for one hour, as the auditors asked."
+        },
+        {
+          "op": "link",
+          "memory": "hour",
+          "target": "auth/Token.java"
+        },
+        {
+          "op": "code",
+          "path": "auth/Token.java",
+          "content": "class Token { int hours = 8; }"
+        },
+        {
+          "op": "query",
+          "paths": [
+            "auth/Token.java"
+          ],
+          "required": [
+            {
+              "revision": "hour",
+              "spans": [
+                "one hour"
+              ]
+            }
+          ],
+          "notices": [
+            {
+              "kind": "freshness",
+              "claim": "hour",
+              "target": "auth/Token.java",
+              "says": "changed"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

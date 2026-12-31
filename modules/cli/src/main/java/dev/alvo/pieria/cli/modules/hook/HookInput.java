@@ -11,6 +11,9 @@ import java.nio.file.Path;
  * The common fields a harness sends as one JSON object on a command hook's stdin. Claude Code and
  * Codex use the same field names ({@code session_id}, {@code transcript_path}), so one reader serves
  * both — neither exports the transcript path through the environment.
+ *
+ * @param cwd     where the session works when the event fires
+ * @param agentId the subagent whose event this is, or null in the main conversation
  */
 public record HookInput(String sessionId,
                         Path transcriptPath,
@@ -19,10 +22,12 @@ public record HookInput(String sessionId,
                         String toolInput,
                         String toolResponse,
                         String error,
-                        Integer exitCode) {
+                        Integer exitCode,
+                        String cwd,
+                        String agentId) {
 
   /** No payload: every field unset, so callers fall back to the environment. */
-  public static final HookInput EMPTY = new HookInput(null, null, null, null, null, null, null, null);
+  public static final HookInput EMPTY = new HookInput(null, null, null, null, null, null, null, null, null, null);
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
@@ -49,7 +54,9 @@ public record HookInput(String sessionId,
       raw(root, "tool_input"),
       raw(root, "tool_response"),
       text(root, "error"),
-      exitCode(root.get("tool_response")));
+      exitCode(root.get("tool_response")),
+      text(root, "cwd"),
+      text(root, "agent_id"));
   }
 
   /**

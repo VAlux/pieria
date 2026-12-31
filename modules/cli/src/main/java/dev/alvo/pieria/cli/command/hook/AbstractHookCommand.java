@@ -41,6 +41,10 @@ abstract class AbstractHookCommand implements Callable<Integer> {
   /** A short tag for diagnostics, e.g. {@code pieria/claude-code-stop}. */
   protected abstract String label();
 
+  /** Called after the text went to stdout, and {@code printed} says whether it did. */
+  protected void handedOver(boolean printed) {
+  }
+
   @Override
   public final Integer call() {
     try {
@@ -49,6 +53,8 @@ abstract class AbstractHookCommand implements Callable<Integer> {
         case HookOutcome.Ok ok -> {
           if (!ok.stdout().isEmpty()) {
             System.out.print(ok.stdout().endsWith("\n") ? ok.stdout() : ok.stdout() + "\n");
+            System.out.flush();
+            handedOver(!System.out.checkError());
           }
         }
         case HookOutcome.Skipped skipped -> log.error("[{}] {}", label(), skipped.reason());

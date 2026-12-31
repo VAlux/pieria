@@ -12,6 +12,7 @@ import dev.alvo.pieria.api.request.RememberRequest;
 import dev.alvo.pieria.api.request.RevisionRequest;
 import dev.alvo.pieria.api.response.AuditEventDetail;
 import dev.alvo.pieria.api.response.AuditListResponse;
+import dev.alvo.pieria.api.response.CodeRepositoriesResponse;
 import dev.alvo.pieria.api.response.ContextResponse;
 import dev.alvo.pieria.api.response.IngestResponse;
 import dev.alvo.pieria.api.response.MemoryListResponse;
@@ -92,8 +93,17 @@ public final class ProfileClient {
   }
 
   public ContextResponse context(String name, ContextRequest request) {
-    return transport.parse(transport.post(profile(name) + "/context", request, Duration.ofSeconds(60)),
-      ContextResponse.class);
+    return context(name, request, Duration.ofSeconds(60));
+  }
+
+  /** With an explicit timeout, for a hook that must not hold up its harness. */
+  public ContextResponse context(String name, ContextRequest request, Duration timeout) {
+    return transport.parse(transport.post(profile(name) + "/context", request, timeout), ContextResponse.class);
+  }
+
+  /** The checkouts the profile scanned, with the ids that say which one a path belongs to. */
+  public CodeRepositoriesResponse repositories(String name) {
+    return transport.parse(transport.get(profile(name) + "/code/repositories", Duration.ofSeconds(15)), CodeRepositoriesResponse.class);
   }
 
   /**
@@ -101,9 +111,13 @@ public final class ProfileClient {
    * and false when it could not be handed over.
    */
   public void settleContext(String name, String deliveryId, boolean delivered) {
+    settleContext(name, deliveryId, delivered, Duration.ofSeconds(5));
+  }
+
+  public void settleContext(String name, String deliveryId, boolean delivered, Duration timeout) {
     String path = profile(name) + "/context/deliveries/" + DaemonTransport.segment(deliveryId);
-    if (delivered) transport.postEmpty(path + "/ack", Duration.ofSeconds(5));
-    else transport.delete(path, Duration.ofSeconds(5));
+    if (delivered) transport.postEmpty(path + "/ack", timeout);
+    else transport.delete(path, timeout);
   }
 
   /** What clients did with the space's memories; {@code enabled} is false while the space does not count it. */

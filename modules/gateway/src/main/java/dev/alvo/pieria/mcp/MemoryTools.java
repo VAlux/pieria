@@ -64,9 +64,10 @@ public class MemoryTools {
   @Tool(name = "context", resultConverter = PlainText.class,
     description = """
       Get ranked evidence within a token budget. Use memory_get to expand a handle. When a command just failed, \
-      pass it as 'command' with its 'failure' class: a fix that worked for exactly that failure then comes first.""")
+      pass it as 'command' with its 'failure' class: a fix that worked for exactly that failure then comes first. \
+      Pass 'paths' to put first what people tied to those files and folders.""")
   public String context(
-    @ToolParam(description = "What evidence to retrieve") String query,
+    @ToolParam(required = false, description = "What evidence to retrieve. Optional with paths") String query,
     @ToolParam(required = false, description = "o200k_base tokens, 1 to 16384, default 1500") Integer tokenBudget,
     @ToolParam(required = false, description = "Profile override") String profile,
     @ToolParam(required = false, description = "World time, ISO timestamp with offset") String asOf,
@@ -78,15 +79,20 @@ public class MemoryTools {
       What went wrong, for command: test.failed, compile.failed or dependency.unresolved. Leave out if none fits""") String failure,
     @ToolParam(required = false, description = "Module path, for command. Default: the module the command names") String module,
     @ToolParam(required = false, description = "More build tools or languages in use, for command") List<String> stack,
-    @ToolParam(required = false, description = "Role of the work, for command, if traces declare one") String role) {
+    @ToolParam(required = false, description = "Role of the work, for command, if traces declare one") String role,
+    @ToolParam(required = false, description = "Up to 20 files or folders you work on, relative to the repository root") List<String> paths,
+    @ToolParam(required = false, description = "For paths: the repository id, when an error asks for one") String repository) {
     // A model often fills an optional text argument with an empty string.
     String ran = blankToNull(command), failed = blankToNull(failure), in = blankToNull(module), as = blankToNull(role);
     if (ran == null && (failed != null || in != null || as != null || stack != null && !stack.isEmpty())) {
       return "failure, module, stack and role describe a command. Pass 'command' too, or leave them out.";
     }
+    List<String> places = paths == null ? List.of() : paths.stream().filter(path -> blankToNull(path) != null).toList();
+    if (blankToNull(query) == null && places.isEmpty()) return "Pass a 'query', 'paths' or both.";
     var work = ran == null ? null : ContextRequest.Work.of(ran, in, stack, failed, as);
     return guarded(() -> client.context(profile(profile), new ContextRequest(query, tokenBudget, asOf, knownAsOf,
-      includeSources, excludeSources, null, null, null, null, null, work, null)).text());
+      includeSources, excludeSources, null, null, null, null, null, work, null, places.isEmpty() ? null : blankToNull(repository),
+      places.isEmpty() ? null : places, null)).text());
   }
 
   @Tool(name = "memory_get", resultConverter = PlainText.class,

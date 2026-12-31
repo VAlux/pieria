@@ -238,6 +238,10 @@ final class ContextRunner {
           must("POST", path(claim.space) + "/memories/" + claim.memoryId + "/dependencies",
             Map.of("revisionId", claim.revisionId, "target", target.path("ref").asText()));
         }
+        case "folder" -> {
+          Stored claim = stored.get(step.memory());
+          must("POST", path(claim.space) + "/memories/" + claim.memoryId + "/folders", Map.of("revisionId", claim.revisionId, "path", step.path()));
+        }
         case "traces" -> traces(step);
         case "mark" -> {
           // Recorded times are the daemon's, so the instant must fall strictly between two writes.
@@ -336,7 +340,7 @@ final class ContextRunner {
     private Map<String, Object> request(Step step, int tokenBudget, boolean unseen) {
       String known = step.knownAsOf() != null && step.knownAsOf().startsWith("@") ? marks.get(step.knownAsOf().substring(1)) : step.knownAsOf();
       Map<String, Object> body = fields("query", step.query(), "tokenBudget", tokenBudget, "asOf", step.asOf(), "knownAsOf", known,
-        "includeSources", step.includeSources(), "excludeSources", step.excludeSources(), "work", step.work());
+        "includeSources", step.includeSources(), "excludeSources", step.excludeSources(), "work", step.work(), "paths", step.paths());
       if (unseen) {
         body.put("delivery", "unseen");
         body.put("sessionId", step.session().id());
@@ -393,10 +397,11 @@ final class ContextRunner {
       Packing packing = null;
       Integer recallTokens = null;
       if (session == null && step.status() == 200) {
-        recallTokens = Tokens.count(must("POST", path(step.space()) + "/recall", recall(step)).toString());
+        // Recall can only answer a question, not a path.
+        if (step.query() != null) recallTokens = Tokens.count(must("POST", path(step.space()) + "/recall", recall(step)).toString());
         if (!complete.claims().isEmpty()) packing = packing(step, complete, asked);
       }
-      results.add(new Result(scenario.id(), scenario.category(), scenario.partition(), index, step.query(), Kind.BUDGET, asked,
+      results.add(new Result(scenario.id(), scenario.category(), scenario.partition(), index, step.asked(), Kind.BUDGET, asked,
         answer.outcome(), step.status() == 200 && step.expect() == null, steadyTokens(answer), score, due, has, later, repeated,
         completeRepeat, packing, recallTokens, reply.millis, answer.text()));
       remember(answer);
@@ -423,7 +428,7 @@ final class ContextRunner {
       }
       score = new Score(score.facts(), score.disputed(), score.disputedNoticed(), score.affected(), score.affectedNoticed(),
         score.exposures(), score.order(), failures);
-      return new Result(scenario.id(), scenario.category(), scenario.partition(), index, step.query(), kind, size, answer.outcome(),
+      return new Result(scenario.id(), scenario.category(), scenario.partition(), index, step.asked(), kind, size, answer.outcome(),
         true, answer.tokens(), score, null, null, false, 0, null, null, null, reply.millis, answer.text());
     }
 
@@ -460,6 +465,7 @@ final class ContextRunner {
       Map<String, Object> body = request(step, 1, false);
       body.remove("tokenBudget");
       body.remove("work");
+      body.remove("paths");
       body.put("mode", "EVIDENCE");
       return body;
     }

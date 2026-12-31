@@ -2,6 +2,7 @@ package dev.alvo.pieria.api.controller;
 
 import dev.alvo.pieria.api.request.CodeIndexRequest;
 import dev.alvo.pieria.api.response.CodeIndexResponse;
+import dev.alvo.pieria.api.response.CodeRepositoriesResponse;
 import dev.alvo.pieria.api.response.CodeStatusResponse;
 import dev.alvo.pieria.api.response.TaskSubmitResponse;
 import dev.alvo.pieria.code.CodeIndexingService;
@@ -161,6 +162,13 @@ public class CodeController {
       return objectMapper.valueToTree(toResponse(summary, summaries));
     });
     return new TaskSubmitResponse(taskId.toString());
+  }
+
+  /** The checkouts this space scanned. A client uses the id to say which one its paths belong to. */
+  @GetMapping("/code/repositories")
+  public CodeRepositoriesResponse repositories(@PathVariable String name) {
+    return new CodeRepositoriesResponse(indexing.checkouts(name).stream()
+      .map(c -> new CodeRepositoriesResponse.Repository(c.repository(), c.root(), c.scannedAt())).toList());
   }
 
   @GetMapping("/code/status")

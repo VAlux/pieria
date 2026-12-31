@@ -470,7 +470,7 @@ public final class SqliteDependencyStore {
       .filter(d -> d.id().equals(id)).findFirst();
   }
 
-  private void requireCurrent(String profile, String memory, String revision) {
+  void requireCurrent(String profile, String memory, String revision) {
     String type = jdbc.sql("SELECT type FROM memories WHERE id = ? AND profile_id = ? AND forgotten = 0").params(memory, profile)
       .query(String.class).optional().orElseThrow(() -> NotFoundException.memory(memory));
     if (type.equals("cluster")) {

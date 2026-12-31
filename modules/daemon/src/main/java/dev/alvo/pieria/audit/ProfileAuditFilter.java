@@ -113,6 +113,8 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
     if (rest.equals("dependencies/dismissals")) return "dependency.dismiss";
     if (rest.equals("dependencies")) return "dependency.link";
     if (rest.startsWith("dependencies/")) return "dependency.review";
+    if (rest.startsWith("folders/")) return "folder.remove";
+    if (rest.startsWith("memories/") && rest.endsWith("/folders")) return method.equals("POST") ? "folder.create" : "folder.read";
     if (rest.startsWith("memories/") && rest.endsWith("/dependencies")) {
       return method.equals("POST") ? "dependency.create" : "dependency.read";
     }
@@ -151,6 +153,7 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
       case "code" -> "code.index";
       case "code/async" -> "code.index.async";
       case "code/status" -> "code.status";
+      case "code/repositories" -> "code.repositories";
       case "sleep/async" -> "sleep.async";
       case "sleep" -> "sleep.status";
       case "sleep/runs" -> "sleep.runs";
@@ -186,7 +189,7 @@ public class ProfileAuditFilter extends OncePerRequestFilter {
         int params = segment.indexOf(';');
         String decoded = UriUtils.decode(params < 0 ? segment : segment.substring(0, params), StandardCharsets.UTF_8);
         // A conflict's text and a dependency's target are purged when what they name is forgotten, so audit must not keep a copy.
-        if (Set.of("sources", "source-changes", "conflicts", "freshness", "dependencies", "usage").contains(decoded)) {
+        if (Set.of("sources", "source-changes", "conflicts", "freshness", "dependencies", "folders", "repositories", "usage").contains(decoded)) {
           return true;
         }
         if (!decoded.isEmpty()) {

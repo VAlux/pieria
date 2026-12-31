@@ -98,3 +98,30 @@ export async function acceptSuggestions(profile: string, suggestions: Suggestion
 export async function dismissSuggestions(profile: string, suggestions: Suggestion[]): Promise<void> {
   for (const json of batches(suggestions)) await request(profilePath(profile, '/dependencies/dismissals'), { method: 'POST', json });
 }
+
+/** A folder a person tied a memory to: it is offered for any work under it. */
+export interface FolderLink {
+  id: string;
+  memoryId: string;
+  repositoryId: string;
+  path: string;
+  linkedAt: string;
+}
+
+export function memoryFolders(profile: string, memory: string, at: At, signal?: AbortSignal): Promise<{ folders: FolderLink[] }> {
+  return request(profilePath(profile, `/memories/${encodeURIComponent(memory)}/folders${query({ ...at })}`), { signal });
+}
+
+/** `repositoryId` is needed only when several checkouts hold the folder; the daemon answers 409 then. */
+export function attachFolder(profile: string, memory: string, body: { revisionId: string; path: string; repositoryId?: string }): Promise<FolderLink> {
+  return request<FolderLink>(profilePath(profile, `/memories/${encodeURIComponent(memory)}/folders`), { method: 'POST', json: body });
+}
+
+export function detachFolder(profile: string, id: string): Promise<void> {
+  return request(profilePath(profile, `/folders/${encodeURIComponent(id)}`), { method: 'DELETE' });
+}
+
+/** The checkouts a space scanned. */
+export function codeRepositories(profile: string, signal?: AbortSignal): Promise<{ repositories: { repositoryId: string; root: string }[] }> {
+  return request(profilePath(profile, '/code/repositories'), { signal });
+}

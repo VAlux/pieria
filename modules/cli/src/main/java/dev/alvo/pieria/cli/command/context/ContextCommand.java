@@ -4,7 +4,10 @@ import dev.alvo.pieria.api.request.ContextRequest;
 import dev.alvo.pieria.api.request.ContextRequest.Delivery;
 import dev.alvo.pieria.api.response.ContextResponse;
 import dev.alvo.pieria.cli.modules.daemon.DaemonUrls;
+import dev.alvo.pieria.cli.modules.filecontext.CheckoutPaths;
+import dev.alvo.pieria.cli.modules.filecontext.Checkouts;
 import dev.alvo.pieria.cli.modules.update.BuildInfo;
+import dev.alvo.pieria.cli.modules.update.CommandRunner;
 import dev.alvo.pieria.client.ProfileClient;
 import dev.alvo.pieria.client.exception.DaemonClientException;
 import dev.alvo.pieria.mapping.ProfileResolver;
@@ -15,8 +18,12 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 
+import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 
 @Command(name = "context", mixinStandardHelpOptions = true,
@@ -85,6 +92,17 @@ public final class ContextCommand implements Callable<Integer> {
   @Option(names = "--role", description = "The role of the work, for --command, if your traces declare one.")
   String role;
 
+  @Option(names = "--path", paramLabel = "<path>",
+    description = "A file or folder you work on. What people tied to it comes first; the query may then be left out. Repeatable, at most 20.")
+  List<Path> paths;
+
+  @Option(names = "--changed", description = "Like --path for every tracked file that differs from the last commit.")
+  boolean changed;
+
+  @Option(names = "--repository", paramLabel = "<id>",
+    description = "The scanned checkout --path belongs to, when the daemon knows it by another path, as in Docker.")
+  String repository;
+
   @Option(names = "--usage", description = "Take part in usage counting, if the profile has it on. Prints a receipt to standard error;"
     + " later tell 'pieria usage report' which pieces you cited or acted on.")
   boolean usage;
@@ -99,8 +117,12 @@ public final class ContextCommand implements Callable<Integer> {
   @Override
   public Integer call() {
     var cli = spec.commandLine();
-    if ((query == null) == (handle == null)) {
-      throw new CommandLine.ParameterException(cli, "Provide either a query or --expand <handle>.");
+    boolean places = paths != null || changed;
+    if ((query != null || places) == (handle != null)) {
+      throw new CommandLine.ParameterException(cli, "Provide either a query, --path or --changed, or --expand <handle>.");
+    }
+    if (repository != null && !places) {
+      throw new CommandLine.ParameterException(cli, "--repository needs --path or --changed.");
     }
     if (handle != null && (asOf != null || knownAsOf != null || sources != null || excluded != null)) {
       throw new CommandLine.ParameterException(cli, "Expansion inherits the original times and source filters.");
@@ -134,11 +156,17 @@ public final class ContextCommand implements Callable<Integer> {
       : ProfileResolver.normalize(profile);
     ProfileClient client = new ProfileClient(DaemonUrls.resolve(daemonUrl), BuildInfo.clientIdentity());
     try {
+      Places at = places ? places(client, name, project) : new Places(null, null);
+      if (query == null && handle == null && at.paths.isEmpty()) {
+        cli.getErr().println("No tracked file has changed.");
+        return 0;
+      }
       ContextResponse result = handle == null
         ? client.context(name, new ContextRequest(query, budget, asOf, knownAsOf, sources, excluded,
           mode, session, generation, mode == Delivery.UNSEEN ? Worktree.id(project).orElse(null) : null, subagent,
           command == null ? null : ContextRequest.Work.of(command, module, stack, failure, role),
-          usage ? new ContextRequest.Usage(run, List.of("mentioned", "applied")) : null))
+          usage ? new ContextRequest.Usage(run, List.of("mentioned", "applied")) : null,
+          at.paths == null || at.paths.isEmpty() ? null : at.repository, at.paths == null || at.paths.isEmpty() ? null : at.paths, null))
         : client.expandContext(name, new ContextRequest.Expand(handle, budget));
       if (json) cli.getOut().println(client.toJson(result));
       else cli.getOut().print(result.text());
@@ -155,10 +183,40 @@ public final class ContextCommand implements Callable<Integer> {
         default -> "No matches.";
       });
       return printed ? 0 : 1;
-    } catch (DaemonClientException e) {
+    } catch (DaemonClientException | IOException e) {
       cli.getErr().println(e.getMessage());
       return 1;
     }
+  }
+
+  private record Places(String repository, List<String> paths) {
+  }
+
+  private Places places(ProfileClient client, String name, Path project) throws IOException {
+    Checkouts.Checkout checkout;
+    try {
+      checkout = Checkouts.find(client, name, project, repository);
+    } catch (IllegalArgumentException e) {
+      throw new CommandLine.ParameterException(spec.commandLine(), e.getMessage());
+    }
+    Set<String> found = new LinkedHashSet<>();
+    for (Path path : paths == null ? List.<Path>of() : paths) {
+      found.add(CheckoutPaths.relative(checkout.root(), project.resolve(path)).orElseThrow(() -> new CommandLine.ParameterException(
+        spec.commandLine(), "'" + path + "' is not inside " + checkout.root() + ".")));
+    }
+    if (changed) found.addAll(changedFiles(checkout.root()));
+    if (found.size() > ContextRequest.MAX_PATHS) {
+      spec.commandLine().getErr().println("Asking about the first " + ContextRequest.MAX_PATHS + " of " + found.size() + " files.");
+    }
+    return new Places(checkout.repository(), found.stream().limit(ContextRequest.MAX_PATHS).toList());
+  }
+
+  /** Names only; what changed in them stays here. */
+  private static List<String> changedFiles(Path root) throws IOException {
+    var run = CommandRunner.real().run(List.of("git", "-C", root.toString(), "-c", "core.safecrlf=false", "diff", "--name-only", "--relative", "-z", "HEAD"));
+    if (!run.ok()) throw new IOException("git could not list the changed files: " + run.output().strip());
+    return Arrays.stream(run.output().split("\0")).filter(name -> !name.isEmpty())
+      .flatMap(name -> CheckoutPaths.relative(root, root.resolve(name)).stream()).toList();
   }
 
   /** The text is already printed, so a lost receipt is no failure: the daemon offers the same evidence again. */

@@ -1,6 +1,7 @@
 package dev.alvo.pieria.storage;
 
 import dev.alvo.pieria.domain.ContentId;
+import dev.alvo.pieria.domain.code.CodeCheckout;
 import dev.alvo.pieria.domain.code.CodeEdge;
 import dev.alvo.pieria.domain.code.CodeFile;
 import dev.alvo.pieria.domain.code.CodeModule;
@@ -317,6 +318,12 @@ public class SqliteCodeIndexStore implements CodeIndexStore {
         + " ON CONFLICT(profile_id, repository) DO UPDATE SET root = excluded.root, remote = COALESCE(excluded.remote, remote)")
       .params(profileId, repository, root, remote).update();
     return repository;
+  }
+
+  @Override
+  public List<CodeCheckout> checkouts(String profileId) {
+    return jdbc.sql("SELECT repository, root, scanned_at FROM code_checkouts WHERE profile_id = ? ORDER BY root").param(profileId)
+      .query((rs, _) -> new CodeCheckout(rs.getString(1), rs.getString(2), SqliteTemporalStore.instant(rs.getString(3)))).list();
   }
 
   @Override

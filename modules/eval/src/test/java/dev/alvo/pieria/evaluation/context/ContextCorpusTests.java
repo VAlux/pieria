@@ -24,7 +24,7 @@ class ContextCorpusTests {
     assertThat(corpus.scenarios()).hasSizeGreaterThanOrEqualTo(40);
     var partitions = corpus.scenarios().stream().collect(Collectors.groupingBy(Scenario::category,
       Collectors.mapping(Scenario::partition, Collectors.toSet())));
-    assertThat(partitions).containsOnlyKeys("code-decisions", "documents", "schedules", "competing-sources", "sessions", "trace-remedies");
+    assertThat(partitions).containsOnlyKeys("code-decisions", "documents", "file-context", "schedules", "competing-sources", "sessions", "trace-remedies");
     assertThat(partitions.values()).allSatisfy(found -> assertThat(found).containsExactlyInAnyOrder("dev", "held-out"));
     assertThat(corpus.partition("dev").size() + corpus.partition("held-out").size()).isEqualTo(corpus.partition("all").size());
   }

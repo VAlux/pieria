@@ -563,6 +563,24 @@ pieria context "Why does this fail?" --command "./gradlew :daemon:test" --failur
 The command is read, never run. MCP `context` takes the same `command` and `failure`. The classes are `test.failed`, `compile.failed` and `dependency.unresolved`.
 [Trace remedies](docs/roadmap/shipped/trace-remedies.md) describes when a remedy applies.
 
+#### What belongs to a file
+
+On a memory's page in the console, link it to a file or method it depends on, or to a folder it matters in. Then ask by path:
+
+```bash
+pieria context --path src/Temporal.java            # what you tied to this file and its folders
+pieria context "Why this order?" --changed         # the same for every changed file, with a question
+```
+
+MCP `context` takes `paths` too. Claude Code can also be told by itself, when it opens or changes such a file:
+
+```bash
+pieria file-context enable      # this checkout only; "disable" removes it, "status" lists where it is on
+```
+
+It needs a scanned checkout (`pieria onboard --source-code`). It never blocks an edit and stays silent when nothing is
+tied to the file or the daemon is slow. [File context](docs/roadmap/shipped/file-context.md) has the details.
+
 #### Which memories get used
 
 Counting is off until you switch it on for a profile, under **Profile config → Usage** in the console. An agent
@@ -584,6 +602,7 @@ pieria status                                     # daemon health
 pieria start | stop | restart | logs               # show Compose commands
 pieria mcp                                         # MCP stdio server
 pieria harness install | uninstall | list          # wire an agent harness
+pieria file-context enable | disable | status      # tell Claude Code what you tied to a file
 pieria onboard [TARGET...]                         # seed a profile from docs / PDFs / URLs / code
 pieria sleep                                        # consolidate never-slept memories
 pieria now [--as-of DATE]                           # what matters now, in four groups
@@ -650,6 +669,7 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | POST   | `/v1/profiles/{name}/code`            | Index source files (deterministic, model-free). |
 | POST   | `/v1/profiles/{name}/code/async`      | Index as a background task, optional summarization. |
 | GET    | `/v1/profiles/{name}/code/status`     | Code-index counts.                          |
+| GET    | `/v1/profiles/{name}/code/repositories` | The scanned checkouts and their ids. |
 | POST   | `/v1/profiles/{name}/onboard/async`   | Onboard an ordered source plan; graph enrichment becomes a child task. |
 | GET    | `/v1/profiles/{name}/now`             | What matters now in four groups (`asOf`, `group`, `limit`, `cursor`, `includeDismissed`), over the profile and its sub-profiles. |
 | POST / GET | `/v1/profiles/{name}/conflicts` | Report two memories that disagree; list the open conflicts. |
@@ -661,6 +681,8 @@ The daemon exposes an HTTP API on `127.0.0.1:8077`. Most routes are scoped by pr
 | POST   | `/v1/profiles/{name}/usage/events` | Report pieces of a confirmed answer as `mentioned` or `applied`. |
 | GET    | `/v1/profiles/{name}/freshness` | Memories whose support changed or is missing. |
 | GET / POST | `/v1/profiles/{name}/memories/{id}/dependencies` | What a memory depends on; link it to something. |
+| GET / POST | `/v1/profiles/{name}/memories/{id}/folders` | The folders a memory matters in; add one. |
+| DELETE | `/v1/profiles/{name}/folders/{id}` | Remove such a folder. |
 | GET    | `/v1/profiles/{name}/dependencies/targets` | Find or suggest what a memory could depend on. |
 | POST   | `/v1/profiles/{name}/dependencies/{id}/review` | Confirm, relink or detach a dependency. |
 | GET    | `/v1/profiles/{name}/dependencies/suggestions` | Links worth making: code that the space's memories name. |

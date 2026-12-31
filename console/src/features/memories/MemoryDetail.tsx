@@ -12,6 +12,7 @@ import { useToast } from '../../ui/overlay';
 import { MemoryConflicts } from '../conflicts/MemoryConflicts';
 import { CitationChip } from '../documents/CitationChip';
 import { MemoryDependencies } from '../freshness/Dependencies';
+import { MemoryFolders } from '../freshness/Folders';
 import { MemoryActions } from './MemoryActions';
 import { ValiditySection } from './ValiditySection';
 import { buildVersions, editableRevision } from './validity';
@@ -94,6 +95,7 @@ export function MemoryDetail({ profile, memoryId, preview }: DetailProps) {
 
       <MemoryConflicts key={memory.id} profile={profile} memory={memory} at={at} revisionId={revisionId} />
       <MemoryDependencies key={`${memory.id}-dependencies`} profile={profile} memory={memory} at={at} revisionId={revisionId} />
+      <MemoryFolders key={`${memory.id}-folders`} profile={profile} memory={memory} at={at} revisionId={revisionId} />
 
       <dl className={styles.facts}>
         <dt>Session</dt>

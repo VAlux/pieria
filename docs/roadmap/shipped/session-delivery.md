@@ -76,8 +76,7 @@ details that would have been new.
 
 - Unseen delivery for the MCP tool, with Claude Code's hooks naming the window and confirming the handoff
   ([design 03a](../../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md), on hold).
-- Pushing context as files come into scope
-  ([design 09](../../superpowers/specs/2026-12-25-09-file-context-design.md)).
+- Pushing context as files come into scope shipped as [file context](file-context.md), for Claude Code only.
 
 ## Built in
 

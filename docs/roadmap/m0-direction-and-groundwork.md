@@ -97,8 +97,8 @@ Not needed for this milestone's exit. The developer pack is where this work belo
 - **Traces from OpenCode,** once its per-tool event is verified. Codex shell commands stay `unknown`
   until it reports exit codes.
 - **Profile name checks in the daemon.** Only the clients check names today.
-- **File context:** design 09 of the
-  [context series](context-and-knowledge-quality.md).
+- **[File context](shipped/file-context.md) measurements:** how long the hook takes with the native CLI, how often it is
+  late, and whether agents do better with it. Codex and OpenCode adapters wait for proof of when their hooks' text arrives.
 
 ## Open questions
 

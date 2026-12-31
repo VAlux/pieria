@@ -1,5 +1,6 @@
 package dev.alvo.pieria.storage;
 
+import dev.alvo.pieria.domain.code.CodeCheckout;
 import dev.alvo.pieria.domain.code.CodeEdge;
 import dev.alvo.pieria.domain.code.CodeFile;
 import dev.alvo.pieria.domain.code.CodeModule;
@@ -86,6 +87,11 @@ public interface CodeIndexStore {
    */
   default String openCheckout(String profileId, String root, String remote, Predicate<String> gone) {
     return "";
+  }
+
+  /** The checkouts the profile scanned, by folder. */
+  default List<CodeCheckout> checkouts(String profileId) {
+    return List.of();
   }
 
   /**

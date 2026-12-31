@@ -223,6 +223,12 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
   those that did. Events are written on one background thread and dropped on failure, so nothing there may block, fail or change an
   answer. Retrieval, prompts, exports and Now must never read `usage_events`. Rows hold ids only, and every new delete path must
   purge them and the receipts. See `docs/roadmap/shipped/memory-usage.md`.
+- **A person ties a memory to a file, and a lookup by path calls no model**: `POST /context` with `paths` leads with what people linked
+  to a file or symbol (dependencies), then to the nearest folder (`folder_links`, read by `SqlitePathLinkStore`). Never match a path that a memory
+  only mentions, and never follow a rename. `mode: "file"` is for automatic calls: one profile, own memories, indexed reads only. Paths are
+  text to the daemon, checked by `RepoPath`. The Claude Code hook runs only for a checkout bound in the user's own
+  `file-context.json`; it must exit 0, stay silent on any doubt, never print a path and never affect an edit. Without `paths`, output must
+  stay byte-identical. See `docs/roadmap/shipped/file-context.md`.
 - **Harvest runs commit in order**: a run handles a harvester's records one at a time, so a saved
   cursor always means everything before it is stored, and it stands even if the run later fails. A
   `sweep` takes effect only after a clean exit, and the mass-delete guard can still hold it back.
@@ -236,7 +242,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | POST | `/ingest` | Bulk-extract memories from a conversation |
 | POST | `/memories` | Store a single memory explicitly |
 | POST | `/recall` | Run retrieval, return synthesized answer |
-| POST | `/context`, `/context/expand` | Evidence within a token budget, and one piece by handle; `delivery: "unseen"` leaves out what the caller's window already has, and `work` puts the remedy for the failure at hand first |
+| POST | `/context`, `/context/expand` | Evidence within a token budget, and one piece by handle; `delivery: "unseen"` leaves out what the caller's window already has, `work` puts the remedy for the failure at hand first, and `paths` what people tied to those files |
 | POST / DELETE | `/context/deliveries/{id}/ack`, `/context/deliveries/{id}`, `/context/sessions/{sessionId}` | Confirm or give back an unseen delivery, clear a session; always 204. See `docs/roadmap/shipped/session-delivery.md` |
 | GET | `/memories` | List memories (filter by type/session) |
 | DELETE | `/memories/{id}` | Forget a memory |
@@ -246,6 +252,7 @@ The current state has the local daemon, ingestion/retrieval pipeline, MCP stdio 
 | GET | `/now` | What matters now in four groups, as of an instant, over the profile and its children |
 | POST / GET | `/conflicts`, `/conflicts/{id}`, `/conflicts/{id}/explain`, `/conflicts/{id}/reopen` | Report, list, read, explain and reopen a conflict between two assertion revisions; see `docs/roadmap/shipped/unresolved-conflicts.md` |
 | GET / POST | `/freshness`, `/memories/{id}/dependencies`, `/dependencies/targets`, `/dependencies/{id}/review`, `/dependencies/suggestions`, `/dependencies`, `/dependencies/dismissals` | List links whose target changed, read and add a memory's links, find targets, confirm, relink or detach, and list, accept or dismiss suggested links; see `docs/roadmap/shipped/knowledge-freshness.md` |
+| GET / POST / DELETE | `/memories/{id}/folders`, `/folders/{id}`, `/code/repositories` | The folders a memory matters in, and the scanned checkouts; see `docs/roadmap/shipped/file-context.md` |
 | GET / POST | `/source-changes`, `/source-changes/counts`, `/source-changes/{id}`, `/source-changes/{id}/preview`, `/source-changes/{id}/apply` | What changed at outside sources, and a person's decision where it differs from their correction; see `docs/roadmap/shipped/source-change-review.md` |
 | GET / DELETE / POST | `/usage`, `/usage/events` | Read or clear how memories were used, and report pieces of a confirmed answer as `mentioned` or `applied`; only while the profile counts usage. See `docs/roadmap/shipped/memory-usage.md` |
 | PUT | `/memories/{id}/attention` | Correct importance, date, pin or dismissal; the person's value always wins |

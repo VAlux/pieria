@@ -10,6 +10,7 @@ import picocli.CommandLine.Command;
   subcommands = {
     CcSessionStartCommand.class,
     CcPostToolUseCommand.class,
+    CcFileContextCommand.class,
     CcPreCompactCommand.class,
     CcStopCommand.class,
     CcSessionEndCommand.class

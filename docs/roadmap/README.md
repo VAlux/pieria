@@ -143,6 +143,7 @@ older plans use phase numbers; this table says where each one went.
 | [Trace remedies](shipped/trace-remedies.md) | The fix that worked for exactly this failure, with its reason | — |
 | [Source change review](shipped/source-change-review.md) | A source that changed what a person corrected, shown next to the correction | — |
 | [Memory usage](shipped/memory-usage.md) | Which memories agents received, opened, cited and reported as used, if the person wants to know | — |
+| [File context](shipped/file-context.md) | The decisions tied to a file, when an agent opens or changes it | — |
 | [Developer features](shipped/developer-features.md) | Code index, code summaries and execution traces | 12, 13, 14 |
 | [Wiki](shipped/wiki.md) | An outline of real topics with cited articles | 15, 22 |
 | [Harvesters](shipped/harvesters.md) | Plugins for outside sources, and four of them | 16 |
@@ -183,8 +184,8 @@ in agreed priority order. Design 01, [token-budgeted context](shipped/recall-qua
 [knowledge freshness](shipped/knowledge-freshness.md), design 05,
 [context quality evaluation](shipped/context-evaluation.md), design 06,
 [trace remedies](shipped/trace-remedies.md), design 07,
-[source change review](shipped/source-change-review.md), and design 08,
-[memory usage](shipped/memory-usage.md), have shipped. Design 09 remains a proposal.
+[source change review](shipped/source-change-review.md), design 08,
+[memory usage](shipped/memory-usage.md), and design 09, [file context](shipped/file-context.md), have shipped.
 A follow-up to design 03, [session delivery for MCP agents](../superpowers/specs/2026-12-26-03a-mcp-session-delivery-design.md), is on hold.
 
 - **LoCoMo stays as a regression guard.** The [LoCoMo harness](../../modules/eval/README.md) checks
@@ -239,3 +240,4 @@ A follow-up to design 03, [session delivery for MCP agents](../superpowers/specs
 | 2026-12-30 | Java proves a remedy from its own calls, and it is offered only for the same failure | [Trace remedies](shipped/trace-remedies.md) |
 | 2026-12-30 | A source never replaces what a person corrected; both stay until the person decides | [Source change review](shipped/source-change-review.md) |
 | 2026-12-30 | Usage is counted only where a person switched it on, never inferred, and nothing ranks by it | [Memory usage](shipped/memory-usage.md) |
+| 2026-12-31 | Only a person ties a memory to a file or folder, and an agent is told by itself only where the person switched it on | [File context](shipped/file-context.md) |

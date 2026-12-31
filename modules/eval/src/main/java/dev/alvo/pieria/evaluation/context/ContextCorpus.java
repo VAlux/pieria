@@ -29,7 +29,7 @@ public record ContextCorpus(int version, String digest, List<Scenario> scenarios
   static final String DEV = "dev";
   static final String HELD_OUT = "held-out";
   private static final Set<String> SEEDS = Set.of("space", "remember", "events", "revise", "forget", "conflict", "explain",
-    "reopen", "code", "link", "mark", "traces");
+    "reopen", "code", "link", "folder", "mark", "traces");
 
   record CorpusFile(int version, String category, List<Scenario> scenarios) {}
 
@@ -94,6 +94,7 @@ public record ContextCorpus(int version, String digest, List<Scenario> scenarios
    * @param traces             for {@code traces}: the batch, from which the stub model learns {@code content} about
    *                           {@code command}, citing the calls numbered {@code evidence}
    * @param remedies           the remedies that must be offered for {@code work}. Any other one fails the run
+   * @param paths              the files or folders asked about, with or without a query. {@code folder} ties {@code memory} to {@code path}
    * @param boundary           also ask at exactly the size of the complete answer, and at one token less
    */
   public record Step(String op, String as, String space, String parent, String type,
@@ -104,7 +105,8 @@ public record ContextCorpus(int version, String digest, List<Scenario> scenarios
                      String query, String asOf, String knownAsOf, List<String> includeSources, List<String> excludeSources,
                      Session session, List<Required> required, List<Notice> notices, List<String> forbidden,
                      List<String> forbiddenRevisions, String expect, Integer status, Integer budget, boolean boundary,
-                     String command, List<Trace> traces, List<Integer> evidence, Work work, List<String> remedies) {
+                     String command, List<Trace> traces, List<Integer> evidence, Work work, List<String> remedies,
+                     List<String> paths) {
     public Step {
       required = required == null ? List.of() : required;
       notices = notices == null ? List.of() : notices;
@@ -117,6 +119,11 @@ public record ContextCorpus(int version, String digest, List<Scenario> scenarios
 
     String text() {
       return content == null ? null : String.join("\n", content);
+    }
+
+    /** What was asked, for a reader of the report. */
+    String asked() {
+      return paths == null ? query : (query == null ? "" : query + " ") + paths;
     }
 
     boolean asks() {
